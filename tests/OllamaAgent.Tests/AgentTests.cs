@@ -1,0 +1,127 @@
+using OllamaAgent.App;
+
+namespace OllamaAgent.Tests;
+
+public sealed class AgentTests
+{
+    [Fact]
+    public void MarkdownRenderer_PreservesMarkdownAndLatex()
+    {
+        var html = MarkdownRenderer.ToHtml("# Title\n\n**bold** and $x^2$\n\n$$\n\\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}\n$$\n\n| A | B |\n| - | - |\n| 1 | 2 |");
+        Assert.Contains("<h1", html);
+        Assert.Contains("<strong>bold</strong>", html);
+        Assert.Contains("x^2", html);
+        Assert.Contains("<table>", html);
+        Assert.Contains("math", html);
+        Assert.Contains("x^2", html);
+        Assert.Contains("\\frac", html);
+    }
+
+    [Fact]
+    public void AgentTools_ExposesCrossPlatformCapabilities()
+    {
+        var names = new AgentTools().Names;
+        Assert.Contains("filesystem", names);
+        Assert.Contains("process", names);
+        Assert.Contains("terminal", names);
+        Assert.Contains("git", names);
+        Assert.Contains("github", names);
+        Assert.Contains("web_search", names);
+    }
+
+    [Fact]
+    public async Task AgentTools_CanReadCurrentFileSystem()
+    {
+        var result = await new AgentTools().ExecuteAsync("filesystem", Environment.CurrentDirectory);
+        Assert.True(result.Success);
+    }
+
+    [Fact]
+    public async Task OllamaClient_ReadsAllInstalledModels()
+    {
+        using var client = new HttpClient(new StubHandler("{\"models\":[{\"name\":\"llama3.2:latest\"},{\"name\":\"qwen2.5-coder:7b\"}] }")) { BaseAddress = new Uri("http://ollama/") };
+        var models = await new OllamaClient(client).GetModelsAsync();
+        Assert.Equal(["llama3.2:latest", "qwen2.5-coder:7b"], models);
+    }
+
+    [Fact]
+    public async Task OllamaClient_ReadsStreamingChatResponseUntilDone()
+    {
+        const string stream = "{\"message\":{\"role\":\"assistant\",\"content\":\"part 1 \"},\"done\":false}\n{\"message\":{\"role\":\"assistant\",\"content\":\"part 2\"},\"done\":true}\n";
+        using var client = new HttpClient(new StubHandler(stream)) { BaseAddress = new Uri("http://ollama/") };
+        var answer = await new OllamaClient(client).ChatAsync("test", [new ChatMessage(MessageRole.User, "hello", DateTimeOffset.Now)]);
+        Assert.Equal("part 1 part 2", answer);
+    }
+
+    [Fact]
+    public async Task AgentOrchestrator_ExecutesModelToolCallBeforeFinalAnswer()
+    {
+        var responses = new Queue<string>([
+            "{\"message\":{\"role\":\"assistant\",\"tool_calls\":[{\"id\":\"call-1\",\"function\":{\"name\":\"filesystem\",\"arguments\":{\"argument\":\".\"}}}]},\"done\":true}\n",
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"The tool was executed.\"},\"done\":true}\n"]);
+        var handler = new QueueHandler(responses);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://ollama/") };
+        var history = new List<ChatMessage> { new(MessageRole.User, "List this directory", DateTimeOffset.Now) };
+
+        var answer = await new AgentOrchestrator(new OllamaClient(client), new AgentTools()).RunAsync("test", history);
+
+        Assert.Equal("The tool was executed.", answer);
+        Assert.Contains(history, message => message.Role == MessageRole.Tool && message.ToolName == "filesystem" && message.Content.Contains("OllamaAgent.Tests"));
+        Assert.Contains("\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"filesystem\"", handler.RequestBodies[0]);
+    }
+
+    [Fact]
+    public async Task AgentOrchestrator_StopsRepeatedToolCallsWithFinalAnswer()
+    {
+        var responses = new Queue<string>([
+            "{\"message\":{\"role\":\"assistant\",\"tool_calls\":[{\"id\":\"call-1\",\"function\":{\"name\":\"filesystem\",\"arguments\":{\"argument\":\".\"}}}]},\"done\":true}\n",
+            "{\"message\":{\"role\":\"assistant\",\"tool_calls\":[{\"id\":\"call-2\",\"function\":{\"name\":\"filesystem\",\"arguments\":{\"argument\":\".\"}}}]},\"done\":true}\n",
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Finished after one execution.\"},\"done\":true}\n"]);
+        var handler = new QueueHandler(responses);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://ollama/") };
+        var history = new List<ChatMessage> { new(MessageRole.User, "List this directory", DateTimeOffset.Now) };
+
+        var answer = await new AgentOrchestrator(new OllamaClient(client), new AgentTools()).RunAsync("test", history);
+
+        Assert.Equal("Finished after one execution.", answer);
+        Assert.Equal(3, handler.RequestBodies.Count);
+        Assert.DoesNotContain("\"tools\"", handler.RequestBodies[2]);
+    }
+
+    [Fact]
+    public async Task AgentOrchestrator_ExecutesAllToolCallsFromSingleResponse()
+    {
+        var responses = new Queue<string>([
+            "{\"message\":{\"role\":\"assistant\",\"tool_calls\":[{\"id\":\"call-1\",\"function\":{\"name\":\"filesystem\",\"arguments\":{\"argument\":\".\"}}},{\"id\":\"call-2\",\"function\":{\"name\":\"filesystem\",\"arguments\":{\"argument\":\"..\"}}}]},\"done\":true}\n",
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Both tools were executed.\"},\"done\":true}\n"]);
+        var handler = new QueueHandler(responses);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://ollama/") };
+        var history = new List<ChatMessage> { new(MessageRole.User, "Inspect two directories", DateTimeOffset.Now) };
+
+        var answer = await new AgentOrchestrator(new OllamaClient(client), new AgentTools()).RunAsync("test", history);
+
+        Assert.Equal("Both tools were executed.", answer);
+        Assert.Equal(2, history.Count(message => message.Role == MessageRole.Tool && message.ToolName == "filesystem"));
+        Assert.Equal(2, handler.RequestBodies.Count);
+        Assert.Equal(2, handler.RequestBodies[1].Split("\"role\":\"tool\"").Length - 1);
+    }
+
+    private sealed class StubHandler(string body) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(body) });
+    }
+
+    private sealed class QueueHandler(Queue<string> responses) : HttpMessageHandler
+    {
+        public List<string> RequestBodies { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            SendAsyncCore(request);
+
+        private async Task<HttpResponseMessage> SendAsyncCore(HttpRequestMessage request)
+        {
+            RequestBodies.Add(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(responses.Dequeue()) };
+        }
+    }
+}

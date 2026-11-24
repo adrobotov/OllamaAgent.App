@@ -1,0 +1,68 @@
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Layout;
+using Avalonia.Controls.Documents;
+using Avalonia.Threading;
+
+namespace OllamaAgent.App;
+
+public partial class MainWindow : Window
+{
+    private readonly OllamaClient _ollama = new(new HttpClient { BaseAddress = new Uri("http://localhost:11434/"), Timeout = Timeout.InfiniteTimeSpan });
+    private readonly AgentTools _tools = new();
+    private readonly AgentOrchestrator _agent;
+    private readonly List<ChatMessage> _history = [];
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        _agent = new AgentOrchestrator(_ollama, _tools);
+        ToolsList.ItemsSource = _tools.Names.Select(x => new CheckBox { Content = x.Replace('_', ' '), IsChecked = true, Foreground = Brush("#D4DEEF"), Margin = new Avalonia.Thickness(0, 3) });
+        AddMessage(new(MessageRole.Assistant, "Здравствуйте! Я локальный агент Ollama.\n\nЯ умею работать с файлами, процессами, терминалом, Git/GitHub и веб-поиском. Поддерживаются **Markdown**, таблицы и формулы $E=mc^2$.", DateTimeOffset.Now));
+        _ = LoadModelsAsync();
+    }
+
+    private async void Send(object? sender, RoutedEventArgs e)
+    {
+        var text = PromptBox.Text?.Trim(); if (string.IsNullOrEmpty(text)) return;
+        PromptBox.Text = ""; AddMessage(new(MessageRole.User, text, DateTimeOffset.Now));
+        try { var answer = await _agent.RunAsync(ModelBox.SelectedItem as string ?? "llama3.2", _history); AddMessage(new(MessageRole.Assistant, answer, DateTimeOffset.Now)); }
+        catch (Exception ex) { AddMessage(new(MessageRole.Tool, $"Ошибка агента: {ex.Message}", DateTimeOffset.Now)); }
+    }
+
+    private void AddMessage(ChatMessage message)
+    {
+        _history.Add(message);
+        var card = new Border { Background = Brush(message.Role switch { MessageRole.User => "#20324B", MessageRole.Tool => "#192B30", _ => "#172333" }), BorderBrush = Brush(message.Role switch { MessageRole.User => "#354D6B", MessageRole.Tool => "#2B4A45", _ => "#2C3D52" }), BorderThickness = new Avalonia.Thickness(1), CornerRadius = new Avalonia.CornerRadius(12), Padding = new Avalonia.Thickness(18), HorizontalAlignment = HorizontalAlignment.Stretch, MaxWidth = 1000 };
+        var panel = new StackPanel { Spacing = 8 };
+        var header = new DockPanel(); header.Children.Add(new TextBlock { Text = message.Role == MessageRole.User ? "ВЫ" : message.Role == MessageRole.Tool ? "ИНСТРУМЕНТ" : "OLLAMA", Foreground = Brush(message.Role switch { MessageRole.User => "#A9C5FF", MessageRole.Tool => "#F0C477", _ => "#83E0BF" }), FontWeight = FontWeight.Bold });
+        var copy = new Button { Content = "Копировать", FontSize = 11, Padding = new Avalonia.Thickness(8, 3), HorizontalAlignment = HorizontalAlignment.Right, Background = Brush("#24354A"), Foreground = Brush("#D4DEEF") }; copy.Click += async (_, _) => { var clipboard = TopLevel.GetTopLevel(this)?.Clipboard; if (clipboard is not null) { var transfer = new DataTransfer(); transfer.Add(DataTransferItem.CreateText(message.Content)); await clipboard.SetDataAsync(transfer); } };
+        DockPanel.SetDock(copy, Dock.Right); header.Children.Add(copy); panel.Children.Add(header);
+        panel.Children.Add(new MarkdownMessageControl(message.Content));
+        card.Child = panel; Messages.Children.Add(card);
+        Dispatcher.UIThread.Post(() => MessagesScroll.ScrollToEnd());
+    }
+
+    private void PromptKeyDown(object? sender, KeyEventArgs e) { if (e.Key == Key.Enter && e.KeyModifiers.HasFlag(KeyModifiers.Control)) Send(sender, e); }
+    private void NewChat(object? sender, RoutedEventArgs e) { Messages.Children.Clear(); _history.Clear(); AddMessage(new(MessageRole.Assistant, "Новый диалог готов.", DateTimeOffset.Now)); }
+    private void Settings(object? sender, RoutedEventArgs e) { }
+    private void RefreshModels(object? sender, RoutedEventArgs e) => _ = LoadModelsAsync();
+
+    private static SolidColorBrush Brush(string value) => new(Color.Parse(value));
+
+    private async Task LoadModelsAsync()
+    {
+        try
+        {
+            var selected = ModelBox.SelectedItem as string;
+            var models = await _ollama.GetModelsAsync();
+            ModelBox.ItemsSource = models;
+            if (models.Count > 0) ModelBox.SelectedItem = models.Contains(selected) ? selected : models[0];
+            ConnectionStatus.Text = models.Count > 0 ? $"● подключено · {models.Count} моделей" : "● подключено · модели не найдены";
+            ConnectionStatus.Foreground = new SolidColorBrush(Color.Parse(models.Count > 0 ? "#69DBA7" : "#F2C46D"));
+        }
+        catch { ConnectionStatus.Text = "● Ollama недоступен"; ConnectionStatus.Foreground = new SolidColorBrush(Color.Parse("#F07B7B")); }
+    }
+}

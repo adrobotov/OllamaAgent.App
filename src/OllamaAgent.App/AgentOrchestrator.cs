@@ -1,0 +1,82 @@
+using System.Text.Json.Serialization;
+
+namespace OllamaAgent.App;
+
+public sealed class AgentOrchestrator(OllamaClient ollama, AgentTools tools)
+{
+    public async Task<string> RunAsync(string model, IList<ChatMessage> history, CancellationToken cancellationToken = default)
+    {
+        var executedCalls = new Dictionary<string, string>();
+        for (var turn = 0; turn < 8; turn++)
+        {
+            var response = await ollama.ChatTurnAsync(model, history.ToArray(), tools.Definitions, cancellationToken);
+            if (response.ToolCalls.Count == 0)
+            {
+                return response.Content;
+            }
+
+            history.Add(new ChatMessage(MessageRole.Assistant, response.Content, DateTimeOffset.Now, ToolCalls: response.ToolCalls));
+            var repeated = false;
+            var lastOutput = "";
+            foreach (var call in response.ToolCalls)
+            {
+                var argument = GetToolArgument(call.Arguments);
+                var signature = $"{call.Name}\n{argument}";
+                ToolResult result;
+                if (executedCalls.TryGetValue(signature, out var previousOutput))
+                {
+                    result = new ToolResult(true, previousOutput);
+                    repeated = true;
+                }
+                else
+                {
+                    result = await tools.ExecuteAsync(call.Name, argument, cancellationToken);
+                    executedCalls[signature] = result.Output;
+                }
+                lastOutput = result.Output;
+                history.Add(new ChatMessage(MessageRole.Tool, result.Output, DateTimeOffset.Now, call.Name));
+            }
+
+            if (repeated)
+            {
+                return await GetFinalAnswerAsync(model, history, lastOutput, cancellationToken);
+            }
+        }
+
+        return await GetFinalAnswerAsync(model, history, "", cancellationToken);
+    }
+
+    private async Task<string> GetFinalAnswerAsync(string model, IList<ChatMessage> history, string fallback, CancellationToken cancellationToken)
+    {
+        var response = await ollama.ChatTurnAsync(model, history.ToArray(), [], cancellationToken);
+        return string.IsNullOrWhiteSpace(response.Content) ? fallback : response.Content;
+    }
+
+    private static string GetToolArgument(string arguments)
+    {
+        using var document = System.Text.Json.JsonDocument.Parse(arguments);
+        return document.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object && document.RootElement.TryGetProperty("argument", out var argument)
+            ? argument.GetString() ?? ""
+            : document.RootElement.ValueKind == System.Text.Json.JsonValueKind.String
+                ? document.RootElement.GetString() ?? ""
+                : arguments;
+    }
+}
+
+public sealed record ToolDefinition(
+    [property: JsonPropertyName("type")] string Type,
+    [property: JsonPropertyName("function")] ToolFunction Function);
+
+public sealed record ToolFunction(
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("description")] string Description,
+    [property: JsonPropertyName("parameters")] ToolParameters Parameters);
+
+public sealed record ToolParameters(
+    [property: JsonPropertyName("type")] string Type,
+    [property: JsonPropertyName("properties")] IReadOnlyDictionary<string, ToolProperty> Properties,
+    [property: JsonPropertyName("required")] IReadOnlyList<string> Required);
+
+public sealed record ToolProperty(
+    [property: JsonPropertyName("type")] string Type,
+    [property: JsonPropertyName("description")] string Description);

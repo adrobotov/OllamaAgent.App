@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/OllamaAgent.App/OllamaAgent.App.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/OllamaAgent.Tests/OllamaAgent.Tests.csproj" />
+  </Folder>
+</Solution>
