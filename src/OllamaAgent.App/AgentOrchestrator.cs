@@ -4,12 +4,14 @@ namespace OllamaAgent.App;
 
 public sealed class AgentOrchestrator(OllamaClient ollama, AgentTools tools)
 {
-    public async Task<string> RunAsync(string model, IList<ChatMessage> history, CancellationToken cancellationToken = default)
+    public Task<string> RunAsync(string model, IList<ChatMessage> history, CancellationToken cancellationToken = default) => RunAsync(model, history, tools.Names, cancellationToken);
+
+    public async Task<string> RunAsync(string model, IList<ChatMessage> history, IEnumerable<string> enabledTools, CancellationToken cancellationToken = default)
     {
         var executedCalls = new Dictionary<string, string>();
         for (var turn = 0; turn < 8; turn++)
         {
-            var response = await ollama.ChatTurnAsync(model, history.ToArray(), tools.Definitions, cancellationToken);
+            var response = await ollama.ChatTurnAsync(model, history.ToArray(), tools.GetDefinitions(enabledTools), cancellationToken);
             if (response.ToolCalls.Count == 0)
             {
                 return response.Content;

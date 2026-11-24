@@ -28,7 +28,12 @@ public partial class MainWindow : Window
     {
         var text = PromptBox.Text?.Trim(); if (string.IsNullOrEmpty(text)) return;
         PromptBox.Text = ""; AddMessage(new(MessageRole.User, text, DateTimeOffset.Now));
-        try { var answer = await _agent.RunAsync(ModelBox.SelectedItem as string ?? "llama3.2", _history); AddMessage(new(MessageRole.Assistant, answer, DateTimeOffset.Now)); }
+        try
+        {
+            var enabledTools = ToolsList.Items.OfType<CheckBox>().Where(x => x.IsChecked == true).Select(x => x.Content?.ToString() ?? "").ToArray();
+            var answer = await _agent.RunAsync(ModelBox.SelectedItem as string ?? "llama3.2", _history, enabledTools);
+            AddMessage(new(MessageRole.Assistant, answer, DateTimeOffset.Now));
+        }
         catch (Exception ex) { AddMessage(new(MessageRole.Tool, $"Ошибка агента: {ex.Message}", DateTimeOffset.Now)); }
     }
 

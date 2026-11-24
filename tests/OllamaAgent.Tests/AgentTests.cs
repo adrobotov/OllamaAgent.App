@@ -30,6 +30,52 @@ public sealed class AgentTests
     }
 
     [Fact]
+    public void AgentTools_FiltersDefinitionsByEnabledNames()
+    {
+        var definitions = new AgentTools().GetDefinitions(["filesystem", "process"]);
+
+        Assert.Equal(["filesystem", "process"], definitions.Select(x => x.Function.Name));
+    }
+
+    [Fact]
+    public async Task AgentTools_TimesOutLongRunningCommand()
+    {
+        var tool = new AgentTools(commandTimeout: TimeSpan.FromMilliseconds(100));
+        var command = OperatingSystem.IsWindows() ? "ping -n 10 127.0.0.1 >NUL" : "sleep 2";
+
+        var result = await tool.ExecuteAsync("command", command);
+
+        Assert.False(result.Success);
+        Assert.Contains("timed out", result.Output, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task AgentTools_CancellationStopsLongRunningCommand()
+    {
+        var tool = new AgentTools(commandTimeout: TimeSpan.FromSeconds(10));
+        using var cancellation = new CancellationTokenSource();
+        var command = OperatingSystem.IsWindows() ? "ping -n 10 127.0.0.1 >NUL" : "sleep 2";
+        var execution = tool.ExecuteAsync("command", command, cancellation.Token);
+
+        await Task.Delay(100);
+        cancellation.Cancel();
+        var result = await execution;
+
+        Assert.False(result.Success);
+        Assert.Contains("cancel", result.Output, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task AgentTools_SearchHandlesResponseWithoutRelatedTopics()
+    {
+        using var http = new HttpClient(new StubHandler("{\"AbstractText\":\"A useful result\"}"));
+        var result = await new AgentTools(http).ExecuteAsync("web_search", "test");
+
+        Assert.True(result.Success);
+        Assert.Equal("A useful result", result.Output);
+    }
+
+    [Fact]
     public async Task AgentTools_CanReadCurrentFileSystem()
     {
         var result = await new AgentTools().ExecuteAsync("filesystem", Environment.CurrentDirectory);
@@ -68,6 +114,22 @@ public sealed class AgentTests
         Assert.Equal("The tool was executed.", answer);
         Assert.Contains(history, message => message.Role == MessageRole.Tool && message.ToolName == "filesystem" && message.Content.Contains("OllamaAgent.Tests"));
         Assert.Contains("\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"filesystem\"", handler.RequestBodies[0]);
+    }
+
+    [Fact]
+    public async Task AgentOrchestrator_SendsOnlyEnabledTools()
+    {
+        var responses = new Queue<string>([
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Done.\"},\"done\":true}\n"]);
+        var handler = new QueueHandler(responses);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://ollama/") };
+        var history = new List<ChatMessage> { new(MessageRole.User, "hello", DateTimeOffset.Now) };
+
+        var answer = await new AgentOrchestrator(new OllamaClient(client), new AgentTools()).RunAsync("test", history, ["filesystem"]);
+
+        Assert.Equal("Done.", answer);
+        Assert.Contains("\"name\":\"filesystem\"", handler.RequestBodies[0]);
+        Assert.DoesNotContain("\"name\":\"process\"", handler.RequestBodies[0]);
     }
 
     [Fact]
