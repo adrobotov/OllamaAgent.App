@@ -1,0 +1,81 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            runtime: win-x64
+            archive: OllamaAgent-win-x64.zip
+          - os: ubuntu-latest
+            runtime: linux-x64
+            archive: OllamaAgent-linux-x64.tar.gz
+          - os: macos-latest
+            runtime: osx-arm64
+            archive: OllamaAgent-osx-arm64.tar.gz
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Test
+        run: dotnet test OllamaAgent.slnx --configuration Release
+
+      - name: Publish
+        run: >-
+          dotnet publish src/OllamaAgent.App/OllamaAgent.App.csproj
+          --configuration Release
+          --runtime ${{ matrix.runtime }}
+          --self-contained true
+          --output ./publish/${{ matrix.runtime }}
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+
+      - name: Package Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path ./publish/${{ matrix.runtime }}/* -DestinationPath ./${{ matrix.archive }}
+
+      - name: Package Unix
+        if: runner.os != 'Windows'
+        run: tar -czf ${{ matrix.archive }} -C ./publish/${{ matrix.runtime }} .
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OllamaAgent-${{ matrix.runtime }}
+          path: ${{ matrix.archive }}
+
+  create-release:
+    needs: publish
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: artifacts/*
