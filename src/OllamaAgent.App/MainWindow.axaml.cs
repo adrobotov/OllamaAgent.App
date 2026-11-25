@@ -24,13 +24,23 @@ public partial class MainWindow : Window
         _tools = new AgentTools(commandTimeout: TimeSpan.FromSeconds(settings.CommandTimeoutSeconds), policy: settings.CreateToolPolicy(), approval: new ToolApprovalPolicy(new UiToolApproval(this)));
         _agent = new AgentOrchestrator(_ollama, _tools, settings.MaxHistoryMessages);
         _agent.StateChanged += (_, state) => Dispatcher.UIThread.Post(() => UpdateAgentState(state));
+        _agent.MessageAdded += (_, message) => Dispatcher.UIThread.Post(() => AddMessage(message, addToHistory: false));
         ToolsList.ItemsSource = _tools.Names.Select(x => new CheckBox { Content = x.Replace('_', ' '), Tag = x, IsChecked = true, Foreground = Brush("#D4DEEF"), Margin = new Avalonia.Thickness(0, 3) });
-        AddMessage(new(MessageRole.Assistant, "Здравствуйте! Я локальный агент Ollama.\n\nЯ умею работать с файлами, процессами, терминалом, Git/GitHub и веб-поиском. Поддерживаются **Markdown**, таблицы и формулы $E=mc^2$.", DateTimeOffset.Now));
+        IReadOnlyList<ChatMessage> savedMessages = [];
+        try { savedMessages = ConversationStore.LoadAsync(ConversationPath).GetAwaiter().GetResult(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            ConnectionStatus.Text = $"Не удалось восстановить разговор: {ex.Message}";
+        }
+        if (savedMessages.Count == 0)
+            AddMessage(new(MessageRole.Assistant, "Здравствуйте! Я локальный агент Ollama.\n\nЯ умею работать с файлами, процессами, терминалом, Git/GitHub и веб-поиском. Поддерживаются **Markdown**, таблицы и формулы $E=mc^2$.", DateTimeOffset.Now));
+        else foreach (var message in savedMessages) AddMessage(message, persist: false);
         _ = LoadModelsAsync();
     }
 
     private async void Send(object? sender, RoutedEventArgs e)
     {
+        if (_activeRun is not null) return;
         var text = PromptBox.Text?.Trim(); if (string.IsNullOrEmpty(text)) return;
         PromptBox.Text = ""; AddMessage(new(MessageRole.User, text, DateTimeOffset.Now));
         using var runCancellation = new CancellationTokenSource();
@@ -53,21 +63,38 @@ public partial class MainWindow : Window
 
     private void Stop(object? sender, RoutedEventArgs e) => _activeRun?.Cancel();
 
-    private void AddMessage(ChatMessage message)
+    private void AddMessage(ChatMessage message, bool persist = true, bool addToHistory = true)
     {
-        _history.Add(message);
+        if (addToHistory) _history.Add(message);
         var card = new Border { Background = Brush(message.Role switch { MessageRole.User => "#20324B", MessageRole.Tool => "#192B30", _ => "#172333" }), BorderBrush = Brush(message.Role switch { MessageRole.User => "#354D6B", MessageRole.Tool => "#2B4A45", _ => "#2C3D52" }), BorderThickness = new Avalonia.Thickness(1), CornerRadius = new Avalonia.CornerRadius(12), Padding = new Avalonia.Thickness(18), HorizontalAlignment = HorizontalAlignment.Stretch, MaxWidth = 1000 };
         var panel = new StackPanel { Spacing = 8 };
         var header = new DockPanel(); header.Children.Add(new TextBlock { Text = message.Role == MessageRole.User ? "ВЫ" : message.Role == MessageRole.Tool ? "ИНСТРУМЕНТ" : "OLLAMA", Foreground = Brush(message.Role switch { MessageRole.User => "#A9C5FF", MessageRole.Tool => "#F0C477", _ => "#83E0BF" }), FontWeight = FontWeight.Bold });
         var copy = new Button { Content = "Копировать", FontSize = 11, Padding = new Avalonia.Thickness(8, 3), HorizontalAlignment = HorizontalAlignment.Right, Background = Brush("#24354A"), Foreground = Brush("#D4DEEF") }; copy.Click += async (_, _) => { var clipboard = TopLevel.GetTopLevel(this)?.Clipboard; if (clipboard is not null) { var transfer = new DataTransfer(); transfer.Add(DataTransferItem.CreateText(message.Content)); await clipboard.SetDataAsync(transfer); } };
         DockPanel.SetDock(copy, Dock.Right); header.Children.Add(copy); panel.Children.Add(header);
+        if (message.ToolCalls is { Count: > 0 })
+        {
+            foreach (var call in message.ToolCalls)
+            {
+                panel.Children.Add(new TextBlock { Text = $"{call.Name}({call.Arguments})", Foreground = Brush("#F0C477"), TextWrapping = TextWrapping.Wrap });
+            }
+        }
+        else if (message.Role == MessageRole.Tool && !string.IsNullOrWhiteSpace(message.ToolName))
+            panel.Children.Add(new TextBlock { Text = message.ToolName, Foreground = Brush("#F0C477"), FontSize = 12 });
         panel.Children.Add(new MarkdownMessageControl(message.Content));
         card.Child = panel; Messages.Children.Add(card);
+        if (persist)
+        {
+            try { ConversationStore.SaveAsync(ConversationPath, _history).GetAwaiter().GetResult(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                ConnectionStatus.Text = $"Не удалось сохранить разговор: {ex.Message}";
+            }
+        }
         Dispatcher.UIThread.Post(() => MessagesScroll.ScrollToEnd());
     }
 
     private void PromptKeyDown(object? sender, KeyEventArgs e) { if (e.Key == Key.Enter && e.KeyModifiers.HasFlag(KeyModifiers.Control)) Send(sender, e); }
-    private void NewChat(object? sender, RoutedEventArgs e) { Messages.Children.Clear(); _history.Clear(); AddMessage(new(MessageRole.Assistant, "Новый диалог готов.", DateTimeOffset.Now)); }
+    private void NewChat(object? sender, RoutedEventArgs e) { if (_activeRun is not null) return; Messages.Children.Clear(); _history.Clear(); AddMessage(new(MessageRole.Assistant, "Новый диалог готов.", DateTimeOffset.Now)); }
     private async void Settings(object? sender, RoutedEventArgs e)
     {
         try
@@ -96,6 +123,7 @@ public partial class MainWindow : Window
     }
 
     private static string SettingsPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OllamaAgent", "settings.json");
+    private static string ConversationPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OllamaAgent", "conversation.json");
 
     private sealed class UiToolApproval(Window owner) : IToolApprovalPrompt
     {

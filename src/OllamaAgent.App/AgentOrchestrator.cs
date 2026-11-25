@@ -7,6 +7,7 @@ public enum AgentRunState { Connecting, Generating, ExecutingTool, Completed, Fa
 public sealed class AgentOrchestrator(OllamaClient ollama, AgentTools tools, int maxHistoryMessages = 100)
 {
     public event EventHandler<AgentRunState>? StateChanged;
+    public event EventHandler<ChatMessage>? MessageAdded;
 
     private void SetState(AgentRunState state) => StateChanged?.Invoke(this, state);
 
@@ -30,6 +31,7 @@ public sealed class AgentOrchestrator(OllamaClient ollama, AgentTools tools, int
                 }
 
                 history.Add(new ChatMessage(MessageRole.Assistant, response.Content, DateTimeOffset.Now, ToolCalls: response.ToolCalls));
+                MessageAdded?.Invoke(this, history[^1]);
                 var repeated = false;
                 var lastOutput = "";
                 foreach (var call in response.ToolCalls)
@@ -50,6 +52,7 @@ public sealed class AgentOrchestrator(OllamaClient ollama, AgentTools tools, int
                     }
                     lastOutput = result.Output;
                     history.Add(new ChatMessage(MessageRole.Tool, result.Output, DateTimeOffset.Now, call.Name));
+                    MessageAdded?.Invoke(this, history[^1]);
                 }
 
                 if (repeated)

@@ -69,6 +69,31 @@ public sealed class AgentTests
     }
 
     [Fact]
+    public async Task ConversationStore_SaveAndLoadRoundTripsToolMetadata()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ollama-agent-tests", Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(root, "conversation.json");
+        var messages = new List<ChatMessage>
+        {
+            new(MessageRole.User, "list files", DateTimeOffset.UtcNow),
+            new(MessageRole.Assistant, "", DateTimeOffset.UtcNow, ToolCalls: [new ChatToolCall("call-1", "list_files", "{\"path\":\".\"}")]),
+            new(MessageRole.Tool, "README.md", DateTimeOffset.UtcNow, "list_files")
+        };
+
+        await ConversationStore.SaveAsync(path, messages);
+        var loaded = await ConversationStore.LoadAsync(path);
+
+        Assert.Equal(messages.Select(message => message.Role), loaded.Select(message => message.Role));
+        Assert.Equal(messages.Select(message => message.Content), loaded.Select(message => message.Content));
+        Assert.Equal(messages.Select(message => message.ToolName), loaded.Select(message => message.ToolName));
+        Assert.Equal(messages.Select(message => message.CreatedAt), loaded.Select(message => message.CreatedAt));
+        Assert.Equal("list_files", loaded[1].ToolCalls![0].Name);
+        Assert.Equal(messages[1].ToolCalls, loaded[1].ToolCalls);
+        Assert.True(File.Exists(path));
+        Directory.Delete(root, true);
+    }
+
+    [Fact]
     public async Task AgentSettings_LoadsDefaultsWhenFileIsMalformed()
     {
         var path = Path.Combine(Path.GetTempPath(), $"ollama-agent-{Guid.NewGuid():N}.json");
@@ -506,6 +531,24 @@ public sealed class AgentTests
         Assert.Equal(2, history.Count(message => message.Role == MessageRole.Tool && message.ToolName == "filesystem"));
         Assert.Equal(2, handler.RequestBodies.Count);
         Assert.Equal(2, handler.RequestBodies[1].Split("\"role\":\"tool\"").Length - 1);
+    }
+
+    [Fact]
+    public async Task AgentOrchestrator_PublishesToolMessagesForTheUi()
+    {
+        var responses = new Queue<string>([
+            "{\"message\":{\"tool_calls\":[{\"id\":\"call-1\",\"function\":{\"name\":\"filesystem\",\"arguments\":{\"argument\":\".\"}}}]},\"done\":true}\n",
+            "{\"message\":{\"content\":\"Done.\"},\"done\":true}\n"]);
+        var handler = new QueueHandler(responses);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://ollama/") };
+        var messages = new List<ChatMessage>();
+        var orchestrator = new AgentOrchestrator(new OllamaClient(client), new AgentTools());
+        orchestrator.MessageAdded += (_, message) => messages.Add(message);
+
+        await orchestrator.RunAsync("test", [new ChatMessage(MessageRole.User, "Inspect this directory", DateTimeOffset.Now)]);
+
+        Assert.Contains(messages, message => message.Role == MessageRole.Assistant && message.ToolCalls is { Count: 1 });
+        Assert.Contains(messages, message => message.Role == MessageRole.Tool && message.ToolName == "filesystem");
     }
 
     [Theory]
