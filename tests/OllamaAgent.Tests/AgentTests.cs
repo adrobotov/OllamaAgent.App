@@ -85,6 +85,16 @@ public sealed class AgentTests
     }
 
     [Fact]
+    public void AgentSettings_ValidateClampsUnsafeValues()
+    {
+        var settings = new AgentSettings(OllamaEndpoint: "not-an-url", CommandTimeoutSeconds: 0, MaxHistoryMessages: 1).Validate();
+
+        Assert.Equal("http://localhost:11434/", settings.OllamaEndpoint);
+        Assert.Equal(1, settings.CommandTimeoutSeconds);
+        Assert.Equal(2, settings.MaxHistoryMessages);
+    }
+
+    [Fact]
     public async Task AgentSettings_WorkingDirectoryRestrictsFilesystemTools()
     {
         var directory = Directory.CreateTempSubdirectory("ollama-agent-");
@@ -370,6 +380,25 @@ public sealed class AgentTests
         await orchestrator.RunAsync("test", [new ChatMessage(MessageRole.User, "hello", DateTimeOffset.Now)]);
 
         Assert.Equal([AgentRunState.Connecting, AgentRunState.Generating, AgentRunState.Completed], states);
+    }
+
+    [Fact]
+    public async Task AgentOrchestrator_TrimsOldHistoryBeforeSendingRequest()
+    {
+        var responses = new Queue<string>(["{\"message\":{\"content\":\"Done.\"},\"done\":true}\n"]);
+        var handler = new QueueHandler(responses);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://ollama/") };
+        var history = new List<ChatMessage>
+        {
+            new(MessageRole.User, "old", DateTimeOffset.Now),
+            new(MessageRole.Assistant, "middle", DateTimeOffset.Now),
+            new(MessageRole.User, "latest", DateTimeOffset.Now)
+        };
+
+        await new AgentOrchestrator(new OllamaClient(client), new AgentTools(), 2).RunAsync("test", history);
+
+        Assert.DoesNotContain("old", handler.RequestBodies[0]);
+        Assert.Contains("latest", handler.RequestBodies[0]);
     }
 
     [Fact]

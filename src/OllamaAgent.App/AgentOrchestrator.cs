@@ -4,7 +4,7 @@ namespace OllamaAgent.App;
 
 public enum AgentRunState { Connecting, Generating, ExecutingTool, Completed, Failed }
 
-public sealed class AgentOrchestrator(OllamaClient ollama, AgentTools tools)
+public sealed class AgentOrchestrator(OllamaClient ollama, AgentTools tools, int maxHistoryMessages = 100)
 {
     public event EventHandler<AgentRunState>? StateChanged;
 
@@ -20,6 +20,7 @@ public sealed class AgentOrchestrator(OllamaClient ollama, AgentTools tools)
             var executedCalls = new Dictionary<string, string>();
             for (var turn = 0; turn < 8; turn++)
             {
+                TrimHistory(history);
                 SetState(AgentRunState.Generating);
                 var response = await ollama.ChatTurnAsync(model, history.ToArray(), tools.GetDefinitions(enabledTools), cancellationToken);
                 if (response.ToolCalls.Count == 0)
@@ -70,6 +71,11 @@ public sealed class AgentOrchestrator(OllamaClient ollama, AgentTools tools)
             SetState(AgentRunState.Failed);
             throw;
         }
+    }
+
+    private void TrimHistory(IList<ChatMessage> history)
+    {
+        while (history.Count > Math.Max(2, maxHistoryMessages)) history.RemoveAt(0);
     }
 
     private async Task<string> GetFinalAnswerAsync(string model, IList<ChatMessage> history, string fallback, CancellationToken cancellationToken)

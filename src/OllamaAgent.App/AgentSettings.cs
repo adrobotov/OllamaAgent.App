@@ -7,6 +7,7 @@ public sealed record AgentSettings(
     string Model = "llama3.2",
     int CommandTimeoutSeconds = 30,
     string WorkingDirectory = "",
+    int MaxHistoryMessages = 100,
     ToolPolicy? ToolPolicy = null)
 {
     public ToolPolicy ToolPolicy { get; init; } = ToolPolicy ?? new();
@@ -26,6 +27,14 @@ public sealed record AgentSettings(
         => string.IsNullOrWhiteSpace(WorkingDirectory)
             ? ToolPolicy
             : ToolPolicy with { AllowedDirectories = [Path.GetFullPath(WorkingDirectory)] };
+
+    public AgentSettings Validate()
+        => this with
+        {
+            OllamaEndpoint = Uri.TryCreate(OllamaEndpoint, UriKind.Absolute, out _) ? OllamaEndpoint : "http://localhost:11434/",
+            CommandTimeoutSeconds = Math.Clamp(CommandTimeoutSeconds, 1, 3600),
+            MaxHistoryMessages = Math.Clamp(MaxHistoryMessages, 2, 1000)
+        };
 
     public async Task SaveAsync(string path, CancellationToken cancellationToken = default)
     {

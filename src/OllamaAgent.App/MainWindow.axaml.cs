@@ -18,10 +18,10 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        var settings = AgentSettings.LoadAsync(SettingsPath).GetAwaiter().GetResult();
+        var settings = AgentSettings.LoadAsync(SettingsPath).GetAwaiter().GetResult().Validate();
         _ollama = new OllamaClient(new HttpClient { BaseAddress = new Uri(settings.OllamaEndpoint), Timeout = Timeout.InfiniteTimeSpan });
         _tools = new AgentTools(commandTimeout: TimeSpan.FromSeconds(settings.CommandTimeoutSeconds), policy: settings.CreateToolPolicy(), approval: new ToolApprovalPolicy(new UiToolApproval(this)));
-        _agent = new AgentOrchestrator(_ollama, _tools);
+        _agent = new AgentOrchestrator(_ollama, _tools, settings.MaxHistoryMessages);
         _agent.StateChanged += (_, state) => Dispatcher.UIThread.Post(() => UpdateAgentState(state));
         ToolsList.ItemsSource = _tools.Names.Select(x => new CheckBox { Content = x.Replace('_', ' '), Tag = x, IsChecked = true, Foreground = Brush("#D4DEEF"), Margin = new Avalonia.Thickness(0, 3) });
         AddMessage(new(MessageRole.Assistant, "Здравствуйте! Я локальный агент Ollama.\n\nЯ умею работать с файлами, процессами, терминалом, Git/GitHub и веб-поиском. Поддерживаются **Markdown**, таблицы и формулы $E=mc^2$.", DateTimeOffset.Now));
