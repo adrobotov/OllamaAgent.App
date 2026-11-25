@@ -56,7 +56,16 @@ public partial class MainWindow : Window
 
     private void PromptKeyDown(object? sender, KeyEventArgs e) { if (e.Key == Key.Enter && e.KeyModifiers.HasFlag(KeyModifiers.Control)) Send(sender, e); }
     private void NewChat(object? sender, RoutedEventArgs e) { Messages.Children.Clear(); _history.Clear(); AddMessage(new(MessageRole.Assistant, "Новый диалог готов.", DateTimeOffset.Now)); }
-    private void Settings(object? sender, RoutedEventArgs e) { }
+    private async void Settings(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var settings = await AgentSettings.LoadAsync(SettingsPath);
+            if (await new SettingsWindow(settings.Validate(), SettingsPath, _tools.Names).ShowDialog<bool>(this))
+                AddMessage(new(MessageRole.Assistant, "Настройки сохранены. Перезапустите приложение для их применения.", DateTimeOffset.Now));
+        }
+        catch (Exception ex) { AddMessage(new(MessageRole.Tool, $"Ошибка настроек: {ex.Message}", DateTimeOffset.Now)); }
+    }
     private void RefreshModels(object? sender, RoutedEventArgs e) => _ = LoadModelsAsync();
 
     private static SolidColorBrush Brush(string value) => new(Color.Parse(value));
