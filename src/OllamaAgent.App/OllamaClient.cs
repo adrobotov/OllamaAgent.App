@@ -12,7 +12,11 @@ public sealed class OllamaClient(HttpClient httpClient)
     public async Task<IReadOnlyList<string>> GetModelsAsync(CancellationToken cancellationToken = default)
     {
         using var response = await httpClient.GetAsync("api/tags", cancellationToken);
-        response.EnsureSuccessStatusCode();
+        if (!response.IsSuccessStatusCode)
+        {
+            var body = await response.Content.ReadAsStringAsync(cancellationToken);
+            throw new HttpRequestException($"Ollama returned {(int)response.StatusCode} ({response.ReasonPhrase}): {body}", null, response.StatusCode);
+        }
         var result = await response.Content.ReadFromJsonAsync<ModelTagsResponse>(cancellationToken: cancellationToken);
         return result?.Models?.Select(x => x.Name).Where(x => !string.IsNullOrWhiteSpace(x)).ToArray() ?? [];
     }
@@ -25,15 +29,24 @@ public sealed class OllamaClient(HttpClient httpClient)
         var request = new ChatRequest(model, messages.Select(ToOllamaMessage).ToArray(), true, tools.Count == 0 ? null : tools.ToArray());
         using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "api/chat") { Content = JsonContent.Create(request, options: RequestJsonOptions) };
         using var response = await httpClient.SendAsync(httpRequest, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        response.EnsureSuccessStatusCode();
+        if (!response.IsSuccessStatusCode)
+        {
+            var body = await response.Content.ReadAsStringAsync(cancellationToken);
+            throw new HttpRequestException($"Ollama returned {(int)response.StatusCode} ({response.ReasonPhrase}): {body}", null, response.StatusCode);
+        }
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
         using var reader = new StreamReader(stream, Encoding.UTF8);
         var answer = new StringBuilder();
         var toolCalls = new Dictionary<string, ToolCallBuilder>();
+        var completed = false;
         while (await reader.ReadLineAsync(cancellationToken) is { } line)
         {
             if (string.IsNullOrWhiteSpace(line)) continue;
-            var chunk = JsonSerializer.Deserialize<ChatResponse>(line);
+            using var document = JsonDocument.Parse(line);
+            if (document.RootElement.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.String)
+                throw new InvalidDataException($"Ollama returned an error: {error.GetString()}");
+
+            var chunk = document.Deserialize<ChatResponse>();
             if (chunk?.Message?.Content is { } content) answer.Append(content);
             if (chunk?.Message?.ToolCalls is { } calls)
             {
@@ -50,8 +63,9 @@ public sealed class OllamaClient(HttpClient httpClient)
                     }
                 }
             }
-            if (chunk?.Done == true) break;
+            if (chunk?.Done == true) { completed = true; break; }
         }
+        if (!completed) throw new InvalidDataException("Ollama stream ended before completion");
         return new ChatTurn(answer.ToString(), toolCalls.Values.Select(x => new ChatToolCall(x.Id, x.Name, x.Arguments.ToString())).ToArray());
     }
 

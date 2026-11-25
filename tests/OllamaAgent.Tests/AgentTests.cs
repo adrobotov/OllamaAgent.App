@@ -1,4 +1,5 @@
 using OllamaAgent.App;
+using System.Net;
 
 namespace OllamaAgent.Tests;
 
@@ -376,9 +377,45 @@ public sealed class AgentTests
         Assert.Equal(2, handler.RequestBodies[1].Split("\"role\":\"tool\"").Length - 1);
     }
 
+    [Theory]
+    [InlineData("{\"error\":\"model unavailable\"}\n", "model unavailable")]
+    [InlineData("{\"message\":{\"content\":\"partial\"},\"done\":false}\n", "completion")]
+    public async Task OllamaClient_RejectsFailedOrIncompleteStream(string body, string expected)
+    {
+        using var http = new HttpClient(new StubHandler(body)) { BaseAddress = new Uri("http://ollama/") };
+
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() => new OllamaClient(http).ChatAsync("test", []));
+
+        Assert.Contains(expected, error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task OllamaClient_RejectsMalformedStreamingJson()
+    {
+        using var http = new HttpClient(new StubHandler("not-json\n")) { BaseAddress = new Uri("http://ollama/") };
+
+        await Assert.ThrowsAnyAsync<System.Text.Json.JsonException>(() => new OllamaClient(http).ChatAsync("test", []));
+    }
+
+    [Fact]
+    public async Task OllamaClient_RejectsHttpFailureWithResponseBody()
+    {
+        using var http = new HttpClient(new StatusHandler(HttpStatusCode.NotFound, "model not found")) { BaseAddress = new Uri("http://ollama/") };
+
+        var error = await Assert.ThrowsAsync<HttpRequestException>(() => new OllamaClient(http).ChatAsync("test", []));
+
+        Assert.Contains("model not found", error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
     private sealed class StubHandler(string body) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(body) });
+    }
+
+    private sealed class StatusHandler(HttpStatusCode status, string body) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body) });
     }
 
     private sealed class QueueHandler(Queue<string> responses) : HttpMessageHandler
