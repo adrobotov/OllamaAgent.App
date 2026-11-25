@@ -49,7 +49,7 @@ public sealed class AgentTools
 
             return name switch
             {
-                "filesystem" => FileSystem(argument),
+                "filesystem" => await FileSystemAsync(argument, cancellationToken),
                 "process" => ProcessList(),
                 "command" or "terminal" => await RunCommandAsync(argument, cancellationToken),
                 "git" or "github" => await RunCommandAsync("git " + argument, cancellationToken),
@@ -60,7 +60,7 @@ public sealed class AgentTools
         catch (Exception ex) { return new(false, ex.Message); }
     }
 
-    private ToolResult FileSystem(string argument)
+    private async Task<ToolResult> FileSystemAsync(string argument, CancellationToken cancellationToken)
     {
         var path = Path.GetFullPath(argument);
         if (ContainsReparsePoint(path))
@@ -70,7 +70,12 @@ public sealed class AgentTools
             return new(false, $"Path is outside allowed directories: {path}");
 
         if (Directory.Exists(path)) return new(true, string.Join(Environment.NewLine, Directory.EnumerateFileSystemEntries(path).Take(100)));
-        if (File.Exists(path)) return new(true, LimitOutput(File.ReadAllText(path)));
+        if (File.Exists(path))
+        {
+            await using var stream = File.OpenRead(path);
+            using var reader = new StreamReader(stream);
+            return new(true, await ReadLimitedAsync(reader, cancellationToken));
+        }
         return new(false, $"Path not found: {path}");
     }
 
@@ -79,7 +84,9 @@ public sealed class AgentTools
     private async Task<ToolResult> RunCommandAsync(string command, CancellationToken cancellationToken)
     {
         var commandName = command.Trim().Split(' ', 2)[0];
-        if (_policy.AllowedCommandPrefixes.Count > 0 && !_policy.AllowedCommandPrefixes.Any(prefix => commandName.Equals(prefix, StringComparison.OrdinalIgnoreCase)))
+        if (_policy.AllowedCommandPrefixes.Count == 0
+            || !_policy.AllowedCommandPrefixes.Any(prefix => commandName.Equals(prefix, StringComparison.OrdinalIgnoreCase))
+            || command.IndexOfAny(['&', ';', '|', '`', '$', '\r', '\n', '<', '>']) >= 0)
             return new(false, $"Command is not allowed: {command}");
 
         var shell = OperatingSystem.IsWindows() ? "cmd.exe" : "/bin/sh";
@@ -182,7 +189,7 @@ public sealed record ToolPolicy(
     IReadOnlyList<string>? EnabledTools = null,
     int MaxOutputLength = 32_000)
 {
-    public IReadOnlyList<string> AllowedDirectories { get; init; } = AllowedDirectories ?? [];
+    public IReadOnlyList<string> AllowedDirectories { get; init; } = AllowedDirectories ?? [Environment.CurrentDirectory];
     public IReadOnlyList<string> AllowedCommandPrefixes { get; init; } = AllowedCommandPrefixes ?? [];
     public IReadOnlyList<string> ConfirmationRequiredTools { get; init; } = ConfirmationRequiredTools ?? [];
     public IReadOnlyList<string> EnabledTools { get; init; } = EnabledTools ?? ["filesystem", "process", "command", "terminal", "git", "github", "web_search"];

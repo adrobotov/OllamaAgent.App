@@ -10,14 +10,17 @@ namespace OllamaAgent.App;
 
 public partial class MainWindow : Window
 {
-    private readonly OllamaClient _ollama = new(new HttpClient { BaseAddress = new Uri("http://localhost:11434/"), Timeout = Timeout.InfiniteTimeSpan });
-    private readonly AgentTools _tools = new();
+    private readonly OllamaClient _ollama;
+    private readonly AgentTools _tools;
     private readonly AgentOrchestrator _agent;
     private readonly List<ChatMessage> _history = [];
 
     public MainWindow()
     {
         InitializeComponent();
+        var settings = AgentSettings.LoadAsync(SettingsPath).GetAwaiter().GetResult();
+        _ollama = new OllamaClient(new HttpClient { BaseAddress = new Uri(settings.OllamaEndpoint), Timeout = Timeout.InfiniteTimeSpan });
+        _tools = new AgentTools(commandTimeout: TimeSpan.FromSeconds(settings.CommandTimeoutSeconds), policy: settings.ToolPolicy, approval: new UiToolApproval(this));
         _agent = new AgentOrchestrator(_ollama, _tools);
         ToolsList.ItemsSource = _tools.Names.Select(x => new CheckBox { Content = x.Replace('_', ' '), Tag = x, IsChecked = true, Foreground = Brush("#D4DEEF"), Margin = new Avalonia.Thickness(0, 3) });
         AddMessage(new(MessageRole.Assistant, "Здравствуйте! Я локальный агент Ollama.\n\nЯ умею работать с файлами, процессами, терминалом, Git/GitHub и веб-поиском. Поддерживаются **Markdown**, таблицы и формулы $E=mc^2$.", DateTimeOffset.Now));
@@ -56,6 +59,51 @@ public partial class MainWindow : Window
     private void RefreshModels(object? sender, RoutedEventArgs e) => _ = LoadModelsAsync();
 
     private static SolidColorBrush Brush(string value) => new(Color.Parse(value));
+
+    private static string SettingsPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OllamaAgent", "settings.json");
+
+    private sealed class UiToolApproval(Window owner) : IToolApproval
+    {
+        public async Task<bool> ConfirmAsync(string toolName, string argument, CancellationToken cancellationToken)
+        {
+            var dialog = new Window
+            {
+                Title = "Подтверждение операции",
+                Width = 480,
+                Height = 230,
+                CanResize = false,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Content = BuildContent(toolName, argument, out var approve, out var cancel)
+            };
+
+            approve.Click += (_, _) => dialog.Close(true);
+            cancel.Click += (_, _) => dialog.Close(false);
+            using var registration = cancellationToken.Register(() => Dispatcher.UIThread.Post(() => dialog.Close(false)));
+            return await dialog.ShowDialog<bool?>(owner) == true;
+        }
+
+        private static Control BuildContent(string toolName, string argument, out Button approve, out Button cancel)
+        {
+            approve = new Button { Content = "Разрешить", MinWidth = 100 };
+            cancel = new Button { Content = "Отмена", MinWidth = 100 };
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8 };
+            buttons.Children.Add(cancel); buttons.Children.Add(approve);
+            return new Border
+            {
+                Padding = new Avalonia.Thickness(20),
+                Child = new StackPanel
+                {
+                    Spacing = 14,
+                    Children =
+                    {
+                        new TextBlock { Text = $"Инструмент запрашивает выполнение: {toolName}", TextWrapping = TextWrapping.Wrap },
+                        new TextBlock { Text = argument, TextWrapping = TextWrapping.Wrap, MaxHeight = 90 },
+                        buttons
+                    }
+                }
+            };
+        }
+    }
 
     private async Task LoadModelsAsync()
     {

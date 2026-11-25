@@ -57,10 +57,23 @@ public sealed class AgentTests
     }
 
     [Fact]
+    public async Task AgentSettings_CommandTimeoutControlsToolExecution()
+    {
+        var settings = new AgentSettings(CommandTimeoutSeconds: 1);
+        var command = OperatingSystem.IsWindows() ? "ping -n 10 127.0.0.1" : "sleep 2";
+        var tool = new AgentTools(commandTimeout: TimeSpan.FromSeconds(settings.CommandTimeoutSeconds), policy: new ToolPolicy(AllowedCommandPrefixes: [command.Split(' ')[0]]));
+
+        var result = await tool.ExecuteAsync("command", command);
+
+        Assert.False(result.Success);
+        Assert.Contains("timed out", result.Output, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task AgentTools_TimesOutLongRunningCommand()
     {
-        var tool = new AgentTools(commandTimeout: TimeSpan.FromMilliseconds(100));
-        var command = OperatingSystem.IsWindows() ? "ping -n 10 127.0.0.1 >NUL" : "sleep 2";
+        var command = OperatingSystem.IsWindows() ? "ping -n 10 127.0.0.1" : "sleep 2";
+        var tool = new AgentTools(commandTimeout: TimeSpan.FromMilliseconds(100), policy: new ToolPolicy(AllowedCommandPrefixes: [command.Split(' ')[0]]));
 
         var result = await tool.ExecuteAsync("command", command);
 
@@ -71,9 +84,9 @@ public sealed class AgentTests
     [Fact]
     public async Task AgentTools_CancellationStopsLongRunningCommand()
     {
-        var tool = new AgentTools(commandTimeout: TimeSpan.FromSeconds(10));
         using var cancellation = new CancellationTokenSource();
-        var command = OperatingSystem.IsWindows() ? "ping -n 10 127.0.0.1 >NUL" : "sleep 2";
+        var command = OperatingSystem.IsWindows() ? "ping -n 10 127.0.0.1" : "sleep 2";
+        var tool = new AgentTools(commandTimeout: TimeSpan.FromSeconds(10), policy: new ToolPolicy(AllowedCommandPrefixes: [command.Split(' ')[0]]));
         var execution = tool.ExecuteAsync("command", command, cancellation.Token);
 
         await Task.Delay(100);
@@ -85,11 +98,63 @@ public sealed class AgentTests
     }
 
     [Fact]
+    public async Task AgentTools_DeniesCommandsWithoutExplicitAllowlist()
+    {
+        var result = await new AgentTools().ExecuteAsync("command", "echo safe");
+
+        Assert.False(result.Success);
+        Assert.Contains("not allowed", result.Output, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData("echo safe & whoami")]
+    [InlineData("echo safe; whoami")]
+    [InlineData("echo $(whoami)")]
+    [InlineData("echo safe\nwhoami")]
+    public async Task AgentTools_RejectsShellComposition(string command)
+    {
+        var tool = new AgentTools(policy: new ToolPolicy(AllowedCommandPrefixes: ["echo"]));
+
+        var result = await tool.ExecuteAsync("command", command);
+
+        Assert.False(result.Success);
+        Assert.Contains("not allowed", result.Output, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task AgentTools_TruncatesFileRead()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"ollama-file-{Guid.NewGuid():N}.txt");
+        try
+        {
+            await File.WriteAllTextAsync(path, new string('a', 100_000));
+            var tool = new AgentTools(policy: new ToolPolicy(AllowedDirectories: [Path.GetTempPath()], MaxOutputLength: 8));
+
+            var result = await tool.ExecuteAsync("filesystem", path);
+
+            Assert.True(result.Success);
+            Assert.Equal("aaaaaaaa" + Environment.NewLine + "[output truncated]", result.Output);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
     public async Task AgentTools_RejectsPathOutsideAllowedDirectories()
     {
         var tool = new AgentTools(policy: new ToolPolicy(AllowedDirectories: [Environment.CurrentDirectory]));
 
         var result = await tool.ExecuteAsync("filesystem", Path.GetFullPath(Path.Combine(Environment.CurrentDirectory, "..")));
+
+        Assert.False(result.Success);
+        Assert.Contains("outside", result.Output, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task AgentTools_DefaultsFilesystemToCurrentDirectory()
+    {
+        var outside = Path.GetFullPath(Path.Combine(Environment.CurrentDirectory, ".."));
+
+        var result = await new AgentTools().ExecuteAsync("filesystem", outside);
 
         Assert.False(result.Success);
         Assert.Contains("outside", result.Output, StringComparison.OrdinalIgnoreCase);
