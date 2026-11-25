@@ -69,6 +69,38 @@ public sealed class AgentTests
     }
 
     [Fact]
+    public async Task AgentSettings_LoadsDefaultsWhenFileIsMalformed()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"ollama-agent-{Guid.NewGuid():N}.json");
+        try
+        {
+            await File.WriteAllTextAsync(path, "not-json");
+
+            var loaded = await AgentSettings.LoadAsync(path);
+
+            Assert.Equal("llama3.2", loaded.Model);
+            Assert.Equal("http://localhost:11434/", loaded.OllamaEndpoint);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public async Task AgentSettings_WorkingDirectoryRestrictsFilesystemTools()
+    {
+        var directory = Directory.CreateTempSubdirectory("ollama-agent-");
+        try
+        {
+            var settings = new AgentSettings(WorkingDirectory: directory.FullName);
+            var tool = new AgentTools(policy: settings.CreateToolPolicy());
+            var result = await tool.ExecuteAsync("filesystem", Path.Combine(directory.FullName, "missing.txt"));
+
+            Assert.False(result.Success);
+            Assert.Contains("not found", result.Output, StringComparison.OrdinalIgnoreCase);
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [Fact]
     public async Task AgentSettings_CommandTimeoutControlsToolExecution()
     {
         var settings = new AgentSettings(CommandTimeoutSeconds: 1);
@@ -323,6 +355,35 @@ public sealed class AgentTests
         Assert.Equal("The tool was executed.", answer);
         Assert.Contains(history, message => message.Role == MessageRole.Tool && message.ToolName == "filesystem" && message.Content.Contains("OllamaAgent.Tests"));
         Assert.Contains("\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"filesystem\"", handler.RequestBodies[0]);
+    }
+
+    [Fact]
+    public async Task AgentOrchestrator_ReportsRunStatesThroughPublicEntryPoint()
+    {
+        var responses = new Queue<string>(["{\"message\":{\"content\":\"Done.\"},\"done\":true}\n"]);
+        var handler = new QueueHandler(responses);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://ollama/") };
+        var states = new List<AgentRunState>();
+        var orchestrator = new AgentOrchestrator(new OllamaClient(client), new AgentTools());
+        orchestrator.StateChanged += (_, state) => states.Add(state);
+
+        await orchestrator.RunAsync("test", [new ChatMessage(MessageRole.User, "hello", DateTimeOffset.Now)]);
+
+        Assert.Equal([AgentRunState.Connecting, AgentRunState.Generating, AgentRunState.Completed], states);
+    }
+
+    [Fact]
+    public async Task AgentOrchestrator_ReportsFailedStateWhenOllamaFails()
+    {
+        var handler = new StatusHandler(HttpStatusCode.ServiceUnavailable, "offline");
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://ollama/") };
+        var states = new List<AgentRunState>();
+        var orchestrator = new AgentOrchestrator(new OllamaClient(client), new AgentTools());
+        orchestrator.StateChanged += (_, state) => states.Add(state);
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => orchestrator.RunAsync("test", [new ChatMessage(MessageRole.User, "hello", DateTimeOffset.Now)]));
+
+        Assert.Equal(AgentRunState.Failed, states[^1]);
     }
 
     [Fact]

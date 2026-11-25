@@ -20,8 +20,9 @@ public partial class MainWindow : Window
         InitializeComponent();
         var settings = AgentSettings.LoadAsync(SettingsPath).GetAwaiter().GetResult();
         _ollama = new OllamaClient(new HttpClient { BaseAddress = new Uri(settings.OllamaEndpoint), Timeout = Timeout.InfiniteTimeSpan });
-        _tools = new AgentTools(commandTimeout: TimeSpan.FromSeconds(settings.CommandTimeoutSeconds), policy: settings.ToolPolicy, approval: new ToolApprovalPolicy(new UiToolApproval(this)));
+        _tools = new AgentTools(commandTimeout: TimeSpan.FromSeconds(settings.CommandTimeoutSeconds), policy: settings.CreateToolPolicy(), approval: new ToolApprovalPolicy(new UiToolApproval(this)));
         _agent = new AgentOrchestrator(_ollama, _tools);
+        _agent.StateChanged += (_, state) => Dispatcher.UIThread.Post(() => UpdateAgentState(state));
         ToolsList.ItemsSource = _tools.Names.Select(x => new CheckBox { Content = x.Replace('_', ' '), Tag = x, IsChecked = true, Foreground = Brush("#D4DEEF"), Margin = new Avalonia.Thickness(0, 3) });
         AddMessage(new(MessageRole.Assistant, "Здравствуйте! Я локальный агент Ollama.\n\nЯ умею работать с файлами, процессами, терминалом, Git/GitHub и веб-поиском. Поддерживаются **Markdown**, таблицы и формулы $E=mc^2$.", DateTimeOffset.Now));
         _ = LoadModelsAsync();
@@ -59,6 +60,19 @@ public partial class MainWindow : Window
     private void RefreshModels(object? sender, RoutedEventArgs e) => _ = LoadModelsAsync();
 
     private static SolidColorBrush Brush(string value) => new(Color.Parse(value));
+
+    private void UpdateAgentState(AgentRunState state)
+    {
+        (ConnectionStatus.Text, ConnectionStatus.Foreground) = state switch
+        {
+            AgentRunState.Connecting => ("● Connecting", Brush("#F5C26B")),
+            AgentRunState.Generating => ("● Generating", Brush("#8AB4F8")),
+            AgentRunState.ExecutingTool => ("● Executing tool", Brush("#C58AF9")),
+            AgentRunState.Completed => ("● Completed", Brush("#7BD88F")),
+            AgentRunState.Failed => ("● Failed", Brush("#F07B7B")),
+            _ => ("● Ollama", Brush("#A8B3C7"))
+        };
+    }
 
     private static string SettingsPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OllamaAgent", "settings.json");
 

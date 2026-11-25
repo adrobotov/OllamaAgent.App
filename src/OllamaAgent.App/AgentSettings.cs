@@ -14,9 +14,18 @@ public sealed record AgentSettings(
     public static async Task<AgentSettings> LoadAsync(string path, CancellationToken cancellationToken = default)
     {
         if (!File.Exists(path)) return new();
-        await using var stream = File.OpenRead(path);
-        return await JsonSerializer.DeserializeAsync<AgentSettings>(stream, cancellationToken: cancellationToken) ?? new();
+        try
+        {
+            await using var stream = File.OpenRead(path);
+            return await JsonSerializer.DeserializeAsync<AgentSettings>(stream, cancellationToken: cancellationToken) ?? new();
+        }
+        catch (JsonException) { return new(); }
     }
+
+    public ToolPolicy CreateToolPolicy()
+        => string.IsNullOrWhiteSpace(WorkingDirectory)
+            ? ToolPolicy
+            : ToolPolicy with { AllowedDirectories = [Path.GetFullPath(WorkingDirectory)] };
 
     public async Task SaveAsync(string path, CancellationToken cancellationToken = default)
     {

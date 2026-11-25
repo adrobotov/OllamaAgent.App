@@ -2,50 +2,74 @@ using System.Text.Json.Serialization;
 
 namespace OllamaAgent.App;
 
+public enum AgentRunState { Connecting, Generating, ExecutingTool, Completed, Failed }
+
 public sealed class AgentOrchestrator(OllamaClient ollama, AgentTools tools)
 {
+    public event EventHandler<AgentRunState>? StateChanged;
+
+    private void SetState(AgentRunState state) => StateChanged?.Invoke(this, state);
+
     public Task<string> RunAsync(string model, IList<ChatMessage> history, CancellationToken cancellationToken = default) => RunAsync(model, history, tools.Names, cancellationToken);
 
     public async Task<string> RunAsync(string model, IList<ChatMessage> history, IEnumerable<string> enabledTools, CancellationToken cancellationToken = default)
     {
-        var executedCalls = new Dictionary<string, string>();
-        for (var turn = 0; turn < 8; turn++)
+        SetState(AgentRunState.Connecting);
+        try
         {
-            var response = await ollama.ChatTurnAsync(model, history.ToArray(), tools.GetDefinitions(enabledTools), cancellationToken);
-            if (response.ToolCalls.Count == 0)
+            var executedCalls = new Dictionary<string, string>();
+            for (var turn = 0; turn < 8; turn++)
             {
-                return response.Content;
+                SetState(AgentRunState.Generating);
+                var response = await ollama.ChatTurnAsync(model, history.ToArray(), tools.GetDefinitions(enabledTools), cancellationToken);
+                if (response.ToolCalls.Count == 0)
+                {
+                    SetState(AgentRunState.Completed);
+                    return response.Content;
+                }
+
+                history.Add(new ChatMessage(MessageRole.Assistant, response.Content, DateTimeOffset.Now, ToolCalls: response.ToolCalls));
+                var repeated = false;
+                var lastOutput = "";
+                foreach (var call in response.ToolCalls)
+                {
+                    SetState(AgentRunState.ExecutingTool);
+                    var argument = GetToolArgument(call.Arguments);
+                    var signature = $"{call.Name}\n{argument}";
+                    ToolResult result;
+                    if (executedCalls.TryGetValue(signature, out var previousOutput))
+                    {
+                        result = new ToolResult(true, previousOutput);
+                        repeated = true;
+                    }
+                    else
+                    {
+                        result = await tools.ExecuteAsync(call.Name, argument, cancellationToken);
+                        executedCalls[signature] = result.Output;
+                    }
+                    lastOutput = result.Output;
+                    history.Add(new ChatMessage(MessageRole.Tool, result.Output, DateTimeOffset.Now, call.Name));
+                }
+
+                if (repeated)
+                {
+                    SetState(AgentRunState.Generating);
+                    var final = await GetFinalAnswerAsync(model, history, lastOutput, cancellationToken);
+                    SetState(AgentRunState.Completed);
+                    return final;
+                }
             }
 
-            history.Add(new ChatMessage(MessageRole.Assistant, response.Content, DateTimeOffset.Now, ToolCalls: response.ToolCalls));
-            var repeated = false;
-            var lastOutput = "";
-            foreach (var call in response.ToolCalls)
-            {
-                var argument = GetToolArgument(call.Arguments);
-                var signature = $"{call.Name}\n{argument}";
-                ToolResult result;
-                if (executedCalls.TryGetValue(signature, out var previousOutput))
-                {
-                    result = new ToolResult(true, previousOutput);
-                    repeated = true;
-                }
-                else
-                {
-                    result = await tools.ExecuteAsync(call.Name, argument, cancellationToken);
-                    executedCalls[signature] = result.Output;
-                }
-                lastOutput = result.Output;
-                history.Add(new ChatMessage(MessageRole.Tool, result.Output, DateTimeOffset.Now, call.Name));
-            }
-
-            if (repeated)
-            {
-                return await GetFinalAnswerAsync(model, history, lastOutput, cancellationToken);
-            }
+            SetState(AgentRunState.Generating);
+            var answer = await GetFinalAnswerAsync(model, history, "", cancellationToken);
+            SetState(AgentRunState.Completed);
+            return answer;
         }
-
-        return await GetFinalAnswerAsync(model, history, "", cancellationToken);
+        catch
+        {
+            SetState(AgentRunState.Failed);
+            throw;
+        }
     }
 
     private async Task<string> GetFinalAnswerAsync(string model, IList<ChatMessage> history, string fallback, CancellationToken cancellationToken)
