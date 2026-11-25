@@ -40,4 +40,24 @@ public static class ConversationStore
         }
         finally { File.Delete(temporaryPath); }
     }
+
+    public static Task RenameAsync(string sourcePath, string destinationPath, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        File.Move(sourcePath, destinationPath);
+        return Task.CompletedTask;
+    }
+
+    public static Task DeleteAsync(string path, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        File.Delete(path);
+        return Task.CompletedTask;
+    }
+
+    public static async Task ExportAsync(string sourcePath, string destinationPath, CancellationToken cancellationToken = default)
+    {
+        var messages = await LoadAsync(sourcePath, cancellationToken);
+        await SaveAsync(destinationPath, messages, cancellationToken);
+    }
 }

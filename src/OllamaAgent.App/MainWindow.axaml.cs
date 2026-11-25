@@ -5,6 +5,7 @@ using Avalonia.Media;
 using Avalonia.Layout;
 using Avalonia.Controls.Documents;
 using Avalonia.Threading;
+using Avalonia.Platform.Storage;
 
 namespace OllamaAgent.App;
 
@@ -141,6 +142,69 @@ public partial class MainWindow : Window
         {
             ConnectionStatus.Text = $"Не удалось открыть разговор: {ex.Message}";
         }
+    }
+
+    private async void RenameConversation(object? sender, RoutedEventArgs e)
+    {
+        var path = SelectedConversationPath();
+        if (path is null) return;
+        var name = await PromptAsync("Переименовать разговор", Path.GetFileNameWithoutExtension(path).Replace("conversation-", "", StringComparison.OrdinalIgnoreCase));
+        if (string.IsNullOrWhiteSpace(name)) return;
+        var safeName = string.Concat(name.Trim().Where(ch => char.IsLetterOrDigit(ch) || ch is '-' or '_' or ' ')).Trim();
+        if (safeName.Length == 0) return;
+        var destination = Path.Combine(ConversationDirectory, $"conversation-{safeName}.json");
+        try
+        {
+            await ConversationStore.RenameAsync(path, destination);
+            _conversationPath = destination;
+            LoadConversationList();
+        }
+        catch (IOException ex) { ConnectionStatus.Text = $"Не удалось переименовать: {ex.Message}"; }
+    }
+
+    private async void DeleteConversation(object? sender, RoutedEventArgs e)
+    {
+        var path = SelectedConversationPath();
+        if (path is null || _activeRun is not null) return;
+        try
+        {
+            await ConversationStore.DeleteAsync(path);
+            _conversationPath = ConversationPath;
+            Messages.Children.Clear(); _history.Clear();
+            AddMessage(new(MessageRole.Assistant, "Разговор удалён. Новый диалог готов.", DateTimeOffset.Now));
+            LoadConversationList();
+        }
+        catch (IOException ex) { ConnectionStatus.Text = $"Не удалось удалить: {ex.Message}"; }
+    }
+
+    private async void ExportConversation(object? sender, RoutedEventArgs e)
+    {
+        var path = SelectedConversationPath();
+        if (path is null) return;
+        var file = await TopLevel.GetTopLevel(this)!.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions { SuggestedFileName = Path.GetFileName(path), FileTypeChoices = [new FilePickerFileType("JSON") { Patterns = ["*.json"] }] });
+        var destination = file?.TryGetLocalPath();
+        if (destination is null) return;
+        try { await ConversationStore.ExportAsync(path, destination); ConnectionStatus.Text = "Разговор экспортирован"; }
+        catch (IOException ex) { ConnectionStatus.Text = $"Не удалось экспортировать: {ex.Message}"; }
+    }
+
+    private string? SelectedConversationPath()
+    {
+        if (ConversationList.SelectedItem is not string fileName) return null;
+        var path = Path.GetFullPath(Path.Combine(ConversationDirectory, fileName));
+        var root = Path.GetFullPath(ConversationDirectory) + Path.DirectorySeparatorChar;
+        return path.StartsWith(root, StringComparison.OrdinalIgnoreCase) ? path : null;
+    }
+
+    private async Task<string?> PromptAsync(string title, string initial)
+    {
+        var input = new TextBox { Text = initial, MinWidth = 300 };
+        var result = new TaskCompletionSource<string?>();
+        var window = new Window { Title = title, Width = 420, Height = 150, WindowStartupLocation = WindowStartupLocation.CenterOwner, Content = new StackPanel { Spacing = 12, Margin = new Avalonia.Thickness(18), Children = { input, new Button { Content = "OK", HorizontalAlignment = HorizontalAlignment.Right } } } };
+        ((Button)((StackPanel)window.Content).Children[1]).Click += (_, _) => { result.TrySetResult(input.Text); window.Close(); };
+        window.Closed += (_, _) => result.TrySetResult(null);
+        await window.ShowDialog(this);
+        return await result.Task;
     }
     private async void Settings(object? sender, RoutedEventArgs e)
     {

@@ -112,6 +112,32 @@ public sealed class AgentTests
     }
 
     [Fact]
+    public async Task ConversationStore_RenamesDeletesAndExportsConversation()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ollama-agent-tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var source = Path.Combine(root, "conversation-old.json");
+            var renamed = Path.Combine(root, "conversation-new.json");
+            var export = Path.Combine(root, "export.json");
+            var messages = new[] { new ChatMessage(MessageRole.User, "hello", DateTimeOffset.UtcNow) };
+            await ConversationStore.SaveAsync(source, messages);
+
+            await ConversationStore.RenameAsync(source, renamed);
+            await ConversationStore.ExportAsync(renamed, export);
+            var exported = await ConversationStore.LoadAsync(export);
+            await ConversationStore.DeleteAsync(renamed);
+
+            Assert.False(File.Exists(source));
+            Assert.False(File.Exists(renamed));
+            Assert.Equal(messages[0].Content, exported[0].Content);
+            Assert.True(File.Exists(export));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
     public async Task AgentSettings_LoadsDefaultsWhenFileIsMalformed()
     {
         var path = Path.Combine(Path.GetTempPath(), $"ollama-agent-{Guid.NewGuid():N}.json");
