@@ -188,6 +188,31 @@ public partial class MainWindow : Window
         catch (IOException ex) { ConnectionStatus.Text = $"Не удалось экспортировать: {ex.Message}"; }
     }
 
+    private async void ImportConversation(object? sender, RoutedEventArgs e)
+    {
+        var file = await TopLevel.GetTopLevel(this)!.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            AllowMultiple = false,
+            FileTypeFilter = [new FilePickerFileType("JSON") { Patterns = ["*.json"] }]
+        });
+        var source = file.SingleOrDefault()?.TryGetLocalPath();
+        if (source is null) return;
+        try
+        {
+            _conversationPath = await ConversationStore.ImportAsync(source, ConversationDirectory);
+            var messages = await ConversationStore.LoadAsync(_conversationPath);
+            Messages.Children.Clear(); _history.Clear();
+            foreach (var message in messages) AddMessage(message, persist: false);
+            LoadConversationList();
+            ConversationList.SelectedItem = Path.GetFileName(_conversationPath);
+            ConnectionStatus.Text = "Разговор импортирован";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            ConnectionStatus.Text = $"Не удалось импортировать: {ex.Message}";
+        }
+    }
+
     private string? SelectedConversationPath()
     {
         if (ConversationList.SelectedItem is not string fileName) return null;

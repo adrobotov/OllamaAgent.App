@@ -60,4 +60,14 @@ public static class ConversationStore
         var messages = await LoadAsync(sourcePath, cancellationToken);
         await SaveAsync(destinationPath, messages, cancellationToken);
     }
+
+    public static async Task<string> ImportAsync(string sourcePath, string destinationDirectory, CancellationToken cancellationToken = default)
+    {
+        var messages = await LoadAsync(sourcePath, cancellationToken);
+        Directory.CreateDirectory(destinationDirectory);
+        var fileName = $"conversation-import-{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.json";
+        var destinationPath = Path.Combine(destinationDirectory, fileName);
+        await SaveAsync(destinationPath, messages, cancellationToken);
+        return destinationPath;
+    }
 }
