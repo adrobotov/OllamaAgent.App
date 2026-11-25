@@ -119,17 +119,21 @@ public partial class MainWindow : Window
     {
         try
         {
-            var files = ConversationStore.ListAsync(ConversationDirectory).GetAwaiter().GetResult();
-            ConversationList.ItemsSource = files;
-            ConversationList.SelectedItem = Path.GetFileName(_conversationPath);
+            var conversations = ConversationStore.ListSummariesAsync(ConversationDirectory).GetAwaiter().GetResult();
+            ConversationList.ItemsSource = conversations;
+            ConversationList.SelectedItem = conversations.FirstOrDefault(item => PathsEqual(item.Path, _conversationPath));
         }
-        catch (IOException) { ConversationList.ItemsSource = Array.Empty<string>(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            ConversationList.ItemsSource = Array.Empty<ConversationSummary>();
+            ConnectionStatus.Text = $"Не удалось загрузить список разговоров: {ex.Message}";
+        }
     }
 
     private async void ConversationSelected(object? sender, SelectionChangedEventArgs e)
     {
-        if (_activeRun is not null || ConversationList.SelectedItem is not string fileName) return;
-        var path = Path.Combine(ConversationDirectory, fileName);
+        if (_activeRun is not null || ConversationList.SelectedItem is not ConversationSummary summary) return;
+        var path = summary.Path;
         if (!Path.GetFullPath(path).StartsWith(Path.GetFullPath(ConversationDirectory) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return;
         try
         {
@@ -204,7 +208,7 @@ public partial class MainWindow : Window
             Messages.Children.Clear(); _history.Clear();
             foreach (var message in messages) AddMessage(message, persist: false);
             LoadConversationList();
-            ConversationList.SelectedItem = Path.GetFileName(_conversationPath);
+            ConversationList.SelectedItem = ConversationList.Items.OfType<ConversationSummary>().FirstOrDefault(item => PathsEqual(item.Path, _conversationPath));
             ConnectionStatus.Text = "Разговор импортирован";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
@@ -215,11 +219,13 @@ public partial class MainWindow : Window
 
     private string? SelectedConversationPath()
     {
-        if (ConversationList.SelectedItem is not string fileName) return null;
-        var path = Path.GetFullPath(Path.Combine(ConversationDirectory, fileName));
+        if (ConversationList.SelectedItem is not ConversationSummary summary) return null;
+        var path = Path.GetFullPath(summary.Path);
         var root = Path.GetFullPath(ConversationDirectory) + Path.DirectorySeparatorChar;
         return path.StartsWith(root, StringComparison.OrdinalIgnoreCase) ? path : null;
     }
+
+    private static bool PathsEqual(string left, string right) => string.Equals(Path.GetFullPath(left), Path.GetFullPath(right), StringComparison.OrdinalIgnoreCase);
 
     private async Task<string?> PromptAsync(string title, string initial)
     {

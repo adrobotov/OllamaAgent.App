@@ -159,6 +159,25 @@ public sealed class AgentTests
     }
 
     [Fact]
+    public async Task ConversationStore_GetDisplayNameUsesFirstUserMessageAndFallback()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ollama-agent-tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var path = Path.Combine(root, "conversation-example.json");
+            await ConversationStore.SaveAsync(path, [
+                new ChatMessage(MessageRole.Assistant, "welcome", DateTimeOffset.UtcNow),
+                new ChatMessage(MessageRole.User, "  Find the latest release notes\nplease", DateTimeOffset.UtcNow)
+            ]);
+
+            Assert.Equal("Find the latest release notes please", await ConversationStore.GetDisplayNameAsync(path));
+            Assert.Equal("conversation-empty", await ConversationStore.GetDisplayNameAsync(Path.Combine(root, "conversation-empty.json")));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
     public async Task AgentSettings_LoadsDefaultsWhenFileIsMalformed()
     {
         var path = Path.Combine(Path.GetTempPath(), $"ollama-agent-{Guid.NewGuid():N}.json");

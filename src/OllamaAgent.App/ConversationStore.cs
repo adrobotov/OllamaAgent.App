@@ -2,6 +2,11 @@ using System.Text.Json;
 
 namespace OllamaAgent.App;
 
+public sealed record ConversationSummary(string Path, string DisplayName)
+{
+    public override string ToString() => DisplayName;
+}
+
 public static class ConversationStore
 {
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web) { WriteIndented = true };
@@ -24,6 +29,30 @@ public static class ConversationStore
             .Select(name => name!)
             .ToArray();
         return Task.FromResult(files);
+    }
+
+    public static async Task<string> GetDisplayNameAsync(string path, CancellationToken cancellationToken = default)
+    {
+        var messages = await LoadAsync(path, cancellationToken);
+        var text = messages.FirstOrDefault(message => message.Role == MessageRole.User)?.Content;
+        if (string.IsNullOrWhiteSpace(text)) return Path.GetFileNameWithoutExtension(path);
+        var normalized = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return normalized.Length <= 60 ? normalized : normalized[..57] + "...";
+    }
+
+    public static async Task<IReadOnlyList<ConversationSummary>> ListSummariesAsync(string directory, CancellationToken cancellationToken = default)
+    {
+        var files = await ListAsync(directory, cancellationToken);
+        var summaries = new List<ConversationSummary>(files.Count);
+        foreach (var file in files)
+        {
+            var path = Path.Combine(directory, file);
+            try { summaries.Add(new ConversationSummary(path, await GetDisplayNameAsync(path, cancellationToken))); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            catch (JsonException) { }
+        }
+        return summaries;
     }
 
     public static async Task SaveAsync(string path, IEnumerable<ChatMessage> messages, CancellationToken cancellationToken = default)
