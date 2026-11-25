@@ -83,15 +83,29 @@ public sealed class AgentTools
 
     private async Task<ToolResult> RunCommandAsync(string command, CancellationToken cancellationToken)
     {
-        var commandName = command.Trim().Split(' ', 2)[0];
+        List<string> arguments;
+        try { arguments = ParseArguments(command); }
+        catch (FormatException ex) { return new(false, ex.Message); }
+        if (arguments.Count == 0)
+            return new(false, "Command is not allowed: empty command");
+
+        var commandName = arguments[0];
         if (_policy.AllowedCommandPrefixes.Count == 0
             || !_policy.AllowedCommandPrefixes.Any(prefix => commandName.Equals(prefix, StringComparison.OrdinalIgnoreCase))
-            || command.IndexOfAny(['&', ';', '|', '`', '$', '\r', '\n', '<', '>']) >= 0)
+            || command.IndexOfAny(['&', ';', '|', '`', '$', '\r', '\n', '<', '>']) >= 0
+            || commandName.Contains(Path.DirectorySeparatorChar) || commandName.Contains(Path.AltDirectorySeparatorChar))
             return new(false, $"Command is not allowed: {command}");
 
-        var shell = OperatingSystem.IsWindows() ? "cmd.exe" : "/bin/sh";
-        var args = OperatingSystem.IsWindows() ? "/c " + command : "-c \"" + command.Replace("\"", "\\\"") + "\"";
-        using var process = new Process { StartInfo = new ProcessStartInfo(shell, args) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true } };
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = commandName,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+        foreach (var argument in arguments.Skip(1)) startInfo.ArgumentList.Add(argument);
+        using var process = new Process { StartInfo = startInfo };
         process.Start();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(_commandTimeout);
@@ -114,6 +128,35 @@ public sealed class AgentTools
             try { process.Kill(entireProcessTree: true); } catch { }
             return new(false, "Command canceled.");
         }
+    }
+
+    private static List<string> ParseArguments(string command)
+    {
+        var arguments = new List<string>();
+        var current = new System.Text.StringBuilder();
+        var quote = '\0';
+        var escaped = false;
+        foreach (var character in command.Trim())
+        {
+            if (escaped) { current.Append(character); escaped = false; continue; }
+            if (character == '\\' && quote != '\'') { escaped = true; continue; }
+            if (quote != '\0')
+            {
+                if (character == quote) quote = '\0'; else current.Append(character);
+                continue;
+            }
+            if (character is '\'' or '"') { quote = character; continue; }
+            if (char.IsWhiteSpace(character))
+            {
+                if (current.Length > 0) { arguments.Add(current.ToString()); current.Clear(); }
+                continue;
+            }
+            current.Append(character);
+        }
+        if (escaped) current.Append('\\');
+        if (quote != '\0') throw new FormatException("Command contains an unclosed quote");
+        if (current.Length > 0) arguments.Add(current.ToString());
+        return arguments;
     }
 
     private bool ContainsReparsePoint(string path)

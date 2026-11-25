@@ -106,6 +106,40 @@ public sealed class AgentTests
         Assert.Contains("not allowed", result.Output, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public async Task AgentTools_RunsAllowedCommandWithoutShell()
+    {
+        var tool = new AgentTools(policy: new ToolPolicy(AllowedCommandPrefixes: ["dotnet"]));
+
+        var result = await tool.ExecuteAsync("command", "dotnet --version & whoami");
+
+        Assert.False(result.Success);
+        Assert.DoesNotContain("Microsoft", result.Output, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("not allowed", result.Output, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task AgentTools_PassesArgumentsWithoutShellExpansion()
+    {
+        var tool = new AgentTools(policy: new ToolPolicy(AllowedCommandPrefixes: ["dotnet"]));
+
+        var result = await tool.ExecuteAsync("command", "dotnet --version");
+
+        Assert.True(result.Success, result.Output);
+        Assert.Matches(@"\d+\.\d+\.\d+", result.Output);
+    }
+
+    [Fact]
+    public async Task AgentTools_RejectsUnclosedArgumentQuote()
+    {
+        var tool = new AgentTools(policy: new ToolPolicy(AllowedCommandPrefixes: ["dotnet"]));
+
+        var result = await tool.ExecuteAsync("command", "dotnet \"--version");
+
+        Assert.False(result.Success);
+        Assert.Contains("quote", result.Output, StringComparison.OrdinalIgnoreCase);
+    }
+
     [Theory]
     [InlineData("echo safe & whoami")]
     [InlineData("echo safe; whoami")]
