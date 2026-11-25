@@ -20,7 +20,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         var settings = AgentSettings.LoadAsync(SettingsPath).GetAwaiter().GetResult();
         _ollama = new OllamaClient(new HttpClient { BaseAddress = new Uri(settings.OllamaEndpoint), Timeout = Timeout.InfiniteTimeSpan });
-        _tools = new AgentTools(commandTimeout: TimeSpan.FromSeconds(settings.CommandTimeoutSeconds), policy: settings.ToolPolicy, approval: new UiToolApproval(this));
+        _tools = new AgentTools(commandTimeout: TimeSpan.FromSeconds(settings.CommandTimeoutSeconds), policy: settings.ToolPolicy, approval: new ToolApprovalPolicy(new UiToolApproval(this)));
         _agent = new AgentOrchestrator(_ollama, _tools);
         ToolsList.ItemsSource = _tools.Names.Select(x => new CheckBox { Content = x.Replace('_', ' '), Tag = x, IsChecked = true, Foreground = Brush("#D4DEEF"), Margin = new Avalonia.Thickness(0, 3) });
         AddMessage(new(MessageRole.Assistant, "Здравствуйте! Я локальный агент Ollama.\n\nЯ умею работать с файлами, процессами, терминалом, Git/GitHub и веб-поиском. Поддерживаются **Markdown**, таблицы и формулы $E=mc^2$.", DateTimeOffset.Now));
@@ -62,9 +62,9 @@ public partial class MainWindow : Window
 
     private static string SettingsPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OllamaAgent", "settings.json");
 
-    private sealed class UiToolApproval(Window owner) : IToolApproval
+    private sealed class UiToolApproval(Window owner) : IToolApprovalPrompt
     {
-        public async Task<bool> ConfirmAsync(string toolName, string argument, CancellationToken cancellationToken)
+        public async Task<ToolApprovalDecision> PromptAsync(string toolName, string argument, CancellationToken cancellationToken)
         {
             var dialog = new Window
             {
@@ -73,21 +73,23 @@ public partial class MainWindow : Window
                 Height = 230,
                 CanResize = false,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                Content = BuildContent(toolName, argument, out var approve, out var cancel)
+                Content = BuildContent(toolName, argument, out var allowOnce, out var alwaysAllow, out var reject)
             };
 
-            approve.Click += (_, _) => dialog.Close(true);
-            cancel.Click += (_, _) => dialog.Close(false);
-            using var registration = cancellationToken.Register(() => Dispatcher.UIThread.Post(() => dialog.Close(false)));
-            return await dialog.ShowDialog<bool?>(owner) == true;
+            allowOnce.Click += (_, _) => dialog.Close(ToolApprovalDecision.AllowOnce);
+            alwaysAllow.Click += (_, _) => dialog.Close(ToolApprovalDecision.AlwaysAllow);
+            reject.Click += (_, _) => dialog.Close(ToolApprovalDecision.Reject);
+            using var registration = cancellationToken.Register(() => Dispatcher.UIThread.Post(() => dialog.Close(ToolApprovalDecision.Reject)));
+            return await dialog.ShowDialog<ToolApprovalDecision>(owner);
         }
 
-        private static Control BuildContent(string toolName, string argument, out Button approve, out Button cancel)
+        private static Control BuildContent(string toolName, string argument, out Button allowOnce, out Button alwaysAllow, out Button reject)
         {
-            approve = new Button { Content = "Разрешить", MinWidth = 100 };
-            cancel = new Button { Content = "Отмена", MinWidth = 100 };
+            allowOnce = new Button { Content = "Разрешить один раз", MinWidth = 130 };
+            alwaysAllow = new Button { Content = "Всегда разрешать", MinWidth = 130 };
+            reject = new Button { Content = "Отклонить", MinWidth = 100 };
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8 };
-            buttons.Children.Add(cancel); buttons.Children.Add(approve);
+            buttons.Children.Add(reject); buttons.Children.Add(allowOnce); buttons.Children.Add(alwaysAllow);
             return new Border
             {
                 Padding = new Avalonia.Thickness(20),

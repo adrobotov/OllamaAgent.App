@@ -242,3 +242,24 @@ public interface IToolApproval
 {
     Task<bool> ConfirmAsync(string toolName, string argument, CancellationToken cancellationToken);
 }
+
+public enum ToolApprovalDecision { Reject, AllowOnce, AlwaysAllow }
+
+public interface IToolApprovalPrompt
+{
+    Task<ToolApprovalDecision> PromptAsync(string toolName, string argument, CancellationToken cancellationToken);
+}
+
+public sealed class ToolApprovalPolicy(IToolApprovalPrompt prompt) : IToolApproval
+{
+    private readonly HashSet<string> _alwaysAllowed = new(StringComparer.OrdinalIgnoreCase);
+
+    public async Task<bool> ConfirmAsync(string toolName, string argument, CancellationToken cancellationToken)
+    {
+        if (_alwaysAllowed.Contains(toolName)) return true;
+
+        var decision = await prompt.PromptAsync(toolName, argument, cancellationToken);
+        if (decision == ToolApprovalDecision.AlwaysAllow) _alwaysAllowed.Add(toolName);
+        return decision != ToolApprovalDecision.Reject;
+    }
+}

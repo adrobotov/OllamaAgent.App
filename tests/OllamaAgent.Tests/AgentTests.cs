@@ -219,6 +219,39 @@ public sealed class AgentTests
     }
 
     [Fact]
+    public async Task ToolApprovalPolicy_AllowsOnceOnlyOnce()
+    {
+        var prompt = new QueueApproval(ToolApprovalDecision.AllowOnce, ToolApprovalDecision.Reject);
+        var approval = new ToolApprovalPolicy(prompt);
+
+        Assert.True(await approval.ConfirmAsync("command", "echo one", CancellationToken.None));
+        Assert.False(await approval.ConfirmAsync("command", "echo two", CancellationToken.None));
+        Assert.Equal(2, prompt.Calls);
+    }
+
+    [Fact]
+    public async Task ToolApprovalPolicy_RemembersAlwaysAllowByTool()
+    {
+        var prompt = new QueueApproval(ToolApprovalDecision.AlwaysAllow);
+        var approval = new ToolApprovalPolicy(prompt);
+
+        Assert.True(await approval.ConfirmAsync("command", "echo one", CancellationToken.None));
+        Assert.True(await approval.ConfirmAsync("command", "echo two", CancellationToken.None));
+        Assert.Equal(1, prompt.Calls);
+    }
+
+    [Fact]
+    public async Task ToolApprovalPolicy_RejectsWithoutRemembering()
+    {
+        var prompt = new QueueApproval(ToolApprovalDecision.Reject, ToolApprovalDecision.AllowOnce);
+        var approval = new ToolApprovalPolicy(prompt);
+
+        Assert.False(await approval.ConfirmAsync("command", "echo one", CancellationToken.None));
+        Assert.True(await approval.ConfirmAsync("command", "echo two", CancellationToken.None));
+        Assert.Equal(2, prompt.Calls);
+    }
+
+    [Fact]
     public async Task AgentTools_LimitsCommandOutputWithoutBlockingProcess()
     {
         var tool = new AgentTools(policy: new ToolPolicy(AllowedCommandPrefixes: ["echo"], MaxOutputLength: 8));
@@ -359,6 +392,18 @@ public sealed class AgentTests
         {
             ToolName = toolName;
             return Task.FromResult(approved);
+        }
+    }
+
+    private sealed class QueueApproval(params ToolApprovalDecision[] decisions) : IToolApprovalPrompt
+    {
+        private int _index;
+        public int Calls { get; private set; }
+
+        public Task<ToolApprovalDecision> PromptAsync(string toolName, string argument, CancellationToken cancellationToken)
+        {
+            Calls++;
+            return Task.FromResult(decisions[Math.Min(_index++, decisions.Length - 1)]);
         }
     }
 }
