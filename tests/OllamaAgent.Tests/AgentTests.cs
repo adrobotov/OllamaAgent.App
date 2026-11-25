@@ -38,6 +38,25 @@ public sealed class AgentTests
     }
 
     [Fact]
+    public async Task AgentSettings_RoundTripsThroughJson()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"ollama-agent-{Guid.NewGuid():N}.json");
+        try
+        {
+            var settings = new AgentSettings(Model: "test-model", ToolPolicy: new ToolPolicy(MaxOutputLength: 1234));
+            await settings.SaveAsync(path);
+            var loaded = await AgentSettings.LoadAsync(path);
+
+            Assert.Equal("test-model", loaded.Model);
+            Assert.Equal(1234, loaded.ToolPolicy.MaxOutputLength);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public async Task AgentTools_TimesOutLongRunningCommand()
     {
         var tool = new AgentTools(commandTimeout: TimeSpan.FromMilliseconds(100));
@@ -63,6 +82,52 @@ public sealed class AgentTests
 
         Assert.False(result.Success);
         Assert.Contains("cancel", result.Output, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task AgentTools_RejectsPathOutsideAllowedDirectories()
+    {
+        var tool = new AgentTools(policy: new ToolPolicy(AllowedDirectories: [Environment.CurrentDirectory]));
+
+        var result = await tool.ExecuteAsync("filesystem", Path.GetFullPath(Path.Combine(Environment.CurrentDirectory, "..")));
+
+        Assert.False(result.Success);
+        Assert.Contains("outside", result.Output, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task AgentTools_RejectsCommandOutsideAllowlist()
+    {
+        var tool = new AgentTools(policy: new ToolPolicy(AllowedCommandPrefixes: ["echo"]));
+
+        var result = await tool.ExecuteAsync("command", "whoami");
+
+        Assert.False(result.Success);
+        Assert.Contains("not allowed", result.Output, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task AgentTools_RequiresApprovalForConfiguredTools()
+    {
+        var approval = new RecordingApproval(false);
+        var tool = new AgentTools(policy: new ToolPolicy(ConfirmationRequiredTools: ["command"]), approval: approval);
+
+        var result = await tool.ExecuteAsync("command", "echo safe");
+
+        Assert.False(result.Success);
+        Assert.Contains("approval", result.Output, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("command", approval.ToolName);
+    }
+
+    [Fact]
+    public async Task AgentTools_LimitsCommandOutputWithoutBlockingProcess()
+    {
+        var tool = new AgentTools(policy: new ToolPolicy(AllowedCommandPrefixes: ["echo"], MaxOutputLength: 8));
+
+        var result = await tool.ExecuteAsync("command", "echo 12345678901234567890");
+
+        Assert.True(result.Success);
+        Assert.Contains("output truncated", result.Output, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -184,6 +249,17 @@ public sealed class AgentTests
         {
             RequestBodies.Add(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
             return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(responses.Dequeue()) };
+        }
+    }
+
+    private sealed class RecordingApproval(bool approved) : IToolApproval
+    {
+        public string? ToolName { get; private set; }
+
+        public Task<bool> ConfirmAsync(string toolName, string argument, CancellationToken cancellationToken)
+        {
+            ToolName = toolName;
+            return Task.FromResult(approved);
         }
     }
 }

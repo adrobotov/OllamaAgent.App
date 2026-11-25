@@ -19,7 +19,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         _agent = new AgentOrchestrator(_ollama, _tools);
-        ToolsList.ItemsSource = _tools.Names.Select(x => new CheckBox { Content = x.Replace('_', ' '), IsChecked = true, Foreground = Brush("#D4DEEF"), Margin = new Avalonia.Thickness(0, 3) });
+        ToolsList.ItemsSource = _tools.Names.Select(x => new CheckBox { Content = x.Replace('_', ' '), Tag = x, IsChecked = true, Foreground = Brush("#D4DEEF"), Margin = new Avalonia.Thickness(0, 3) });
         AddMessage(new(MessageRole.Assistant, "Здравствуйте! Я локальный агент Ollama.\n\nЯ умею работать с файлами, процессами, терминалом, Git/GitHub и веб-поиском. Поддерживаются **Markdown**, таблицы и формулы $E=mc^2$.", DateTimeOffset.Now));
         _ = LoadModelsAsync();
     }
@@ -30,7 +30,7 @@ public partial class MainWindow : Window
         PromptBox.Text = ""; AddMessage(new(MessageRole.User, text, DateTimeOffset.Now));
         try
         {
-            var enabledTools = ToolsList.Items.OfType<CheckBox>().Where(x => x.IsChecked == true).Select(x => x.Content?.ToString() ?? "").ToArray();
+            var enabledTools = ToolsList.Items.OfType<CheckBox>().Where(x => x.IsChecked == true).Select(x => x.Tag?.ToString() ?? "").ToArray();
             var answer = await _agent.RunAsync(ModelBox.SelectedItem as string ?? "llama3.2", _history, enabledTools);
             AddMessage(new(MessageRole.Assistant, answer, DateTimeOffset.Now));
         }
