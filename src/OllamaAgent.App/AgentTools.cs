@@ -7,15 +7,17 @@ public sealed class AgentTools
 {
     private readonly HttpClient _http;
     private readonly TimeSpan _commandTimeout;
+    private readonly TimeSpan _webSearchTimeout;
     private readonly ToolPolicy _policy;
     private readonly IToolApproval? _approval;
     private readonly IReadOnlyDictionary<string, ToolRegistration> _registry;
 
-    public AgentTools(HttpClient? http = null, TimeSpan? commandTimeout = null, ToolPolicy? policy = null, IToolApproval? approval = null)
+    public AgentTools(HttpClient? http = null, TimeSpan? commandTimeout = null, ToolPolicy? policy = null, IToolApproval? approval = null, TimeSpan? webSearchTimeout = null)
     {
         _http = http ?? new HttpClient();
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("OllamaAgent/1.0");
         _commandTimeout = commandTimeout ?? TimeSpan.FromSeconds(30);
+        _webSearchTimeout = webSearchTimeout ?? TimeSpan.FromSeconds(15);
         _policy = policy ?? new ToolPolicy();
         _approval = approval;
         _registry = CreateRegistry();
@@ -208,22 +210,30 @@ public sealed class AgentTools
         ? output
         : output[.._policy.MaxOutputLength] + Environment.NewLine + "[output truncated]";
 
+    private string FormatExternalOutput(string output)
+        => "[Untrusted external content]" + Environment.NewLine + LimitOutput(CleanExternalText(output));
+
     private async Task<ToolResult> SearchAsync(string query, CancellationToken cancellationToken)
     {
-        var json = await _http.GetStringAsync("https://api.duckduckgo.com/?q=" + Uri.EscapeDataString(query) + "&format=json&no_html=1", cancellationToken);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(_webSearchTimeout);
+        var json = await _http.GetStringAsync("https://api.duckduckgo.com/?q=" + Uri.EscapeDataString(query) + "&format=json&no_html=1", timeout.Token);
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
         if (root.TryGetProperty("RelatedTopics", out var relatedTopics))
         {
             var topics = relatedTopics.EnumerateArray().Take(8).Select(x => x.TryGetProperty("Text", out var t) ? t.GetString() : null).OfType<string>();
-            var output = string.Join(Environment.NewLine, topics);
-            if (!string.IsNullOrWhiteSpace(output)) return new(true, output);
+            var output = string.Join(Environment.NewLine, topics.Select(CleanExternalText));
+            if (!string.IsNullOrWhiteSpace(output)) return new(true, FormatExternalOutput(output));
         }
 
         return root.TryGetProperty("AbstractText", out var abstractText) && abstractText.GetString() is { Length: > 0 } summary
-            ? new(true, summary)
+            ? new(true, FormatExternalOutput(summary))
             : new(false, "No search results found.");
     }
+
+    private static string CleanExternalText(string value)
+        => System.Text.RegularExpressions.Regex.Replace(value, "<[^>]+>", string.Empty).Trim();
 }
 
 public sealed record ToolRegistration(string Description, Func<string, CancellationToken, Task<ToolResult>> Handler);

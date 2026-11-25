@@ -194,6 +194,46 @@ public sealed class AgentTests
         Assert.Contains("quote", result.Output, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public async Task AgentTools_WebSearchHonorsCancellation()
+    {
+        using var http = new HttpClient(new DelayedHandler(TimeSpan.FromSeconds(5))) { BaseAddress = new Uri("http://ollama/") };
+        var tool = new AgentTools(http, webSearchTimeout: TimeSpan.FromSeconds(10));
+        using var cancellation = new CancellationTokenSource(50);
+
+        var result = await tool.ExecuteAsync("web_search", "test", cancellation.Token);
+
+        Assert.False(result.Success);
+        Assert.Contains("cancel", result.Output, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task AgentTools_WebSearchHasTimeoutAndLimitedCleanOutput()
+    {
+        var body = "{\"RelatedTopics\":[{\"Text\":\"<b>" + new string('x', 100) + "</b>\"}]}";
+        using var http = new HttpClient(new DelayedHandler(TimeSpan.Zero, body)) { BaseAddress = new Uri("http://ollama/") };
+        var tool = new AgentTools(http, webSearchTimeout: TimeSpan.FromMilliseconds(100), policy: new ToolPolicy(MaxOutputLength: 20));
+
+        var result = await tool.ExecuteAsync("web_search", "test");
+
+        Assert.True(result.Success);
+        Assert.DoesNotContain("<b>", result.Output);
+        Assert.Contains("Untrusted external content", result.Output);
+        Assert.Contains("output truncated", result.Output, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task AgentTools_WebSearchReturnsTimeoutFailure()
+    {
+        using var http = new HttpClient(new DelayedHandler(TimeSpan.FromSeconds(2))) { BaseAddress = new Uri("http://ollama/") };
+        var tool = new AgentTools(http, webSearchTimeout: TimeSpan.FromMilliseconds(20));
+
+        var result = await tool.ExecuteAsync("web_search", "test");
+
+        Assert.False(result.Success);
+        Assert.Contains("cancel", result.Output, StringComparison.OrdinalIgnoreCase);
+    }
+
     [Theory]
     [InlineData("echo safe & whoami")]
     [InlineData("echo safe; whoami")]
@@ -323,7 +363,8 @@ public sealed class AgentTests
         var result = await new AgentTools(http).ExecuteAsync("web_search", "test");
 
         Assert.True(result.Success);
-        Assert.Equal("A useful result", result.Output);
+        Assert.Contains("Untrusted external content", result.Output);
+        Assert.Contains("A useful result", result.Output);
     }
 
     [Fact]
@@ -506,6 +547,15 @@ public sealed class AgentTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             => Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body) });
+    }
+
+    private sealed class DelayedHandler(TimeSpan delay, string body = "{\"RelatedTopics\":[]}") : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            await Task.Delay(delay, cancellationToken);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) };
+        }
     }
 
     private sealed class QueueHandler(Queue<string> responses) : HttpMessageHandler
