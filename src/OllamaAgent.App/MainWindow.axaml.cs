@@ -14,6 +14,7 @@ public partial class MainWindow : Window
     private readonly AgentTools _tools;
     private readonly AgentOrchestrator _agent;
     private readonly List<ChatMessage> _history = [];
+    private string _conversationPath = ConversationPath;
     private CancellationTokenSource? _activeRun;
 
     public MainWindow()
@@ -35,6 +36,7 @@ public partial class MainWindow : Window
         if (savedMessages.Count == 0)
             AddMessage(new(MessageRole.Assistant, "Здравствуйте! Я локальный агент Ollama.\n\nЯ умею работать с файлами, процессами, терминалом, Git/GitHub и веб-поиском. Поддерживаются **Markdown**, таблицы и формулы $E=mc^2$.", DateTimeOffset.Now));
         else foreach (var message in savedMessages) AddMessage(message, persist: false);
+        LoadConversationList();
         _ = LoadModelsAsync();
     }
 
@@ -73,18 +75,28 @@ public partial class MainWindow : Window
         DockPanel.SetDock(copy, Dock.Right); header.Children.Add(copy); panel.Children.Add(header);
         if (message.ToolCalls is { Count: > 0 })
         {
+            panel.Children.Add(new TextBlock { Text = "ВЫЗОВЫ ИНСТРУМЕНТОВ", Foreground = Brush("#F0C477"), FontWeight = FontWeight.Bold, FontSize = 12 });
             foreach (var call in message.ToolCalls)
             {
-                panel.Children.Add(new TextBlock { Text = $"{call.Name}({call.Arguments})", Foreground = Brush("#F0C477"), TextWrapping = TextWrapping.Wrap });
+                panel.Children.Add(new Border
+                {
+                    Background = Brush("#101D27"), BorderBrush = Brush("#3A594F"), BorderThickness = new Avalonia.Thickness(1),
+                    CornerRadius = new Avalonia.CornerRadius(6), Padding = new Avalonia.Thickness(10),
+                    Child = new StackPanel { Spacing = 4, Children =
+                    {
+                        new TextBlock { Text = call.Name, Foreground = Brush("#83E0BF"), FontWeight = FontWeight.Bold },
+                        new TextBlock { Text = call.Arguments, Foreground = Brush("#B8C7D8"), TextWrapping = TextWrapping.Wrap, FontFamily = new Avalonia.Media.FontFamily("Consolas") }
+                    }}
+                });
             }
         }
         else if (message.Role == MessageRole.Tool && !string.IsNullOrWhiteSpace(message.ToolName))
-            panel.Children.Add(new TextBlock { Text = message.ToolName, Foreground = Brush("#F0C477"), FontSize = 12 });
+            panel.Children.Add(new TextBlock { Text = $"РЕЗУЛЬТАТ: {message.ToolName}", Foreground = Brush("#F0C477"), FontSize = 12, FontWeight = FontWeight.Bold });
         panel.Children.Add(new MarkdownMessageControl(message.Content));
         card.Child = panel; Messages.Children.Add(card);
         if (persist)
         {
-            try { ConversationStore.SaveAsync(ConversationPath, _history).GetAwaiter().GetResult(); }
+            try { ConversationStore.SaveAsync(_conversationPath, _history).GetAwaiter().GetResult(); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 ConnectionStatus.Text = $"Не удалось сохранить разговор: {ex.Message}";
@@ -94,7 +106,42 @@ public partial class MainWindow : Window
     }
 
     private void PromptKeyDown(object? sender, KeyEventArgs e) { if (e.Key == Key.Enter && e.KeyModifiers.HasFlag(KeyModifiers.Control)) Send(sender, e); }
-    private void NewChat(object? sender, RoutedEventArgs e) { if (_activeRun is not null) return; Messages.Children.Clear(); _history.Clear(); AddMessage(new(MessageRole.Assistant, "Новый диалог готов.", DateTimeOffset.Now)); }
+    private void NewChat(object? sender, RoutedEventArgs e)
+    {
+        if (_activeRun is not null) return;
+        _conversationPath = Path.Combine(ConversationDirectory, $"conversation-{DateTime.Now:yyyyMMdd-HHmmss}.json");
+        Messages.Children.Clear(); _history.Clear(); AddMessage(new(MessageRole.Assistant, "Новый диалог готов.", DateTimeOffset.Now));
+        LoadConversationList();
+    }
+
+    private void LoadConversationList()
+    {
+        try
+        {
+            var files = ConversationStore.ListAsync(ConversationDirectory).GetAwaiter().GetResult();
+            ConversationList.ItemsSource = files;
+            ConversationList.SelectedItem = Path.GetFileName(_conversationPath);
+        }
+        catch (IOException) { ConversationList.ItemsSource = Array.Empty<string>(); }
+    }
+
+    private async void ConversationSelected(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_activeRun is not null || ConversationList.SelectedItem is not string fileName) return;
+        var path = Path.Combine(ConversationDirectory, fileName);
+        if (!Path.GetFullPath(path).StartsWith(Path.GetFullPath(ConversationDirectory) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return;
+        try
+        {
+            var messages = await ConversationStore.LoadAsync(path);
+            _conversationPath = path;
+            Messages.Children.Clear(); _history.Clear();
+            foreach (var message in messages) AddMessage(message, persist: false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            ConnectionStatus.Text = $"Не удалось открыть разговор: {ex.Message}";
+        }
+    }
     private async void Settings(object? sender, RoutedEventArgs e)
     {
         try
@@ -124,6 +171,7 @@ public partial class MainWindow : Window
 
     private static string SettingsPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OllamaAgent", "settings.json");
     private static string ConversationPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OllamaAgent", "conversation.json");
+    private static string ConversationDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OllamaAgent");
 
     private sealed class UiToolApproval(Window owner) : IToolApprovalPrompt
     {

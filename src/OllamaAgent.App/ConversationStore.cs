@@ -13,6 +13,19 @@ public static class ConversationStore
         return await JsonSerializer.DeserializeAsync<List<ChatMessage>>(stream, Options, cancellationToken) ?? [];
     }
 
+    public static Task<IReadOnlyList<string>> ListAsync(string directory, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!Directory.Exists(directory)) return Task.FromResult<IReadOnlyList<string>>([]);
+        IReadOnlyList<string> files = Directory.EnumerateFiles(directory, "conversation*.json")
+            .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
+            .Select(Path.GetFileName)
+            .Where(name => name is not null)
+            .Select(name => name!)
+            .ToArray();
+        return Task.FromResult(files);
+    }
+
     public static async Task SaveAsync(string path, IEnumerable<ChatMessage> messages, CancellationToken cancellationToken = default)
     {
         var directory = Path.GetDirectoryName(path);

@@ -94,6 +94,24 @@ public sealed class AgentTests
     }
 
     [Fact]
+    public async Task ConversationStore_ListsOnlyConversationFiles()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ollama-agent-tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            await ConversationStore.SaveAsync(Path.Combine(root, "conversation-first.json"), []);
+            await ConversationStore.SaveAsync(Path.Combine(root, "conversation-second.json"), []);
+            await File.WriteAllTextAsync(Path.Combine(root, "notes.txt"), "ignore");
+
+            var files = await ConversationStore.ListAsync(root);
+
+            Assert.Equal(["conversation-first.json", "conversation-second.json"], files.Select(Path.GetFileName));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
     public async Task AgentSettings_LoadsDefaultsWhenFileIsMalformed()
     {
         var path = Path.Combine(Path.GetTempPath(), $"ollama-agent-{Guid.NewGuid():N}.json");
