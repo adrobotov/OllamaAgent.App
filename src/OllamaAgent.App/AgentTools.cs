@@ -9,6 +9,7 @@ public sealed class AgentTools
     private readonly TimeSpan _commandTimeout;
     private readonly ToolPolicy _policy;
     private readonly IToolApproval? _approval;
+    private readonly IReadOnlyDictionary<string, ToolRegistration> _registry;
 
     public AgentTools(HttpClient? http = null, TimeSpan? commandTimeout = null, ToolPolicy? policy = null, IToolApproval? approval = null)
     {
@@ -17,19 +18,14 @@ public sealed class AgentTools
         _commandTimeout = commandTimeout ?? TimeSpan.FromSeconds(30);
         _policy = policy ?? new ToolPolicy();
         _approval = approval;
+        _registry = CreateRegistry();
     }
 
-    public IReadOnlyList<string> Names => ["filesystem", "process", "command", "terminal", "git", "github", "web_search"];
+    public IReadOnlyList<string> Names => _registry.Keys.ToArray();
 
     public IReadOnlyList<ToolDefinition> Definitions => GetDefinitions(_policy.EnabledTools);
 
-    public IReadOnlyList<ToolDefinition> GetDefinitions(IEnumerable<string> enabledNames) => Names.Intersect(enabledNames, StringComparer.OrdinalIgnoreCase).Where(name => _policy.EnabledTools.Contains(name, StringComparer.OrdinalIgnoreCase)).Select(name => new ToolDefinition("function", new ToolFunction(name, name switch
-    {
-        "filesystem" => "Read a file or list a directory.",
-        "process" => "List running processes.",
-        "web_search" => "Search the public web.",
-        _ => "Execute the requested operation and return its output."
-    }, new ToolParameters("object", new Dictionary<string, ToolProperty>
+    public IReadOnlyList<ToolDefinition> GetDefinitions(IEnumerable<string> enabledNames) => _registry.Keys.Intersect(enabledNames, StringComparer.OrdinalIgnoreCase).Where(name => _policy.EnabledTools.Contains(name, StringComparer.OrdinalIgnoreCase)).Select(name => new ToolDefinition("function", new ToolFunction(name, _registry[name].Description, new ToolParameters("object", new Dictionary<string, ToolProperty>
     {
         ["argument"] = new("string", "Tool argument")
     }, ["argument"])))).ToArray();
@@ -47,18 +43,23 @@ public sealed class AgentTools
                     return new(false, $"Tool execution requires approval: {name}");
             }
 
-            return name switch
-            {
-                "filesystem" => await FileSystemAsync(argument, cancellationToken),
-                "process" => ProcessList(),
-                "command" or "terminal" => await RunCommandAsync(argument, cancellationToken),
-                "git" or "github" => await RunCommandAsync("git " + argument, cancellationToken),
-                "web_search" => await SearchAsync(argument, cancellationToken),
-                _ => new(false, $"Unknown tool: {name}")
-            };
+            return _registry.TryGetValue(name, out var registration)
+                ? await registration.Handler(argument, cancellationToken)
+                : new(false, $"Unknown tool: {name}");
         }
         catch (Exception ex) { return new(false, ex.Message); }
     }
+
+    private IReadOnlyDictionary<string, ToolRegistration> CreateRegistry() => new Dictionary<string, ToolRegistration>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["filesystem"] = new("Read a file or list a directory.", FileSystemAsync),
+        ["process"] = new("List running processes.", (argument, _) => Task.FromResult(ProcessList())),
+        ["command"] = new("Execute an allowed command and return its output.", RunCommandAsync),
+        ["terminal"] = new("Execute an allowed terminal command and return its output.", RunCommandAsync),
+        ["git"] = new("Execute an allowed git command and return its output.", (argument, cancellationToken) => RunCommandAsync("git " + argument, cancellationToken)),
+        ["github"] = new("Execute an allowed git command and return its output.", (argument, cancellationToken) => RunCommandAsync("git " + argument, cancellationToken)),
+        ["web_search"] = new("Search the public web.", SearchAsync)
+    };
 
     private async Task<ToolResult> FileSystemAsync(string argument, CancellationToken cancellationToken)
     {
@@ -224,6 +225,8 @@ public sealed class AgentTools
             : new(false, "No search results found.");
     }
 }
+
+public sealed record ToolRegistration(string Description, Func<string, CancellationToken, Task<ToolResult>> Handler);
 
 public sealed record ToolPolicy(
     IReadOnlyList<string>? AllowedDirectories = null,

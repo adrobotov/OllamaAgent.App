@@ -38,6 +38,17 @@ public sealed class AgentTests
     }
 
     [Fact]
+    public void AgentTools_DefinitionsComeFromSingleRegistry()
+    {
+        var tools = new AgentTools();
+
+        var definitions = tools.GetDefinitions(tools.Names);
+
+        Assert.Equal(tools.Names.Order(), definitions.Select(x => x.Function.Name).Order());
+        Assert.All(definitions, definition => Assert.False(string.IsNullOrWhiteSpace(definition.Function.Description)));
+    }
+
+    [Fact]
     public async Task AgentSettings_RoundTripsThroughJson()
     {
         var path = Path.Combine(Path.GetTempPath(), $"ollama-agent-{Guid.NewGuid():N}.json");
