@@ -14,6 +14,7 @@ public partial class MainWindow : Window
     private readonly AgentTools _tools;
     private readonly AgentOrchestrator _agent;
     private readonly List<ChatMessage> _history = [];
+    private CancellationTokenSource? _activeRun;
 
     public MainWindow()
     {
@@ -32,14 +33,25 @@ public partial class MainWindow : Window
     {
         var text = PromptBox.Text?.Trim(); if (string.IsNullOrEmpty(text)) return;
         PromptBox.Text = ""; AddMessage(new(MessageRole.User, text, DateTimeOffset.Now));
+        using var runCancellation = new CancellationTokenSource();
+        _activeRun = runCancellation;
+        StopButton.IsEnabled = true;
         try
         {
             var enabledTools = ToolsList.Items.OfType<CheckBox>().Where(x => x.IsChecked == true).Select(x => x.Tag?.ToString() ?? "").ToArray();
-            var answer = await _agent.RunAsync(ModelBox.SelectedItem as string ?? "llama3.2", _history, enabledTools);
+            var answer = await _agent.RunAsync(ModelBox.SelectedItem as string ?? "llama3.2", _history, enabledTools, runCancellation.Token);
             AddMessage(new(MessageRole.Assistant, answer, DateTimeOffset.Now));
         }
+        catch (OperationCanceledException) { AddMessage(new(MessageRole.Tool, "Генерация остановлена.", DateTimeOffset.Now)); }
         catch (Exception ex) { AddMessage(new(MessageRole.Tool, $"Ошибка агента: {ex.Message}", DateTimeOffset.Now)); }
+        finally
+        {
+            if (ReferenceEquals(_activeRun, runCancellation)) _activeRun = null;
+            StopButton.IsEnabled = false;
+        }
     }
+
+    private void Stop(object? sender, RoutedEventArgs e) => _activeRun?.Cancel();
 
     private void AddMessage(ChatMessage message)
     {
