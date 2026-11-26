@@ -1,14 +1,15 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Platform.Storage;
 
 namespace OllamaAgent.App;
 
 public sealed class SettingsWindow : Window
 {
-    public SettingsWindow(AgentSettings settings, string path, IEnumerable<string> toolNames)
+    public SettingsWindow(AgentSettings settings, string path, IEnumerable<string> toolNames, OllamaClient ollama)
     {
-        Title = "Settings";
+        Title = "Настройки";
         Width = 560;
         Height = 720;
         MinWidth = 400;
@@ -22,12 +23,38 @@ public sealed class SettingsWindow : Window
             panel.Children.Add(input);
             return input;
         }
-        var endpoint = Field("Ollama endpoint", settings.OllamaEndpoint);
-        var model = Field("Model", settings.Model);
-        var timeout = Field("Command timeout (seconds)", settings.CommandTimeoutSeconds.ToString());
-        var directory = Field("Allowed working directory", settings.WorkingDirectory);
-        var history = Field("Maximum history messages", settings.MaxHistoryMessages.ToString());
-        panel.Children.Add(new TextBlock { Text = "Enabled tools (confirmation policy is preserved)" });
+        var endpoint = Field("Адрес Ollama", settings.OllamaEndpoint);
+        panel.Children.Add(new TextBlock { Text = "Модель" });
+        var model = new ComboBox { IsEditable = false, MinHeight = 34 };
+        panel.Children.Add(model);
+        var modelStatus = new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+        panel.Children.Add(modelStatus);
+        _ = LoadModelsAsync();
+
+        var timeout = Field("Тайм-аут команд (секунды)", settings.CommandTimeoutSeconds.ToString());
+        panel.Children.Add(new TextBlock { Text = "Рабочий каталог инструментов" });
+        var directoryPanel = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
+        var directory = new TextBox { Text = settings.WorkingDirectory, MinHeight = 34 };
+        var chooseDirectory = new Button { Content = "Выбрать...", Padding = new Thickness(12, 6) };
+        directoryPanel.Children.Add(directory);
+        Grid.SetColumn(chooseDirectory, 1);
+        directoryPanel.Children.Add(chooseDirectory);
+        panel.Children.Add(directoryPanel);
+        chooseDirectory.Click += async (_, _) =>
+        {
+            var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
+            if (storage is null) return;
+            var folders = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = "Выберите рабочий каталог",
+                AllowMultiple = false
+            });
+            if (folders.Count > 0 && folders[0].TryGetLocalPath() is { } selectedPath)
+                directory.Text = selectedPath;
+        };
+
+        var history = Field("Максимальное количество сообщений в истории", settings.MaxHistoryMessages.ToString());
+        panel.Children.Add(new TextBlock { Text = "Доступные инструменты" });
         var tools = toolNames.Select(name => new CheckBox
         {
             Content = name,
@@ -37,19 +64,19 @@ public sealed class SettingsWindow : Window
         foreach (var tool in tools) panel.Children.Add(tool);
         var status = new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap };
         panel.Children.Add(status);
-        var save = new Button { Content = "Save", HorizontalAlignment = HorizontalAlignment.Right };
+        var save = new Button { Content = "Сохранить", HorizontalAlignment = HorizontalAlignment.Right };
         panel.Children.Add(save);
         Content = new ScrollViewer { Content = panel };
         save.Click += async (_, _) =>
         {
             if (!Uri.TryCreate(endpoint.Text, UriKind.Absolute, out var uri)
                 || uri.Scheme is not ("http" or "https") || !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment)
-                || string.IsNullOrWhiteSpace(model.Text)
+                || model.SelectedItem is not string selectedModel || string.IsNullOrWhiteSpace(selectedModel)
                 || !int.TryParse(timeout.Text, out var seconds) || seconds is < 1 or > 3600
                 || !int.TryParse(history.Text, out var maximum) || maximum is < 2 or > 1000
                 || (!string.IsNullOrWhiteSpace(directory.Text) && !Directory.Exists(directory.Text)))
             {
-                status.Text = "Enter an HTTP(S) endpoint, a model, timeout 1-3600, history 2-1000 and an existing directory.";
+                status.Text = "Укажите HTTP(S)-адрес, модель, тайм-аут от 1 до 3600, историю от 2 до 1000 и существующий каталог.";
                 return;
             }
             save.IsEnabled = false;
@@ -58,7 +85,7 @@ public sealed class SettingsWindow : Window
                 var updated = settings with
                 {
                     OllamaEndpoint = uri.AbsoluteUri.TrimEnd('/') + "/",
-                    Model = model.Text.Trim(),
+                    Model = selectedModel,
                     CommandTimeoutSeconds = seconds,
                     WorkingDirectory = directory.Text?.Trim() ?? "",
                     MaxHistoryMessages = maximum,
@@ -70,8 +97,25 @@ public sealed class SettingsWindow : Window
                 await updated.SaveAsync(path);
                 Close(true);
             }
-            catch (Exception ex) { status.Text = $"Settings could not be saved: {ex.Message}"; }
+            catch (Exception ex) { status.Text = $"Не удалось сохранить настройки: {ex.Message}"; }
             finally { save.IsEnabled = true; }
         };
+
+        async Task LoadModelsAsync()
+        {
+            try
+            {
+                var models = await ollama.GetModelsAsync();
+                model.ItemsSource = models;
+                model.SelectedItem = models.Contains(settings.Model, StringComparer.OrdinalIgnoreCase)
+                    ? models.First(x => string.Equals(x, settings.Model, StringComparison.OrdinalIgnoreCase))
+                    : models.FirstOrDefault();
+                modelStatus.Text = models.Count == 0 ? "Сервер не вернул доступных моделей." : "Модели загружены с сервера Ollama.";
+            }
+            catch (Exception ex)
+            {
+                modelStatus.Text = $"Не удалось загрузить модели с сервера: {ex.Message}";
+            }
+        }
     }
 }

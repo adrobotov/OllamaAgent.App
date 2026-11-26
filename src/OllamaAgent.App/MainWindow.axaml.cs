@@ -242,7 +242,7 @@ public partial class MainWindow : Window
         try
         {
             var settings = await AgentSettings.LoadAsync(SettingsPath);
-            if (await new SettingsWindow(settings.Validate(), SettingsPath, _tools.Names).ShowDialog<bool>(this))
+            if (await new SettingsWindow(settings.Validate(), SettingsPath, _tools.Names, _ollama).ShowDialog<bool>(this))
                 AddMessage(new(MessageRole.Assistant, "Настройки сохранены. Перезапустите приложение для их применения.", DateTimeOffset.Now));
         }
         catch (Exception ex) { AddMessage(new(MessageRole.Tool, $"Ошибка настроек: {ex.Message}", DateTimeOffset.Now)); }
