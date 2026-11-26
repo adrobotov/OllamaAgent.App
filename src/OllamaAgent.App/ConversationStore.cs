@@ -9,6 +9,12 @@ public sealed record ConversationSummary(string Path, string DisplayName)
 
 public static class ConversationStore
 {
+    public static string NewConversationPath(string directory)
+        => Path.Combine(directory, $"dialog-{DateTime.Now:yyyyMMdd-HHmmss}.json");
+
+    public static string RenamedConversationPath(string directory, string name)
+        => Path.Combine(directory, $"{name}.json");
+
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
     public static async Task<IReadOnlyList<ChatMessage>> LoadAsync(string path, CancellationToken cancellationToken = default)

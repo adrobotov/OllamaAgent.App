@@ -146,6 +146,18 @@ public sealed class AgentTests
     }
 
     [Fact]
+    public void ConversationStore_NewAndRenamedPathsUseFullDialogName()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "ollama-agent-tests");
+
+        var newPath = ConversationStore.NewConversationPath(directory);
+        var renamedPath = ConversationStore.RenamedConversationPath(directory, "Мой рабочий диалог");
+
+        Assert.StartsWith(Path.Combine(directory, "dialog-"), newPath, StringComparison.Ordinal);
+        Assert.Equal(Path.Combine(directory, "Мой рабочий диалог.json"), renamedPath);
+    }
+
+    [Fact]
     public async Task ConversationStore_ImportsExternalConversationWithUniqueName()
     {
         var root = Path.Combine(Path.GetTempPath(), "ollama-agent-tests", Guid.NewGuid().ToString("N"));

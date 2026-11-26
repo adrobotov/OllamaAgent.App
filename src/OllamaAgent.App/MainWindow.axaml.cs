@@ -112,7 +112,7 @@ public partial class MainWindow : Window
     private void NewChat(object? sender, RoutedEventArgs e)
     {
         if (_activeRun is not null) return;
-        _conversationPath = Path.Combine(ConversationDirectory, $"conversation-{DateTime.Now:yyyyMMdd-HHmmss}.json");
+        _conversationPath = ConversationStore.NewConversationPath(ConversationDirectory);
         Messages.Children.Clear(); _history.Clear(); AddMessage(new(MessageRole.Assistant, "Новый диалог готов.", DateTimeOffset.Now));
         LoadConversationList();
     }
@@ -154,11 +154,11 @@ public partial class MainWindow : Window
     {
         var path = SelectedConversationPath();
         if (path is null) return;
-        var name = await PromptAsync("Переименовать разговор", Path.GetFileNameWithoutExtension(path).Replace("conversation-", "", StringComparison.OrdinalIgnoreCase));
+        var name = await PromptAsync("Переименовать диалог", Path.GetFileNameWithoutExtension(path));
         if (string.IsNullOrWhiteSpace(name)) return;
         var safeName = string.Concat(name.Trim().Where(ch => char.IsLetterOrDigit(ch) || ch is '-' or '_' or ' ')).Trim();
         if (safeName.Length == 0) return;
-        var destination = Path.Combine(ConversationDirectory, $"conversation-{safeName}.json");
+        var destination = ConversationStore.RenamedConversationPath(ConversationDirectory, safeName);
         try
         {
             await ConversationStore.RenameAsync(path, destination);
