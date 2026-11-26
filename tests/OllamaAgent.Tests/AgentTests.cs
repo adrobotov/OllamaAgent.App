@@ -6,6 +6,14 @@ namespace OllamaAgent.Tests;
 public sealed class AgentTests
 {
     [Fact]
+    public void AgentSettings_SelectAvailableModel_PrefersConfiguredModel()
+    {
+        var selected = AgentSettings.SelectAvailableModel(["llama3.2", "qwen2.5"], "QWEN2.5");
+
+        Assert.Equal("qwen2.5", selected);
+    }
+
+    [Fact]
     public void MarkdownRenderer_PreservesMarkdownAndLatex()
     {
         var html = MarkdownRenderer.ToHtml("# Title\n\n**bold** and $x^2$\n\n$$\n\\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}\n$$\n\n| A | B |\n| - | - |\n| 1 | 2 |");

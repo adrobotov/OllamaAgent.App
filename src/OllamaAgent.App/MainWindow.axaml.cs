@@ -15,6 +15,7 @@ public partial class MainWindow : Window
     private readonly AgentTools _tools;
     private readonly AgentOrchestrator _agent;
     private readonly List<ChatMessage> _history = [];
+    private readonly string _configuredModel;
     private string _conversationPath = ConversationPath;
     private CancellationTokenSource? _activeRun;
 
@@ -22,6 +23,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         var settings = AgentSettings.LoadAsync(SettingsPath).GetAwaiter().GetResult().Validate();
+        _configuredModel = settings.Model;
         _ollama = new OllamaClient(new HttpClient { BaseAddress = new Uri(settings.OllamaEndpoint), Timeout = Timeout.InfiniteTimeSpan });
         _tools = new AgentTools(commandTimeout: TimeSpan.FromSeconds(settings.CommandTimeoutSeconds), policy: settings.CreateToolPolicy(), approval: new ToolApprovalPolicy(new UiToolApproval(this)));
         _agent = new AgentOrchestrator(_ollama, _tools, settings.MaxHistoryMessages);
@@ -317,10 +319,10 @@ public partial class MainWindow : Window
     {
         try
         {
-            var selected = ModelBox.SelectedItem as string;
+            var selected = ModelBox.SelectedItem as string ?? _configuredModel;
             var models = await _ollama.GetModelsAsync();
             ModelBox.ItemsSource = models;
-            if (models.Count > 0) ModelBox.SelectedItem = models.Contains(selected) ? selected : models[0];
+            ModelBox.SelectedItem = AgentSettings.SelectAvailableModel(models, selected);
             ConnectionStatus.Text = models.Count > 0 ? $"● подключено · {models.Count} моделей" : "● подключено · модели не найдены";
             ConnectionStatus.Foreground = new SolidColorBrush(Color.Parse(models.Count > 0 ? "#69DBA7" : "#F2C46D"));
         }

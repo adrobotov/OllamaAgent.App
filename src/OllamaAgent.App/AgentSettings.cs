@@ -36,6 +36,13 @@ public sealed record AgentSettings(
             MaxHistoryMessages = Math.Clamp(MaxHistoryMessages, 2, 1000)
         };
 
+    public static string? SelectAvailableModel(IEnumerable<string> models, string? preferredModel)
+    {
+        var available = models.Where(model => !string.IsNullOrWhiteSpace(model)).ToArray();
+        return available.FirstOrDefault(model => string.Equals(model, preferredModel, StringComparison.OrdinalIgnoreCase))
+            ?? available.FirstOrDefault();
+    }
+
     public async Task SaveAsync(string path, CancellationToken cancellationToken = default)
     {
         var directory = Path.GetDirectoryName(path);
