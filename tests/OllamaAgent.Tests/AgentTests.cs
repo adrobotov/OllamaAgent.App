@@ -48,6 +48,20 @@ public sealed class AgentTests
     }
 
     [Fact]
+    public async Task ProjectStore_DefaultProjectCompletesUnderSingleThreadContext()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        var path = Path.Combine(root.FullName, "projects.json");
+        try
+        {
+            var task = Task.Run(() => ProjectStore.GetOrCreateDefaultAsync(path, root.FullName));
+            Assert.True(await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(2))) == task);
+            Assert.Equal(root.FullName.TrimEnd(Path.DirectorySeparatorChar), (await task).RootPath);
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
     public async Task ConversationStore_PersistsProjectIdAndReadsLegacyArray()
     {
         var root = Directory.CreateTempSubdirectory();

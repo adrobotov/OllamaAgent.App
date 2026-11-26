@@ -11,23 +11,41 @@ namespace OllamaAgent.App;
 
 public partial class MainWindow : Window
 {
-    private readonly OllamaClient _ollama;
-    private readonly AgentTools _tools;
-    private readonly AgentOrchestrator _agent;
+    private OllamaClient _ollama = null!;
+    private AgentTools _tools = null!;
+    private AgentOrchestrator _agent = null!;
     private readonly List<ChatMessage> _history = [];
-    private readonly string _configuredModel;
-    private readonly Project _project;
-    private readonly string _conversationDirectory;
-    private string _conversationPath;
+    private string _configuredModel = "";
+    private Project _project = null!;
+    private string _conversationDirectory = "";
+    private string _conversationPath = "";
     private CancellationTokenSource? _activeRun;
 
     public MainWindow()
     {
         InitializeComponent();
-        var settings = AgentSettings.LoadAsync(SettingsPath).GetAwaiter().GetResult().Validate();
+        Opened += InitializeAsync;
+    }
+
+    private async void InitializeAsync(object? sender, EventArgs e)
+    {
+        Opened -= InitializeAsync;
+        try
+        {
+            await InitializeRuntimeAsync();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or DirectoryNotFoundException)
+        {
+            ConnectionStatus.Text = $"Ошибка инициализации: {ex.Message}";
+        }
+    }
+
+    private async Task InitializeRuntimeAsync()
+    {
+        var settings = (await AgentSettings.LoadAsync(SettingsPath)).Validate();
         _configuredModel = settings.Model;
         var projectRoot = string.IsNullOrWhiteSpace(settings.WorkingDirectory) ? Environment.CurrentDirectory : settings.WorkingDirectory;
-        _project = ProjectStore.GetOrCreateDefaultAsync(ProjectsPath, projectRoot).GetAwaiter().GetResult();
+        _project = await ProjectStore.GetOrCreateDefaultAsync(ProjectsPath, projectRoot);
         _conversationDirectory = _project.ConversationDirectory(ApplicationDirectory);
         _conversationPath = Path.Combine(_conversationDirectory, "conversation.json");
         CurrentProjectName.Text = _project.Name;
@@ -40,7 +58,7 @@ public partial class MainWindow : Window
         _agent.MessageAdded += (_, message) => Dispatcher.UIThread.Post(() => AddMessage(message, addToHistory: false));
         ToolsList.ItemsSource = _tools.Names.Select(x => new CheckBox { Content = x.Replace('_', ' '), Tag = x, IsChecked = true, Foreground = Brush("#D4DEEF"), Margin = new Avalonia.Thickness(0, 3) });
         IReadOnlyList<ChatMessage> savedMessages = [];
-        try { savedMessages = ConversationStore.LoadAsync(_conversationPath).GetAwaiter().GetResult(); }
+        try { savedMessages = await ConversationStore.LoadAsync(_conversationPath); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
             ConnectionStatus.Text = $"Не удалось восстановить разговор: {ex.Message}";
@@ -48,7 +66,7 @@ public partial class MainWindow : Window
         if (savedMessages.Count == 0)
             AddMessage(new(MessageRole.Assistant, "Здравствуйте! Я локальный агент Ollama.\n\nЯ умею работать с файлами, процессами, терминалом, Git/GitHub и веб-поиском. Поддерживаются **Markdown**, таблицы и формулы $E=mc^2$.", DateTimeOffset.Now));
         else foreach (var message in savedMessages) AddMessage(message, persist: false);
-        LoadConversationList();
+        await LoadConversationListAsync();
         _ = LoadModelsAsync();
     }
 
@@ -123,14 +141,14 @@ public partial class MainWindow : Window
         if (_activeRun is not null) return;
         _conversationPath = ConversationStore.NewConversationPath(_conversationDirectory);
         Messages.Children.Clear(); _history.Clear(); AddMessage(new(MessageRole.Assistant, "Новый диалог готов.", DateTimeOffset.Now));
-        LoadConversationList();
+        _ = LoadConversationListAsync();
     }
 
-    private void LoadConversationList()
+    private async Task LoadConversationListAsync()
     {
         try
         {
-            var conversations = ConversationStore.ListSummariesAsync(_conversationDirectory).GetAwaiter().GetResult();
+            var conversations = await ConversationStore.ListSummariesAsync(_conversationDirectory);
             ConversationList.ItemsSource = conversations;
             ConversationList.SelectedItem = conversations.FirstOrDefault(item => PathsEqual(item.Path, _conversationPath));
         }
@@ -172,7 +190,7 @@ public partial class MainWindow : Window
         {
             await ConversationStore.RenameAsync(path, destination);
             _conversationPath = destination;
-            LoadConversationList();
+            await LoadConversationListAsync();
         }
         catch (IOException ex) { ConnectionStatus.Text = $"Не удалось переименовать: {ex.Message}"; }
     }
@@ -187,7 +205,7 @@ public partial class MainWindow : Window
             _conversationPath = Path.Combine(_conversationDirectory, "conversation.json");
             Messages.Children.Clear(); _history.Clear();
             AddMessage(new(MessageRole.Assistant, "Разговор удалён. Новый диалог готов.", DateTimeOffset.Now));
-            LoadConversationList();
+            _ = LoadConversationListAsync();
         }
         catch (IOException ex) { ConnectionStatus.Text = $"Не удалось удалить: {ex.Message}"; }
     }
@@ -218,7 +236,7 @@ public partial class MainWindow : Window
             var messages = await ConversationStore.LoadAsync(_conversationPath);
             Messages.Children.Clear(); _history.Clear();
             foreach (var message in messages) AddMessage(message, persist: false);
-            LoadConversationList();
+            await LoadConversationListAsync();
             ConversationList.SelectedItem = ConversationList.Items.OfType<ConversationSummary>().FirstOrDefault(item => PathsEqual(item.Path, _conversationPath));
             ConnectionStatus.Text = "Разговор импортирован";
         }
