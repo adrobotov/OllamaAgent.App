@@ -950,6 +950,18 @@ public sealed class AgentTests
         Assert.Contains("model not found", error.Message, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public async Task OllamaClient_RetriesTransientHttpFailures()
+    {
+        var handler = new RetryStatusHandler();
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("http://ollama/") };
+
+        var answer = await new OllamaClient(http).ChatAsync("test", []);
+
+        Assert.Equal("Recovered", answer);
+        Assert.Equal(2, handler.Calls);
+    }
+
     private sealed class StubHandler(string body) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(body) });
@@ -959,6 +971,19 @@ public sealed class AgentTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             => Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body) });
+    }
+
+    private sealed class RetryStatusHandler : HttpMessageHandler
+    {
+        public int Calls { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Calls++;
+            return Task.FromResult(Calls == 1
+                ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) { Content = new StringContent("temporary") }
+                : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"message\":{\"content\":\"Recovered\"},\"done\":true}\n") });
+        }
     }
 
     private sealed class DelayedHandler(TimeSpan delay, string body = "{\"RelatedTopics\":[]}") : HttpMessageHandler

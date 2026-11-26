@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -7,17 +8,17 @@ namespace OllamaAgent.App;
 public sealed class OllamaClient(HttpClient httpClient) : IOllamaClient
 {
     private static readonly JsonSerializerOptions RequestJsonOptions = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
+    private const int MaxAttempts = 3;
 
     public async Task<IReadOnlyList<string>> GetModelsAsync(CancellationToken cancellationToken = default)
     {
-        using var response = await httpClient.GetAsync("api/tags", cancellationToken);
-        if (!response.IsSuccessStatusCode)
+        return await SendWithRetryAsync(async () =>
         {
-            var body = await response.Content.ReadAsStringAsync(cancellationToken);
-            throw new HttpRequestException($"Ollama returned {(int)response.StatusCode} ({response.ReasonPhrase}): {body}", null, response.StatusCode);
-        }
-        var result = await response.Content.ReadFromJsonAsync<ModelTagsResponse>(cancellationToken: cancellationToken);
-        return result?.Models?.Select(x => x.Name).Where(x => !string.IsNullOrWhiteSpace(x)).ToArray() ?? [];
+            using var response = await httpClient.GetAsync("api/tags", cancellationToken);
+            await EnsureSuccessAsync(response, cancellationToken);
+            var result = await response.Content.ReadFromJsonAsync<ModelTagsResponse>(cancellationToken: cancellationToken);
+            return (IReadOnlyList<string>)(result?.Models?.Select(x => x.Name).Where(x => !string.IsNullOrWhiteSpace(x)).ToArray() ?? []);
+        }, cancellationToken);
     }
 
     public async Task<string> ChatAsync(string model, IReadOnlyList<ChatMessage> messages, CancellationToken cancellationToken = default)
@@ -25,17 +26,39 @@ public sealed class OllamaClient(HttpClient httpClient) : IOllamaClient
 
     public async Task<ChatTurn> ChatTurnAsync(string model, IReadOnlyList<ChatMessage> messages, IReadOnlyList<ToolDefinition> tools, CancellationToken cancellationToken = default)
     {
-        var request = new ChatRequest(model, messages.Select(ToOllamaMessage).ToArray(), true, tools.Count == 0 ? null : tools.ToArray());
-        using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "api/chat") { Content = JsonContent.Create(request, options: RequestJsonOptions) };
-        using var response = await httpClient.SendAsync(httpRequest, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        if (!response.IsSuccessStatusCode)
+        return await SendWithRetryAsync(async () =>
         {
-            var body = await response.Content.ReadAsStringAsync(cancellationToken);
-            throw new HttpRequestException($"Ollama returned {(int)response.StatusCode} ({response.ReasonPhrase}): {body}", null, response.StatusCode);
-        }
-        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-        return await OllamaStreamingParser.ParseAsync(stream, cancellationToken);
+            var request = new ChatRequest(model, messages.Select(ToOllamaMessage).ToArray(), true, tools.Count == 0 ? null : tools.ToArray());
+            using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "api/chat") { Content = JsonContent.Create(request, options: RequestJsonOptions) };
+            using var response = await httpClient.SendAsync(httpRequest, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            await EnsureSuccessAsync(response, cancellationToken);
+            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            return await OllamaStreamingParser.ParseAsync(stream, cancellationToken);
+        }, cancellationToken);
     }
+
+    private static async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        if (response.IsSuccessStatusCode) return;
+        var body = await response.Content.ReadAsStringAsync(cancellationToken);
+        throw new HttpRequestException($"Ollama returned {(int)response.StatusCode} ({response.ReasonPhrase}): {body}", null, response.StatusCode);
+    }
+
+    private static async Task<T> SendWithRetryAsync<T>(Func<Task<T>> operation, CancellationToken cancellationToken)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try { return await operation(); }
+            catch (HttpRequestException ex) when (attempt < MaxAttempts && IsTransient(ex) && !cancellationToken.IsCancellationRequested)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(50 * attempt), cancellationToken);
+            }
+        }
+    }
+
+    private static bool IsTransient(HttpRequestException exception)
+        => exception.StatusCode is null or HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests
+            || (exception.StatusCode >= HttpStatusCode.InternalServerError && exception.StatusCode <= HttpStatusCode.HttpVersionNotSupported);
 
     private static OllamaMessage ToOllamaMessage(ChatMessage message) => new(
         message.Role switch { MessageRole.User => "user", MessageRole.Tool => "tool", _ => "assistant" },
