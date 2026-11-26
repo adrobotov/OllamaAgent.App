@@ -26,9 +26,16 @@ public sealed class SettingsWindow : Window
         var endpoint = Field("Адрес Ollama", settings.OllamaEndpoint);
         panel.Children.Add(new TextBlock { Text = "Модель" });
         var model = new ComboBox { IsEditable = false, MinHeight = 34 };
-        panel.Children.Add(model);
+        var refreshModels = new Button { Content = "↻", Width = 38, Padding = new Thickness(10, 6) };
+        ToolTip.SetTip(refreshModels, "Обновить список моделей");
+        var modelPanel = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
+        modelPanel.Children.Add(model);
+        Grid.SetColumn(refreshModels, 1);
+        modelPanel.Children.Add(refreshModels);
+        panel.Children.Add(modelPanel);
         var modelStatus = new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap };
         panel.Children.Add(modelStatus);
+        refreshModels.Click += async (_, _) => await LoadModelsAsync();
         _ = LoadModelsAsync();
 
         var timeout = Field("Тайм-аут команд (секунды)", settings.CommandTimeoutSeconds.ToString());
@@ -110,7 +117,7 @@ public sealed class SettingsWindow : Window
                 model.SelectedItem = models.Contains(settings.Model, StringComparer.OrdinalIgnoreCase)
                     ? models.First(x => string.Equals(x, settings.Model, StringComparison.OrdinalIgnoreCase))
                     : models.FirstOrDefault();
-                modelStatus.Text = models.Count == 0 ? "Сервер не вернул доступных моделей." : "Модели загружены с сервера Ollama.";
+                modelStatus.Text = models.Count == 0 ? "Сервер не вернул доступных моделей." : "";
             }
             catch (Exception ex)
             {
