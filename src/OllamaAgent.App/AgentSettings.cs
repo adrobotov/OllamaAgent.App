@@ -18,7 +18,7 @@ public sealed record AgentSettings(
         try
         {
             await using var stream = File.OpenRead(path);
-            return await JsonSerializer.DeserializeAsync<AgentSettings>(stream, cancellationToken: cancellationToken) ?? new();
+            return await JsonSerializer.DeserializeAsync<AgentSettings>(stream, cancellationToken: cancellationToken).ConfigureAwait(false) ?? new();
         }
         catch (JsonException) { return new(); }
     }
@@ -41,6 +41,6 @@ public sealed record AgentSettings(
         var directory = Path.GetDirectoryName(path);
         if (!string.IsNullOrWhiteSpace(directory)) Directory.CreateDirectory(directory);
         await using var stream = File.Create(path);
-        await JsonSerializer.SerializeAsync(stream, this, new JsonSerializerOptions { WriteIndented = true }, cancellationToken);
+        await JsonSerializer.SerializeAsync(stream, this, new JsonSerializerOptions { WriteIndented = true }, cancellationToken).ConfigureAwait(false);
     }
 }

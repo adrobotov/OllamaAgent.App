@@ -15,7 +15,7 @@ public static class ConversationStore
     {
         if (!File.Exists(path)) return [];
         await using var stream = File.OpenRead(path);
-        return await JsonSerializer.DeserializeAsync<List<ChatMessage>>(stream, Options, cancellationToken) ?? [];
+        return await JsonSerializer.DeserializeAsync<List<ChatMessage>>(stream, Options, cancellationToken).ConfigureAwait(false) ?? [];
     }
 
     public static Task<IReadOnlyList<string>> ListAsync(string directory, CancellationToken cancellationToken = default)
@@ -33,7 +33,7 @@ public static class ConversationStore
 
     public static async Task<string> GetDisplayNameAsync(string path, CancellationToken cancellationToken = default)
     {
-        var messages = await LoadAsync(path, cancellationToken);
+        var messages = await LoadAsync(path, cancellationToken).ConfigureAwait(false);
         var text = messages.FirstOrDefault(message => message.Role == MessageRole.User)?.Content;
         if (string.IsNullOrWhiteSpace(text)) return Path.GetFileNameWithoutExtension(path);
         var normalized = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
@@ -42,12 +42,12 @@ public static class ConversationStore
 
     public static async Task<IReadOnlyList<ConversationSummary>> ListSummariesAsync(string directory, CancellationToken cancellationToken = default)
     {
-        var files = await ListAsync(directory, cancellationToken);
+        var files = await ListAsync(directory, cancellationToken).ConfigureAwait(false);
         var summaries = new List<ConversationSummary>(files.Count);
         foreach (var file in files)
         {
             var path = Path.Combine(directory, file);
-            try { summaries.Add(new ConversationSummary(path, await GetDisplayNameAsync(path, cancellationToken))); }
+            try { summaries.Add(new ConversationSummary(path, await GetDisplayNameAsync(path, cancellationToken).ConfigureAwait(false))); }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
             catch (JsonException) { }
@@ -63,7 +63,7 @@ public static class ConversationStore
         try
         {
             await using (var stream = File.Create(temporaryPath))
-                await JsonSerializer.SerializeAsync(stream, messages, Options, cancellationToken);
+                await JsonSerializer.SerializeAsync(stream, messages, Options, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             File.Move(temporaryPath, path, overwrite: true);
         }
@@ -86,17 +86,17 @@ public static class ConversationStore
 
     public static async Task ExportAsync(string sourcePath, string destinationPath, CancellationToken cancellationToken = default)
     {
-        var messages = await LoadAsync(sourcePath, cancellationToken);
-        await SaveAsync(destinationPath, messages, cancellationToken);
+        var messages = await LoadAsync(sourcePath, cancellationToken).ConfigureAwait(false);
+        await SaveAsync(destinationPath, messages, cancellationToken).ConfigureAwait(false);
     }
 
     public static async Task<string> ImportAsync(string sourcePath, string destinationDirectory, CancellationToken cancellationToken = default)
     {
-        var messages = await LoadAsync(sourcePath, cancellationToken);
+        var messages = await LoadAsync(sourcePath, cancellationToken).ConfigureAwait(false);
         Directory.CreateDirectory(destinationDirectory);
         var fileName = $"conversation-import-{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.json";
         var destinationPath = Path.Combine(destinationDirectory, fileName);
-        await SaveAsync(destinationPath, messages, cancellationToken);
+        await SaveAsync(destinationPath, messages, cancellationToken).ConfigureAwait(false);
         return destinationPath;
     }
 }

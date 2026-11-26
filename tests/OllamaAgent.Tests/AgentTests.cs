@@ -178,6 +178,32 @@ public sealed class AgentTests
     }
 
     [Fact]
+    public async Task ConversationStore_LoadCanBeWaitedSynchronouslyWithoutCapturingContext()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "ollama-agent-tests", Guid.NewGuid().ToString("N"), "conversation.json");
+        try
+        {
+            await ConversationStore.SaveAsync(path, [new ChatMessage(MessageRole.User, "no deadlock", DateTimeOffset.UtcNow)]);
+            var previous = SynchronizationContext.Current;
+            try
+            {
+                SynchronizationContext.SetSynchronizationContext(new RejectingSynchronizationContext());
+#pragma warning disable xUnit1031
+                var loaded = ConversationStore.LoadAsync(path).GetAwaiter().GetResult();
+#pragma warning restore xUnit1031
+                Assert.Equal("no deadlock", loaded[0].Content);
+            }
+            finally { SynchronizationContext.SetSynchronizationContext(previous); }
+        }
+        finally { Directory.Delete(Path.GetDirectoryName(path)!, true); }
+    }
+
+    private sealed class RejectingSynchronizationContext : SynchronizationContext
+    {
+        public override void Post(SendOrPostCallback d, object? state) => throw new InvalidOperationException("Continuation captured the UI context.");
+    }
+
+    [Fact]
     public async Task AgentSettings_LoadsDefaultsWhenFileIsMalformed()
     {
         var path = Path.Combine(Path.GetTempPath(), $"ollama-agent-{Guid.NewGuid():N}.json");
