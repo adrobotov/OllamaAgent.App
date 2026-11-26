@@ -7,6 +7,13 @@ public sealed record ConversationSummary(string Path, string DisplayName)
     public override string ToString() => DisplayName;
 }
 
+public sealed record ConversationDocument(
+    string? ProjectId,
+    string? Title,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt,
+    IReadOnlyList<ChatMessage> Messages);
+
 public static class ConversationStore
 {
     public static string NewConversationPath(string directory)
@@ -20,15 +27,28 @@ public static class ConversationStore
     public static async Task<IReadOnlyList<ChatMessage>> LoadAsync(string path, CancellationToken cancellationToken = default)
     {
         if (!File.Exists(path)) return [];
-        using var stream = File.OpenRead(path);
-        return await JsonSerializer.DeserializeAsync<List<ChatMessage>>(stream, Options, cancellationToken).ConfigureAwait(false) ?? [];
+        return (await LoadDocumentAsync(path, cancellationToken).ConfigureAwait(false))?.Messages ?? [];
+    }
+
+    public static async Task<ConversationDocument?> LoadDocumentAsync(string path, CancellationToken cancellationToken = default)
+    {
+        if (!File.Exists(path)) return null;
+        await using var stream = File.OpenRead(path);
+        using var json = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
+        if (json.RootElement.ValueKind == JsonValueKind.Array)
+        {
+            var messages = json.RootElement.Deserialize<List<ChatMessage>>(Options) ?? [];
+            var timestamp = File.GetLastWriteTimeUtc(path);
+            return new(null, null, timestamp, timestamp, messages);
+        }
+        return json.RootElement.Deserialize<ConversationDocument>(Options);
     }
 
     public static Task<IReadOnlyList<string>> ListAsync(string directory, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (!Directory.Exists(directory)) return Task.FromResult<IReadOnlyList<string>>([]);
-        IReadOnlyList<string> files = Directory.EnumerateFiles(directory, "conversation*.json")
+        IReadOnlyList<string> files = Directory.EnumerateFiles(directory, "*.json")
             .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
             .Select(Path.GetFileName)
             .Where(name => name is not null)
@@ -70,6 +90,24 @@ public static class ConversationStore
         {
             using (var stream = File.Create(temporaryPath))
                 await JsonSerializer.SerializeAsync(stream, messages, Options, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            File.Move(temporaryPath, path, overwrite: true);
+        }
+        finally { File.Delete(temporaryPath); }
+    }
+
+    public static Task SaveDocumentAsync(string path, ConversationDocument document, CancellationToken cancellationToken = default)
+        => SaveValueAsync(path, document, cancellationToken);
+
+    private static async Task SaveValueAsync<T>(string path, T value, CancellationToken cancellationToken)
+    {
+        var directory = Path.GetDirectoryName(path);
+        if (!string.IsNullOrWhiteSpace(directory)) Directory.CreateDirectory(directory);
+        var temporaryPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            await using (var stream = File.Create(temporaryPath))
+                await JsonSerializer.SerializeAsync(stream, value, Options, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             File.Move(temporaryPath, path, overwrite: true);
         }

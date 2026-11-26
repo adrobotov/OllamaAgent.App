@@ -16,7 +16,9 @@ public partial class MainWindow : Window
     private readonly AgentOrchestrator _agent;
     private readonly List<ChatMessage> _history = [];
     private readonly string _configuredModel;
-    private string _conversationPath = ConversationPath;
+    private readonly Project _project;
+    private readonly string _conversationDirectory;
+    private string _conversationPath;
     private CancellationTokenSource? _activeRun;
 
     public MainWindow()
@@ -24,14 +26,21 @@ public partial class MainWindow : Window
         InitializeComponent();
         var settings = AgentSettings.LoadAsync(SettingsPath).GetAwaiter().GetResult().Validate();
         _configuredModel = settings.Model;
+        var projectRoot = string.IsNullOrWhiteSpace(settings.WorkingDirectory) ? Environment.CurrentDirectory : settings.WorkingDirectory;
+        _project = ProjectStore.GetOrCreateDefaultAsync(ProjectsPath, projectRoot).GetAwaiter().GetResult();
+        _conversationDirectory = _project.ConversationDirectory(ApplicationDirectory);
+        _conversationPath = Path.Combine(_conversationDirectory, "conversation.json");
+        CurrentProjectName.Text = _project.Name;
+        CurrentProjectPath.Text = _project.RootPath;
+        var projectPolicy = settings.CreateToolPolicy() with { AllowedDirectories = [_project.RootPath], WorkingDirectory = _project.RootPath };
         _ollama = new OllamaClient(new HttpClient { BaseAddress = new Uri(settings.OllamaEndpoint), Timeout = Timeout.InfiniteTimeSpan });
-        _tools = new AgentTools(commandTimeout: TimeSpan.FromSeconds(settings.CommandTimeoutSeconds), policy: settings.CreateToolPolicy(), approval: new ToolApprovalPolicy(new UiToolApproval(this)));
+        _tools = new AgentTools(commandTimeout: TimeSpan.FromSeconds(settings.CommandTimeoutSeconds), policy: projectPolicy, approval: new ToolApprovalPolicy(new UiToolApproval(this)));
         _agent = new AgentOrchestrator(_ollama, _tools, settings.MaxHistoryMessages);
         _agent.StateChanged += (_, state) => Dispatcher.UIThread.Post(() => UpdateAgentState(state));
         _agent.MessageAdded += (_, message) => Dispatcher.UIThread.Post(() => AddMessage(message, addToHistory: false));
         ToolsList.ItemsSource = _tools.Names.Select(x => new CheckBox { Content = x.Replace('_', ' '), Tag = x, IsChecked = true, Foreground = Brush("#D4DEEF"), Margin = new Avalonia.Thickness(0, 3) });
         IReadOnlyList<ChatMessage> savedMessages = [];
-        try { savedMessages = ConversationStore.LoadAsync(ConversationPath).GetAwaiter().GetResult(); }
+        try { savedMessages = ConversationStore.LoadAsync(_conversationPath).GetAwaiter().GetResult(); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
             ConnectionStatus.Text = $"Не удалось восстановить разговор: {ex.Message}";
@@ -99,7 +108,7 @@ public partial class MainWindow : Window
         card.Child = panel; Messages.Children.Add(card);
         if (persist)
         {
-            try { ConversationStore.SaveAsync(_conversationPath, _history).GetAwaiter().GetResult(); }
+            try { ConversationStore.SaveDocumentAsync(_conversationPath, new(_project.Id, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, _history.ToArray())).GetAwaiter().GetResult(); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 ConnectionStatus.Text = $"Не удалось сохранить разговор: {ex.Message}";
@@ -112,7 +121,7 @@ public partial class MainWindow : Window
     private void NewChat(object? sender, RoutedEventArgs e)
     {
         if (_activeRun is not null) return;
-        _conversationPath = ConversationStore.NewConversationPath(ConversationDirectory);
+        _conversationPath = ConversationStore.NewConversationPath(_conversationDirectory);
         Messages.Children.Clear(); _history.Clear(); AddMessage(new(MessageRole.Assistant, "Новый диалог готов.", DateTimeOffset.Now));
         LoadConversationList();
     }
@@ -121,7 +130,7 @@ public partial class MainWindow : Window
     {
         try
         {
-            var conversations = ConversationStore.ListSummariesAsync(ConversationDirectory).GetAwaiter().GetResult();
+            var conversations = ConversationStore.ListSummariesAsync(_conversationDirectory).GetAwaiter().GetResult();
             ConversationList.ItemsSource = conversations;
             ConversationList.SelectedItem = conversations.FirstOrDefault(item => PathsEqual(item.Path, _conversationPath));
         }
@@ -136,7 +145,7 @@ public partial class MainWindow : Window
     {
         if (_activeRun is not null || ConversationList.SelectedItem is not ConversationSummary summary) return;
         var path = summary.Path;
-        if (!Path.GetFullPath(path).StartsWith(Path.GetFullPath(ConversationDirectory) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return;
+        if (!Path.GetFullPath(path).StartsWith(Path.GetFullPath(_conversationDirectory) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return;
         try
         {
             var messages = await ConversationStore.LoadAsync(path);
@@ -158,7 +167,7 @@ public partial class MainWindow : Window
         if (string.IsNullOrWhiteSpace(name)) return;
         var safeName = string.Concat(name.Trim().Where(ch => char.IsLetterOrDigit(ch) || ch is '-' or '_' or ' ')).Trim();
         if (safeName.Length == 0) return;
-        var destination = ConversationStore.RenamedConversationPath(ConversationDirectory, safeName);
+        var destination = ConversationStore.RenamedConversationPath(_conversationDirectory, safeName);
         try
         {
             await ConversationStore.RenameAsync(path, destination);
@@ -175,7 +184,7 @@ public partial class MainWindow : Window
         try
         {
             await ConversationStore.DeleteAsync(path);
-            _conversationPath = ConversationPath;
+            _conversationPath = Path.Combine(_conversationDirectory, "conversation.json");
             Messages.Children.Clear(); _history.Clear();
             AddMessage(new(MessageRole.Assistant, "Разговор удалён. Новый диалог готов.", DateTimeOffset.Now));
             LoadConversationList();
@@ -205,7 +214,7 @@ public partial class MainWindow : Window
         if (source is null) return;
         try
         {
-            _conversationPath = await ConversationStore.ImportAsync(source, ConversationDirectory);
+            _conversationPath = await ConversationStore.ImportAsync(source, _conversationDirectory);
             var messages = await ConversationStore.LoadAsync(_conversationPath);
             Messages.Children.Clear(); _history.Clear();
             foreach (var message in messages) AddMessage(message, persist: false);
@@ -223,7 +232,7 @@ public partial class MainWindow : Window
     {
         if (ConversationList.SelectedItem is not ConversationSummary summary) return null;
         var path = Path.GetFullPath(summary.Path);
-        var root = Path.GetFullPath(ConversationDirectory) + Path.DirectorySeparatorChar;
+        var root = Path.GetFullPath(_conversationDirectory) + Path.DirectorySeparatorChar;
         return path.StartsWith(root, StringComparison.OrdinalIgnoreCase) ? path : null;
     }
 
@@ -266,9 +275,9 @@ public partial class MainWindow : Window
         };
     }
 
-    private static string SettingsPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OllamaAgent", "settings.json");
-    private static string ConversationPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OllamaAgent", "conversation.json");
-    private static string ConversationDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OllamaAgent");
+    private static string ApplicationDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OllamaAgent");
+    private static string SettingsPath => Path.Combine(ApplicationDirectory, "settings.json");
+    private static string ProjectsPath => Path.Combine(ApplicationDirectory, "projects.json");
 
     private sealed class UiToolApproval(Window owner) : IToolApprovalPrompt
     {

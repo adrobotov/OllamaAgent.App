@@ -102,6 +102,7 @@ public sealed class AgentTools
         var startInfo = new ProcessStartInfo
         {
             FileName = commandName,
+            WorkingDirectory = _policy.WorkingDirectory ?? Environment.CurrentDirectory,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
@@ -249,6 +250,7 @@ public sealed record ToolPolicy(
     public IReadOnlyList<string> AllowedCommandPrefixes { get; init; } = AllowedCommandPrefixes ?? [];
     public IReadOnlyList<string> ConfirmationRequiredTools { get; init; } = ConfirmationRequiredTools ?? [];
     public IReadOnlyList<string> EnabledTools { get; init; } = EnabledTools ?? ["filesystem", "process", "command", "terminal", "git", "github", "web_search"];
+    public string? WorkingDirectory { get; init; }
 }
 
 public interface IToolApproval

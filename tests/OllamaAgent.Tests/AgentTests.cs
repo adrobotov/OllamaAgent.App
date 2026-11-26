@@ -6,6 +6,66 @@ namespace OllamaAgent.Tests;
 public sealed class AgentTests
 {
     [Fact]
+    public void Project_RequiresExistingDirectoryAndNormalizesPath()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var project = Project.Create("Test", Path.Combine(root.FullName, "."));
+            Assert.Equal(root.FullName.TrimEnd(Path.DirectorySeparatorChar), project.RootPath);
+            Assert.Throws<DirectoryNotFoundException>(() => Project.Create("Missing", Path.Combine(root.FullName, "missing")));
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
+    public async Task ProjectStore_RejectsDuplicateRootPaths()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        var path = Path.Combine(root.FullName, "projects.json");
+        try
+        {
+            var first = Project.Create("One", root.FullName);
+            var second = Project.Create("Two", root.FullName);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => ProjectStore.SaveAsync(path, [first, second]));
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
+    public async Task ProjectStore_CreatesOneDefaultProjectForRoot()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        var path = Path.Combine(root.FullName, "projects.json");
+        try
+        {
+            var first = await ProjectStore.GetOrCreateDefaultAsync(path, root.FullName);
+            var second = await ProjectStore.GetOrCreateDefaultAsync(path, root.FullName + Path.DirectorySeparatorChar);
+            Assert.Equal(first.Id, second.Id);
+            Assert.Single(await ProjectStore.LoadAsync(path));
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
+    public async Task ConversationStore_PersistsProjectIdAndReadsLegacyArray()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        var path = Path.Combine(root.FullName, "conversation.json");
+        try
+        {
+            var message = new ChatMessage(MessageRole.User, "hello", DateTimeOffset.UtcNow);
+            await ConversationStore.SaveDocumentAsync(path, new("project-1", "Test", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, [message]));
+            var document = await ConversationStore.LoadDocumentAsync(path);
+            Assert.Equal("project-1", document!.ProjectId);
+            Assert.Single(document.Messages);
+            await File.WriteAllTextAsync(path, "[{\"role\":0,\"content\":\"legacy\",\"createdAt\":\"2026-01-01T00:00:00Z\"}]");
+            Assert.Null((await ConversationStore.LoadDocumentAsync(path))!.ProjectId);
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
     public void AgentSettings_SelectAvailableModel_PrefersConfiguredModel()
     {
         var selected = AgentSettings.SelectAvailableModel(["llama3.2", "qwen2.5"], "QWEN2.5");
