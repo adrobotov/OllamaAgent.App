@@ -513,7 +513,7 @@ public sealed class AgentTests
     public async Task AgentTools_WebSearchHonorsCancellation()
     {
         using var http = new HttpClient(new DelayedHandler(TimeSpan.FromSeconds(5))) { BaseAddress = new Uri("http://ollama/") };
-        var tool = new AgentTools(http, webSearchTimeout: TimeSpan.FromSeconds(10));
+        var tool = new AgentTools(http, webSearchTimeout: TimeSpan.FromSeconds(10), policy: new ToolPolicy(AllowNetwork: true));
         using var cancellation = new CancellationTokenSource(50);
 
         var result = await tool.ExecuteAsync("web_search", "test", cancellation.Token);
@@ -527,7 +527,7 @@ public sealed class AgentTests
     {
         var body = "{\"RelatedTopics\":[{\"Text\":\"<b>" + new string('x', 100) + "</b>\"}]}";
         using var http = new HttpClient(new DelayedHandler(TimeSpan.Zero, body)) { BaseAddress = new Uri("http://ollama/") };
-        var tool = new AgentTools(http, webSearchTimeout: TimeSpan.FromMilliseconds(100), policy: new ToolPolicy(MaxOutputLength: 20));
+        var tool = new AgentTools(http, webSearchTimeout: TimeSpan.FromMilliseconds(100), policy: new ToolPolicy(MaxOutputLength: 20, AllowNetwork: true));
 
         var result = await tool.ExecuteAsync("web_search", "test");
 
@@ -541,12 +541,23 @@ public sealed class AgentTests
     public async Task AgentTools_WebSearchReturnsTimeoutFailure()
     {
         using var http = new HttpClient(new DelayedHandler(TimeSpan.FromSeconds(2))) { BaseAddress = new Uri("http://ollama/") };
-        var tool = new AgentTools(http, webSearchTimeout: TimeSpan.FromMilliseconds(20));
+        var tool = new AgentTools(http, webSearchTimeout: TimeSpan.FromMilliseconds(20), policy: new ToolPolicy(AllowNetwork: true));
 
         var result = await tool.ExecuteAsync("web_search", "test");
 
         Assert.False(result.Success);
         Assert.Contains("cancel", result.Output, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task AgentTools_WebSearchRequiresExplicitNetworkPermission()
+    {
+        var tool = new AgentTools(policy: new ToolPolicy(AllowNetwork: false));
+
+        var result = await tool.ExecuteAsync("web_search", "security test");
+
+        Assert.False(result.Success);
+        Assert.Contains("network", result.Output, StringComparison.OrdinalIgnoreCase);
     }
 
     [Theory]
@@ -601,6 +612,49 @@ public sealed class AgentTests
 
         Assert.False(result.Success);
         Assert.Contains("outside", result.Output, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task AgentTools_RejectsUnknownTool()
+    {
+        var result = await new AgentTools().ExecuteAsync("unknown_tool", "argument");
+
+        Assert.False(result.Success);
+        Assert.Contains("disabled", result.Output, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task AgentTools_RejectsEmptyFilesystemArgument()
+    {
+        var result = await new AgentTools().ExecuteAsync("filesystem", " ");
+
+        Assert.False(result.Success);
+        Assert.Contains("argument", result.Output, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task AgentTools_RejectsFilesystemReparsePointEscape()
+    {
+        var root = Directory.CreateTempSubdirectory("ollama-agent-allowed-");
+        var outside = Directory.CreateTempSubdirectory("ollama-agent-outside-");
+        var link = Path.Combine(root.FullName, "link");
+        try
+        {
+            try { Directory.CreateSymbolicLink(link, outside.FullName); }
+            catch (UnauthorizedAccessException) { return; }
+            catch (PlatformNotSupportedException) { return; }
+
+            var result = await new AgentTools(policy: new ToolPolicy(AllowedDirectories: [root.FullName]))
+                .ExecuteAsync("filesystem", link);
+
+            Assert.False(result.Success);
+            Assert.Contains("symbolic", result.Output, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            root.Delete(true);
+            outside.Delete(true);
+        }
     }
 
     [Fact]
@@ -675,7 +729,7 @@ public sealed class AgentTests
     public async Task AgentTools_SearchHandlesResponseWithoutRelatedTopics()
     {
         using var http = new HttpClient(new StubHandler("{\"AbstractText\":\"A useful result\"}"));
-        var result = await new AgentTools(http).ExecuteAsync("web_search", "test");
+        var result = await new AgentTools(http, policy: new ToolPolicy(AllowNetwork: true)).ExecuteAsync("web_search", "test");
 
         Assert.True(result.Success);
         Assert.Contains("Untrusted external content", result.Output);

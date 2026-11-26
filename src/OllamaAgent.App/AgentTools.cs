@@ -39,6 +39,9 @@ public sealed class AgentTools
             if (!_policy.EnabledTools.Contains(name, StringComparer.OrdinalIgnoreCase))
                 return new(false, $"Tool is disabled: {name}");
 
+            if (name.Equals("web_search", StringComparison.OrdinalIgnoreCase) && !_policy.AllowNetwork)
+                return new(false, "Network access is disabled by tool policy.");
+
             if (_policy.ConfirmationRequiredTools.Contains(name, StringComparer.OrdinalIgnoreCase))
             {
                 if (_approval is null || !await _approval.ConfirmAsync(name, argument, cancellationToken))
@@ -65,6 +68,7 @@ public sealed class AgentTools
 
     private async Task<ToolResult> FileSystemAsync(string argument, CancellationToken cancellationToken)
     {
+        if (string.IsNullOrWhiteSpace(argument)) return new(false, "Filesystem argument is required.");
         var path = Path.GetFullPath(argument);
         if (ContainsReparsePoint(path))
             return new(false, $"Symbolic links and reparse points are not allowed: {path}");
@@ -244,7 +248,8 @@ public sealed record ToolPolicy(
     IReadOnlyList<string>? AllowedCommandPrefixes = null,
     IReadOnlyList<string>? ConfirmationRequiredTools = null,
     IReadOnlyList<string>? EnabledTools = null,
-    int MaxOutputLength = 32_000)
+    int MaxOutputLength = 32_000,
+    bool AllowNetwork = false)
 {
     public IReadOnlyList<string> AllowedDirectories { get; init; } = AllowedDirectories ?? [Environment.CurrentDirectory];
     public IReadOnlyList<string> AllowedCommandPrefixes { get; init; } = AllowedCommandPrefixes ?? [];
