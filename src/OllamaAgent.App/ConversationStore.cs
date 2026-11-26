@@ -14,7 +14,7 @@ public static class ConversationStore
     public static async Task<IReadOnlyList<ChatMessage>> LoadAsync(string path, CancellationToken cancellationToken = default)
     {
         if (!File.Exists(path)) return [];
-        await using var stream = File.OpenRead(path);
+        using var stream = File.OpenRead(path);
         return await JsonSerializer.DeserializeAsync<List<ChatMessage>>(stream, Options, cancellationToken).ConfigureAwait(false) ?? [];
     }
 
@@ -62,7 +62,7 @@ public static class ConversationStore
         var temporaryPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            await using (var stream = File.Create(temporaryPath))
+            using (var stream = File.Create(temporaryPath))
                 await JsonSerializer.SerializeAsync(stream, messages, Options, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             File.Move(temporaryPath, path, overwrite: true);

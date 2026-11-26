@@ -198,6 +198,27 @@ public sealed class AgentTests
         finally { Directory.Delete(Path.GetDirectoryName(path)!, true); }
     }
 
+    [Fact]
+    public async Task ConversationStore_SaveCanBeWaitedSynchronouslyWithoutCapturingContext()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "ollama-agent-tests", Guid.NewGuid().ToString("N"), "conversation.json");
+        try
+        {
+            var previous = SynchronizationContext.Current;
+            try
+            {
+                SynchronizationContext.SetSynchronizationContext(new RejectingSynchronizationContext());
+#pragma warning disable xUnit1031
+                ConversationStore.SaveAsync(path, [new ChatMessage(MessageRole.User, "no deadlock", DateTimeOffset.UtcNow)]).GetAwaiter().GetResult();
+#pragma warning restore xUnit1031
+            }
+            finally { SynchronizationContext.SetSynchronizationContext(previous); }
+
+            Assert.Equal("no deadlock", (await ConversationStore.LoadAsync(path))[0].Content);
+        }
+        finally { Directory.Delete(Path.GetDirectoryName(path)!, true); }
+    }
+
     private sealed class RejectingSynchronizationContext : SynchronizationContext
     {
         public override void Post(SendOrPostCallback d, object? state) => throw new InvalidOperationException("Continuation captured the UI context.");
