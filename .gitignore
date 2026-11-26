@@ -53,6 +53,7 @@ bld/
 [Bb]uild/
 
 ## Caches & temp
+.localpilot/
 *.tmp
 *.log
 *.tlog
