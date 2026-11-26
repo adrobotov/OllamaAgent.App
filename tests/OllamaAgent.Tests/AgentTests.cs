@@ -6,6 +6,31 @@ namespace OllamaAgent.Tests;
 public sealed class AgentTests
 {
     [Fact]
+    public async Task AgentOrchestrator_AcceptsIoOllamaClientFake()
+    {
+        var orchestrator = new AgentOrchestrator(new FakeOllamaClient("fake answer"), new AgentTools());
+
+        var answer = await orchestrator.RunAsync("test", [new ChatMessage(MessageRole.User, "hello", DateTimeOffset.Now)]);
+
+        Assert.Equal("fake answer", answer);
+    }
+
+    [Fact]
+    public async Task OllamaStreamingParser_ParsesContentAndToolCalls()
+    {
+        await using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(
+            "{\"message\":{\"content\":\"hello\"}}\n" +
+            "{\"message\":{\"tool_calls\":[{\"id\":\"call-1\",\"function\":{\"name\":\"filesystem\",\"arguments\":{\"argument\":\".\"}}}]}}\n" +
+            "{\"done\":true}\n"));
+
+        var turn = await OllamaStreamingParser.ParseAsync(stream);
+
+        Assert.Equal("hello", turn.Content);
+        Assert.Single(turn.ToolCalls);
+        Assert.Equal("filesystem", turn.ToolCalls[0].Name);
+    }
+
+    [Fact]
     public void Project_RequiresExistingDirectoryAndNormalizesPath()
     {
         var root = Directory.CreateTempSubdirectory();
@@ -968,6 +993,13 @@ public sealed class AgentTests
             ToolName = toolName;
             return Task.FromResult(approved);
         }
+    }
+
+    private sealed class FakeOllamaClient(string answer) : IOllamaClient
+    {
+        public Task<IReadOnlyList<string>> GetModelsAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<string>>([]);
+        public Task<ChatTurn> ChatTurnAsync(string model, IReadOnlyList<ChatMessage> messages, IReadOnlyList<ToolDefinition> tools, CancellationToken cancellationToken = default)
+            => Task.FromResult(new ChatTurn(answer, []));
     }
 
     private sealed class QueueApproval(params ToolApprovalDecision[] decisions) : IToolApprovalPrompt

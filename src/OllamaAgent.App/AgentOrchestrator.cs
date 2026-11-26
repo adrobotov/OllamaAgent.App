@@ -4,7 +4,7 @@ namespace OllamaAgent.App;
 
 public enum AgentRunState { Connecting, Generating, ExecutingTool, Completed, Failed }
 
-public sealed class AgentOrchestrator(OllamaClient ollama, AgentTools tools, int maxHistoryMessages = 100)
+public sealed class AgentOrchestrator(IOllamaClient ollama, AgentTools tools, int maxHistoryMessages = 100)
 {
     public event EventHandler<AgentRunState>? StateChanged;
     public event EventHandler<ChatMessage>? MessageAdded;

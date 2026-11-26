@@ -97,8 +97,8 @@ Sidebar теперь перечисляет сохранённые разгов�
 
 ### Надёжность Ollama
 
-- [ ] Выделить интерфейс `IOllamaClient`.
-- [ ] Отделить streaming parser от HTTP-транспорта.
+- [x] Выделить интерфейс `IOllamaClient`.
+- [x] Отделить streaming parser от HTTP-транспорта.
 - [x] Обработать ошибки: Ollama недоступна, модель отсутствует, HTTP timeout, отмена, malformed JSON и серверная ошибка.
 - [x] Добавить кнопку Stop и корректную отмену активной генерации.
 - [x] Показывать состояния `Connecting`, `Generating`, `Executing tool`, `Completed` и `Failed`.
@@ -221,7 +221,7 @@ UI не должен создавать бизнес-сервисы напрям
 
 ### Unit-тесты
 
-- [ ] streaming JSON parser;
+- [x] streaming JSON parser;
 - [x] tool registry и definitions;
 - [x] tool policy;
 - [x] проверка путей;
@@ -234,7 +234,7 @@ UI не должен создавать бизнес-сервисы напрям
 
 ### Integration-тесты
 
-- [ ] успешный streaming через fake HTTP server;
+- [x] успешный streaming через fake HTTP server;
 - [ ] один и несколько tool calls;
 - [x] серверная ошибка и malformed JSON;
 - [x] отмена запроса;
