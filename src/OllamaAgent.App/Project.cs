@@ -16,6 +16,8 @@ public sealed record Project(
     DateTimeOffset UpdatedAt,
     ProjectSettings? Settings = null)
 {
+    public override string ToString() => Name;
+
     public ProjectSettings Settings { get; init; } = Settings ?? new();
 
     public static Project Create(string name, string rootPath, ProjectSettings? settings = null)

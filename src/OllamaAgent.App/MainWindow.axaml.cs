@@ -20,6 +20,8 @@ public partial class MainWindow : Window
     private string _conversationDirectory = "";
     private string _conversationPath = "";
     private CancellationTokenSource? _activeRun;
+    private AgentSettings _settings = null!;
+    private bool _projectSelectionReady;
 
     public MainWindow()
     {
@@ -43,9 +45,12 @@ public partial class MainWindow : Window
     private async Task InitializeRuntimeAsync()
     {
         var settings = (await AgentSettings.LoadAsync(SettingsPath)).Validate();
+        _settings = settings;
         _configuredModel = settings.Model;
         var projectRoot = string.IsNullOrWhiteSpace(settings.WorkingDirectory) ? Environment.CurrentDirectory : settings.WorkingDirectory;
         _project = await ProjectStore.GetOrCreateDefaultAsync(ProjectsPath, projectRoot);
+        await LoadProjectsAsync();
+        _projectSelectionReady = true;
         _conversationDirectory = _project.ConversationDirectory(ApplicationDirectory);
         _conversationPath = Path.Combine(_conversationDirectory, "conversation.json");
         CurrentProjectName.Text = _project.Name;
@@ -54,9 +59,8 @@ public partial class MainWindow : Window
         _ollama = new OllamaClient(new HttpClient { BaseAddress = new Uri(settings.OllamaEndpoint), Timeout = Timeout.InfiniteTimeSpan });
         _tools = new AgentTools(commandTimeout: TimeSpan.FromSeconds(settings.CommandTimeoutSeconds), policy: projectPolicy, approval: new ToolApprovalPolicy(new UiToolApproval(this)));
         _agent = new AgentOrchestrator(_ollama, _tools, settings.MaxHistoryMessages);
-        _agent.StateChanged += (_, state) => Dispatcher.UIThread.Post(() => UpdateAgentState(state));
-        _agent.MessageAdded += (_, message) => Dispatcher.UIThread.Post(async () => await AddMessageAsync(message, addToHistory: false));
-        ToolsList.ItemsSource = _tools.Names.Select(x => new CheckBox { Content = x.Replace('_', ' '), Tag = x, IsChecked = true, Foreground = Brush("#D4DEEF"), Margin = new Avalonia.Thickness(0, 3) });
+        WireAgentEvents();
+        UpdateToolsList();
         IReadOnlyList<ChatMessage> savedMessages = [];
         try { savedMessages = await ConversationStore.LoadAsync(_conversationPath); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
@@ -277,6 +281,68 @@ public partial class MainWindow : Window
         catch (Exception ex) { await AddMessageAsync(new(MessageRole.Tool, $"Ошибка настроек: {ex.Message}", DateTimeOffset.Now)); }
     }
     private void RefreshModels(object? sender, RoutedEventArgs e) => _ = LoadModelsAsync();
+
+    private async Task LoadProjectsAsync()
+    {
+        var projects = await ProjectStore.LoadAsync(ProjectsPath);
+        ProjectBox.ItemsSource = projects;
+        ProjectBox.SelectedItem = projects.FirstOrDefault(project => project.Id == _project.Id);
+    }
+
+    private async void ProjectSelected(object? sender, SelectionChangedEventArgs e)
+    {
+        if (!_projectSelectionReady || ProjectBox.SelectedItem is not Project project || project.Id == _project.Id) return;
+        await SwitchProjectAsync(project);
+    }
+
+    private async void CreateProject(object? sender, RoutedEventArgs e)
+    {
+        var dialog = new ProjectWindow();
+        if (await dialog.ShowDialog<bool>(this) && dialog.Result is { } project)
+        {
+            var projects = (await ProjectStore.LoadAsync(ProjectsPath)).ToList();
+            projects.Add(project);
+            await ProjectStore.SaveAsync(ProjectsPath, projects);
+            await SwitchProjectAsync(project);
+            await LoadProjectsAsync();
+        }
+    }
+
+    private async Task SwitchProjectAsync(Project project)
+    {
+        _activeRun?.Cancel();
+        _project = project;
+        _conversationDirectory = project.ConversationDirectory(ApplicationDirectory);
+        _conversationPath = Path.Combine(_conversationDirectory, "conversation.json");
+        CurrentProjectName.Text = project.Name;
+        CurrentProjectPath.Text = project.RootPath;
+        var policy = _settings.CreateToolPolicy() with { AllowedDirectories = [project.RootPath], WorkingDirectory = project.RootPath };
+        _tools = new AgentTools(commandTimeout: TimeSpan.FromSeconds(_settings.CommandTimeoutSeconds), policy: policy, approval: new ToolApprovalPolicy(new UiToolApproval(this)));
+        _agent = new AgentOrchestrator(_ollama, _tools, _settings.MaxHistoryMessages);
+        WireAgentEvents();
+        UpdateToolsList();
+        _history.Clear();
+        Messages.Children.Clear();
+        var messages = await ConversationStore.LoadAsync(_conversationPath);
+        if (messages.Count == 0) await AddMessageAsync(new(MessageRole.Assistant, $"Проект «{project.Name}» готов.", DateTimeOffset.Now));
+        else foreach (var message in messages) await AddMessageAsync(message, persist: false);
+        await LoadConversationListAsync();
+    }
+
+    private void WireAgentEvents()
+    {
+        _agent.StateChanged += (_, state) => Dispatcher.UIThread.Post(() => UpdateAgentState(state));
+        _agent.MessageAdded += (_, message) => Dispatcher.UIThread.Post(async () => await AddMessageAsync(message, addToHistory: false));
+    }
+
+    private void UpdateToolsList()
+    {
+        ToolsList.ItemsSource = _tools.Names.Select(x => new CheckBox
+        {
+            Content = x.Replace('_', ' '), Tag = x, IsChecked = true,
+            Foreground = Brush("#D4DEEF"), Margin = new Avalonia.Thickness(0, 3)
+        });
+    }
 
     private static SolidColorBrush Brush(string value) => new(Color.Parse(value));
 
