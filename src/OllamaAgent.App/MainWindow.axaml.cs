@@ -49,10 +49,19 @@ public partial class MainWindow : Window
         _configuredModel = settings.Model;
         var projectRoot = string.IsNullOrWhiteSpace(settings.WorkingDirectory) ? Environment.CurrentDirectory : settings.WorkingDirectory;
         _project = await ProjectStore.GetOrCreateDefaultAsync(ProjectsPath, projectRoot);
+        var projects = await ProjectStore.LoadAsync(ProjectsPath);
+        _project = projects.FirstOrDefault(project => project.Id == settings.DefaultProjectId) ?? _project;
         await LoadProjectsAsync();
         _projectSelectionReady = true;
         _conversationDirectory = _project.ConversationDirectory(ApplicationDirectory);
         _conversationPath = Path.Combine(_conversationDirectory, "conversation.json");
+        var legacyConversationPath = Path.Combine(ApplicationDirectory, "conversation.json");
+        if (_project.Name == "Default" && File.Exists(legacyConversationPath)
+            && (await ConversationStore.ListAsync(_conversationDirectory)).Count == 0)
+        {
+            _conversationPath = ConversationStore.NewConversationPath(_conversationDirectory);
+            await ConversationStore.MigrateLegacyAsync(legacyConversationPath, _conversationPath);
+        }
         CurrentProjectName.Text = _project.Name;
         CurrentProjectPath.Text = _project.RootPath;
         var projectPolicy = settings.CreateToolPolicy() with { AllowedDirectories = [_project.RootPath], WorkingDirectory = _project.RootPath };
@@ -152,7 +161,7 @@ public partial class MainWindow : Window
     {
         try
         {
-            var conversations = await ConversationStore.ListSummariesAsync(_conversationDirectory);
+            var conversations = await ConversationStore.SearchAsync(_conversationDirectory, ConversationSearchBox.Text);
             ConversationList.ItemsSource = conversations;
             ConversationList.SelectedItem = conversations.FirstOrDefault(item => PathsEqual(item.Path, _conversationPath));
         }
@@ -162,6 +171,8 @@ public partial class MainWindow : Window
             ConnectionStatus.Text = $"Не удалось загрузить список разговоров: {ex.Message}";
         }
     }
+
+    private void ConversationSearchChanged(object? sender, TextChangedEventArgs e) => _ = LoadConversationListAsync();
 
     private async void ConversationSelected(object? sender, SelectionChangedEventArgs e)
     {
@@ -275,7 +286,8 @@ public partial class MainWindow : Window
         try
         {
             var settings = await AgentSettings.LoadAsync(SettingsPath);
-            if (await new SettingsWindow(settings.Validate(), SettingsPath, _tools.Names, _ollama).ShowDialog<bool>(this))
+            var projects = await ProjectStore.LoadAsync(ProjectsPath);
+            if (await new SettingsWindow(settings.Validate(), SettingsPath, projects, _tools.Names, _ollama).ShowDialog<bool>(this))
                 await AddMessageAsync(new(MessageRole.Assistant, "Настройки сохранены. Перезапустите приложение для их применения.", DateTimeOffset.Now));
         }
         catch (Exception ex) { await AddMessageAsync(new(MessageRole.Tool, $"Ошибка настроек: {ex.Message}", DateTimeOffset.Now)); }
@@ -303,17 +315,19 @@ public partial class MainWindow : Window
             var projects = (await ProjectStore.LoadAsync(ProjectsPath)).ToList();
             projects.Add(project);
             await ProjectStore.SaveAsync(ProjectsPath, projects);
-            await SwitchProjectAsync(project);
+            await SwitchProjectAsync(project, createInitialConversation: true);
             await LoadProjectsAsync();
         }
     }
 
-    private async Task SwitchProjectAsync(Project project)
+    private async Task SwitchProjectAsync(Project project, bool createInitialConversation = false)
     {
         _activeRun?.Cancel();
         _project = project;
         _conversationDirectory = project.ConversationDirectory(ApplicationDirectory);
-        _conversationPath = Path.Combine(_conversationDirectory, "conversation.json");
+        _conversationPath = createInitialConversation
+            ? ConversationStore.NewConversationPath(_conversationDirectory)
+            : Path.Combine(_conversationDirectory, "conversation.json");
         CurrentProjectName.Text = project.Name;
         CurrentProjectPath.Text = project.RootPath;
         var policy = _settings.CreateToolPolicy() with { AllowedDirectories = [project.RootPath], WorkingDirectory = project.RootPath };

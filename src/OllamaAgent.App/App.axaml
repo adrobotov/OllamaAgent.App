@@ -1,28 +1,26 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="OllamaAgent.App.App"
-              RequestedThemeVariant="Dark">
-             <!-- "Default" ThemeVariant follows system theme variant. "Dark" or "Light" are other available options. -->
-
+             RequestedThemeVariant="Dark">
+    <!-- "Default" ThemeVariant follows system theme variant. "Dark" or "Light" are other available options. -->
     <Application.Styles>
-      <FluentTheme />
-      <StyleInclude Source="avares://LiveMarkdown.Avalonia/Styles.axaml" />
+        <FluentTheme />
+        <StyleInclude Source="avares://LiveMarkdown.Avalonia/Styles.axaml" />
     </Application.Styles>
-
     <Application.Resources>
-      <ResourceDictionary>
-        <ResourceDictionary.ThemeDictionaries>
-          <ResourceDictionary x:Key="Dark">
-            <Color x:Key="SystemAccentColor">#70D6B3</Color>
-            <Color x:Key="SystemAccentColorLight1">#A1E8D0</Color>
-            <Color x:Key="SystemAccentColorLight2">#C7F3E5</Color>
-            <Color x:Key="SystemAccentColorDark1">#42AE8B</Color>
-            <Color x:Key="SystemAccentColorDark2">#287E65</Color>
-          </ResourceDictionary>
-        </ResourceDictionary.ThemeDictionaries>
-        <ResourceDictionary.MergedDictionaries>
-          <ResourceInclude Source="avares://LiveMarkdown.Avalonia/Defaults.axaml" />
-        </ResourceDictionary.MergedDictionaries>
-      </ResourceDictionary>
+        <ResourceDictionary>
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Dark">
+                    <Color x:Key="SystemAccentColor">#70D6B3</Color>
+                    <Color x:Key="SystemAccentColorLight1">#A1E8D0</Color>
+                    <Color x:Key="SystemAccentColorLight2">#C7F3E5</Color>
+                    <Color x:Key="SystemAccentColorDark1">#42AE8B</Color>
+                    <Color x:Key="SystemAccentColorDark2">#287E65</Color>
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceInclude Source="avares://LiveMarkdown.Avalonia/Defaults.axaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
     </Application.Resources>
 </Application>

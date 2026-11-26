@@ -8,7 +8,8 @@ public sealed record AgentSettings(
     int CommandTimeoutSeconds = 30,
     string WorkingDirectory = "",
     int MaxHistoryMessages = 100,
-    ToolPolicy? ToolPolicy = null)
+    ToolPolicy? ToolPolicy = null,
+    string? DefaultProjectId = null)
 {
     public ToolPolicy ToolPolicy { get; init; } = ToolPolicy ?? new();
 
@@ -29,12 +30,20 @@ public sealed record AgentSettings(
             : ToolPolicy with { AllowedDirectories = [Path.GetFullPath(WorkingDirectory)] };
 
     public AgentSettings Validate()
-        => this with
+    {
+        var endpoint = Uri.TryCreate(OllamaEndpoint, UriKind.Absolute, out var uri)
+            && uri.Scheme is "http" or "https"
+            && string.IsNullOrEmpty(uri.Query)
+            && string.IsNullOrEmpty(uri.Fragment)
+            ? uri.AbsoluteUri.TrimEnd('/') + "/"
+            : "http://localhost:11434/";
+        return this with
         {
-            OllamaEndpoint = Uri.TryCreate(OllamaEndpoint, UriKind.Absolute, out _) ? OllamaEndpoint : "http://localhost:11434/",
+            OllamaEndpoint = endpoint,
             CommandTimeoutSeconds = Math.Clamp(CommandTimeoutSeconds, 1, 3600),
             MaxHistoryMessages = Math.Clamp(MaxHistoryMessages, 2, 1000)
         };
+    }
 
     public static string? SelectAvailableModel(IEnumerable<string> models, string? preferredModel)
     {
@@ -47,7 +56,14 @@ public sealed record AgentSettings(
     {
         var directory = Path.GetDirectoryName(path);
         if (!string.IsNullOrWhiteSpace(directory)) Directory.CreateDirectory(directory);
-        await using var stream = File.Create(path);
-        await JsonSerializer.SerializeAsync(stream, this, new JsonSerializerOptions { WriteIndented = true }, cancellationToken).ConfigureAwait(false);
+        var temporaryPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            await using (var stream = File.Create(temporaryPath))
+                await JsonSerializer.SerializeAsync(stream, this, new JsonSerializerOptions { WriteIndented = true }, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            File.Move(temporaryPath, path, overwrite: true);
+        }
+        finally { File.Delete(temporaryPath); }
     }
 }

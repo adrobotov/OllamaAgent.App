@@ -11,10 +11,11 @@ public sealed class ProjectWindow : Window
         Title = "Новый проект";
         Width = 520;
         Height = 220;
+        VerticalAlignment = VerticalAlignment.Stretch;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var name = new TextBox { PlaceholderText = "Название проекта" };
         var path = new TextBox { PlaceholderText = "Рабочая папка" };
-        var browse = new Button { Content = "…", Width = 36 };
+        var browse = new Button { Content = "…", Width = 36, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,  VerticalAlignment = VerticalAlignment.Stretch };
         var status = new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap };
         var save = new Button { Content = "Создать", HorizontalAlignment = HorizontalAlignment.Right };
         var panel = new StackPanel { Margin = new Thickness(20), Spacing = 10, Children =

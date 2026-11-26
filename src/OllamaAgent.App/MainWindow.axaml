@@ -1,52 +1,110 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:md="clr-namespace:LiveMarkdown.Avalonia;assembly=LiveMarkdown.Avalonia" x:Class="OllamaAgent.App.MainWindow" Title="Ollama Agent" Width="1280" Height="800" MinWidth="760" MinHeight="560" Background="#0B1020">
-  <Window.Styles>
-    <Style Selector="Button">
-      <Setter Property="Background" Value="#202D46" />
-      <Setter Property="Foreground" Value="#E3EBF9" />
-      <Setter Property="BorderBrush" Value="#344762" />
-      <Setter Property="BorderThickness" Value="1" />
-    </Style>
-    <Style Selector="Button:pointerover">
-      <Setter Property="Background" Value="#2A3A57" />
-      <Setter Property="BorderBrush" Value="#55718F" />
-    </Style>
-    <Style Selector="ComboBox">
-      <Setter Property="Background" Value="#1A2740" />
-      <Setter Property="Foreground" Value="#F1F5FC" />
-      <Setter Property="BorderBrush" Value="#344762" />
-    </Style>
-    <Style Selector="CheckBox">
-      <Setter Property="Foreground" Value="#D4DEEF" />
-    </Style>
-    <Style Selector="TextBox">
-      <Setter Property="Foreground" Value="#F1F5FC" />
-      <Setter Property="CaretBrush" Value="#70D6B3" />
-      <Setter Property="SelectionBrush" Value="#486C75" />
-    </Style>
-    <Style Selector="md|MarkdownRenderer md|MarkdownTextBlock">
-      <Setter Property="Foreground" Value="#E1E8F3" />
-    </Style>
-  </Window.Styles>
-  <Grid ColumnDefinitions="280,12,*" RowDefinitions="*">
-    <Border Grid.Column="0" Background="#111B2B" Padding="20" BorderBrush="#26364D" BorderThickness="0,0,1,0">
-      <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,*,Auto" RowSpacing="14">
-        <TextBlock Text="OLLAMA / AGENT" FontSize="18" FontWeight="Bold" Foreground="#A9C5FF" />
-        <TextBlock Grid.Row="1" Text="LOCAL AI WORKSPACE" FontSize="11" Foreground="#96A9C5" />
-        <StackPanel Grid.Row="2" Spacing="5"><TextBlock Text="ПРОЕКТ" FontSize="11" Foreground="#96A9C5" /><Grid ColumnDefinitions="*,Auto" ColumnSpacing="6"><ComboBox x:Name="ProjectBox" SelectionChanged="ProjectSelected" MinHeight="32"><ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox><Button Content="＋" Click="CreateProject" Width="34" Padding="0" ToolTip.Tip="Создать проект" /></Grid><TextBlock x:Name="CurrentProjectName" Text="Default" FontWeight="Bold" Foreground="#83E0BF" /><TextBlock x:Name="CurrentProjectPath" TextWrapping="Wrap" FontSize="11" Foreground="#96A9C5" /></StackPanel>
-        <Button Grid.Row="3" Content="＋  Новый диалог" Click="NewChat" HorizontalContentAlignment="Left" Padding="12" Background="#1A2A40" BorderBrush="#344762" />
-        <StackPanel Grid.Row="4" Spacing="7">
-          <TextBlock Text="МОДЕЛЬ" FontSize="11" Foreground="#96A9C5" />
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6"><ComboBox x:Name="ModelBox" MinHeight="36" PlaceholderText="Нет моделей" /><Button Grid.Column="1" Content="↻" Click="RefreshModels" Padding="10,6" Width="38" ToolTip.Tip="Обновить список моделей" /></Grid>
-        </StackPanel>
-          <StackPanel Grid.Row="5" Spacing="7"><TextBlock Text="ДИАЛОГИ" FontSize="11" Foreground="#96A9C5" /><ListBox x:Name="ConversationList" SelectionChanged="ConversationSelected" MaxHeight="130"><ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" /></DataTemplate></ListBox.ItemTemplate></ListBox><StackPanel Orientation="Horizontal" Spacing="4"><Button Content="✎" Click="RenameConversation" Width="32" Height="30" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Переименовать диалог" /><Button Content="×" Click="DeleteConversation" Width="32" Height="30" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Удалить диалог" /><Button Content="↑" Click="ExportConversation" Width="32" Height="30" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Экспортировать диалог" /><Button Content="↓" Click="ImportConversation" Width="32" Height="30" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Импортировать диалог" /></StackPanel></StackPanel>
-        <ScrollViewer Grid.Row="6" VerticalScrollBarVisibility="Auto" Margin="0,4,0,4"><StackPanel Spacing="8"><TextBlock Text="ИНСТРУМЕНТЫ" FontSize="11" Foreground="#96A9C5" /><ItemsControl x:Name="ToolsList" /></StackPanel></ScrollViewer>
-        <Border Grid.Row="7" Background="#17283A" BorderBrush="#2B4A4D" BorderThickness="1" CornerRadius="8" Padding="12"><StackPanel Spacing="5"><TextBlock Text="OLLAMA" FontWeight="Bold" Foreground="#83E0BF" /><TextBlock Text="localhost:11434" FontSize="12" Foreground="#C3D0E2" /><TextBlock x:Name="ConnectionStatus" Text="● проверка..." Foreground="#F2C46D" FontSize="12" /></StackPanel></Border>
-      </Grid>
-    </Border>
-    <Grid Grid.Column="2" RowDefinitions="Auto,*,Auto" Margin="28,24,28,20" RowSpacing="14">
-      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="18"><StackPanel MinWidth="0"><TextBlock Text="Рабочая сессия" FontSize="26" FontWeight="Bold" Foreground="#F1F5FC" TextWrapping="Wrap" /><TextBlock Text="Модель отвечает с доступом к инструментам вашей системы" Foreground="#A1AEC2" TextWrapping="Wrap" Margin="0,4" /></StackPanel><Button Grid.Column="1" Content="Настройки  ⚙" Click="Settings" Padding="14,8" Background="#1A2A40" VerticalAlignment="Top" /></Grid>
-      <ScrollViewer Grid.Row="1" x:Name="MessagesScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"><StackPanel x:Name="Messages" Spacing="16" /></ScrollViewer>
-      <Border Grid.Row="2" Background="#151F30" BorderBrush="#34465D" BorderThickness="1" CornerRadius="12" Padding="14"><Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12"><TextBox x:Name="PromptBox" PlaceholderText="Спросите что-нибудь... (Markdown и LaTeX поддерживаются)" AcceptsReturn="True" MinHeight="54" MaxHeight="150" Background="Transparent" BorderThickness="0" TextWrapping="Wrap" KeyDown="PromptKeyDown" /><Button Grid.Column="1" Content="Отправить  ➤" Click="Send" Padding="16,10" Background="#19866F" BorderBrush="#31A58B" Foreground="#F4FFFC" VerticalAlignment="Top" /><Button x:Name="StopButton" Grid.Column="2" Content="Остановить" Click="Stop" Padding="16,10" IsEnabled="False" VerticalAlignment="Top" /><StackPanel Grid.Row="1" Grid.ColumnSpan="3" Orientation="Horizontal" Spacing="8" Margin="0,10,0,0"><TextBlock Text="Ctrl + Enter — отправить" Foreground="#96A9C5" FontSize="11" /><TextBlock Text="•  Инструменты включены" Foreground="#83E0BF" FontSize="11" /></StackPanel></Grid></Border>
+    <Window.Styles>
+        <Style Selector="Button">
+            <Setter Property="Background" Value="#202D46" />
+            <Setter Property="Foreground" Value="#E3EBF9" />
+            <Setter Property="BorderBrush" Value="#344762" />
+            <Setter Property="BorderThickness" Value="1" />
+        </Style>
+        <Style Selector="Button:pointerover">
+            <Setter Property="Background" Value="#2A3A57" />
+            <Setter Property="BorderBrush" Value="#55718F" />
+        </Style>
+        <Style Selector="ComboBox">
+            <Setter Property="Background" Value="#1A2740" />
+            <Setter Property="Foreground" Value="#F1F5FC" />
+            <Setter Property="BorderBrush" Value="#344762" />
+        </Style>
+        <Style Selector="CheckBox">
+            <Setter Property="Foreground" Value="#D4DEEF" />
+        </Style>
+        <Style Selector="TextBox">
+            <Setter Property="Foreground" Value="#F1F5FC" />
+            <Setter Property="CaretBrush" Value="#70D6B3" />
+            <Setter Property="SelectionBrush" Value="#486C75" />
+        </Style>
+        <Style Selector="md|MarkdownRenderer md|MarkdownTextBlock">
+            <Setter Property="Foreground" Value="#E1E8F3" />
+        </Style>
+    </Window.Styles>
+    <Grid ColumnDefinitions="280,12,*" RowDefinitions="*">
+        <Border Grid.Column="0" Background="#111B2B" Padding="20" BorderBrush="#26364D" BorderThickness="0,0,1,0">
+            <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,*,Auto" RowSpacing="14">
+                <TextBlock Text="OLLAMA / AGENT" FontSize="18" FontWeight="Bold" Foreground="#A9C5FF" />
+                <TextBlock Grid.Row="1" Text="LOCAL AI WORKSPACE" FontSize="11" Foreground="#96A9C5" />
+                <StackPanel Grid.Row="2" Spacing="5">
+                    <TextBlock Text="ПРОЕКТ" FontSize="11" Foreground="#96A9C5" />
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                        <ComboBox x:Name="ProjectBox" SelectionChanged="ProjectSelected" MinHeight="32" HorizontalAlignment="Stretch">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate><TextBlock Text="{Binding}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <Button Grid.Column="1" Content="＋" Click="CreateProject" Width="34" Height="32" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Создать проект" />
+                    </Grid>
+                    <TextBlock x:Name="CurrentProjectName" Text="Default" FontWeight="Bold" Foreground="#83E0BF" />
+                    <TextBlock x:Name="CurrentProjectPath" TextWrapping="Wrap" FontSize="11" Foreground="#96A9C5" />
+                </StackPanel>
+                <StackPanel Grid.Row="3" Spacing="7"><TextBlock Text="ДИАЛОГИ" FontSize="11" Foreground="#96A9C5" />
+                    <TextBox x:Name="ConversationSearchBox" PlaceholderText="Поиск по диалогам" TextChanged="ConversationSearchChanged" MinHeight="30" />
+                    <ListBox x:Name="ConversationList" SelectionChanged="ConversationSelected" MaxHeight="130">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding}" TextWrapping="Wrap" />
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                        <Button Content="+" Click="NewChat" Width="32" Height="30" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Новый диалог" />
+                        <Button Content="✎" Click="RenameConversation" Width="32" Height="30" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Переименовать диалог" />
+                        <Button Content="×" Click="DeleteConversation" Width="32" Height="30" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Удалить диалог" />
+                        <Button Content="↑" Click="ExportConversation" Width="32" Height="30" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Экспортировать диалог" />
+                        <Button Content="↓" Click="ImportConversation" Width="32" Height="30" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Импортировать диалог" />
+                    </StackPanel>
+                </StackPanel>
+                <StackPanel Grid.Row="4" Spacing="7">
+                    <TextBlock Text="МОДЕЛЬ" FontSize="11" Foreground="#96A9C5" />
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                        <ComboBox x:Name="ModelBox" MinHeight="36" HorizontalAlignment="Stretch" PlaceholderText="Нет моделей" />
+                        <Button Grid.Column="1" Content="↻" Click="RefreshModels" Width="38" Height="36" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Обновить список моделей" />
+                    </Grid>
+                </StackPanel>
+                <ScrollViewer Grid.Row="6" VerticalScrollBarVisibility="Auto" Margin="0,4,0,4">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="ИНСТРУМЕНТЫ" FontSize="11" Foreground="#96A9C5" />
+                        <ItemsControl x:Name="ToolsList" />
+                    </StackPanel>
+                </ScrollViewer>
+                <Border Grid.Row="7" Background="#17283A" BorderBrush="#2B4A4D" BorderThickness="1" CornerRadius="8" Padding="12">
+                    <StackPanel Spacing="5"><TextBlock Text="OLLAMA" FontWeight="Bold" Foreground="#83E0BF" />
+                        <TextBlock Text="localhost:11434" FontSize="12" Foreground="#C3D0E2" />
+                        <TextBlock x:Name="ConnectionStatus" Text="● проверка..." Foreground="#F2C46D" FontSize="12" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Border>
+        <Grid Grid.Column="2" RowDefinitions="Auto,*,Auto" Margin="28,24,28,20" RowSpacing="14">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="18">
+                <StackPanel MinWidth="0">
+                    <TextBlock Text="Рабочая сессия" FontSize="26" FontWeight="Bold" Foreground="#F1F5FC" TextWrapping="Wrap" />
+                    <TextBlock Text="Модель отвечает с доступом к инструментам вашей системы" Foreground="#A1AEC2" TextWrapping="Wrap" Margin="0,4" />
+                </StackPanel>
+                <Button Grid.Column="1" Content="Настройки  ⚙" Click="Settings" Padding="14,8" Background="#1A2A40" VerticalAlignment="Top" />
+            </Grid>
+            <ScrollViewer Grid.Row="1" x:Name="MessagesScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"><StackPanel x:Name="Messages" Spacing="16" />
+            </ScrollViewer>
+            <Border Grid.Row="2" Background="#151F30" BorderBrush="#34465D" BorderThickness="1" CornerRadius="12" Padding="14">
+                <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
+                    <TextBox x:Name="PromptBox" PlaceholderText="Спросите что-нибудь... (Markdown и LaTeX поддерживаются)" AcceptsReturn="True" MinHeight="54" MaxHeight="150" Background="Transparent" BorderThickness="0" TextWrapping="Wrap" KeyDown="PromptKeyDown" />
+                    <Button Grid.Column="1" Content="Отправить  ➤" Click="Send" Padding="16,10" Background="#19866F" BorderBrush="#31A58B" Foreground="#F4FFFC" VerticalAlignment="Top" />
+                    <Button x:Name="StopButton" Grid.Column="2" Content="Остановить" Click="Stop" Padding="16,10" IsEnabled="False" VerticalAlignment="Top" />
+                    <StackPanel Grid.Row="1" Grid.ColumnSpan="3" Orientation="Horizontal" Spacing="8" Margin="0,10,0,0">
+                        <TextBlock Text="Ctrl + Enter — отправить" Foreground="#96A9C5" FontSize="11" />
+                        <TextBlock Text="•  Инструменты включены" Foreground="#83E0BF" FontSize="11" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
     </Grid>
-  </Grid>
 </Window>

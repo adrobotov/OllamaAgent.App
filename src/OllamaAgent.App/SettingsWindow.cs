@@ -1,19 +1,19 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
-using Avalonia.Platform.Storage;
 
 namespace OllamaAgent.App;
 
 public sealed class SettingsWindow : Window
 {
-    public SettingsWindow(AgentSettings settings, string path, IEnumerable<string> toolNames, OllamaClient ollama)
+    public SettingsWindow(AgentSettings settings, string path, IEnumerable<Project> projects, IEnumerable<string> toolNames, OllamaClient ollama)
     {
         Title = "Настройки";
         Width = 560;
         Height = 720;
         MinWidth = 400;
         MinHeight = 400;
+        VerticalAlignment = VerticalAlignment.Stretch;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var panel = new StackPanel { Spacing = 10, Margin = new Thickness(24) };
         TextBox Field(string label, string value)
@@ -25,8 +25,8 @@ public sealed class SettingsWindow : Window
         }
         var endpoint = Field("Адрес Ollama", settings.OllamaEndpoint);
         panel.Children.Add(new TextBlock { Text = "Модель" });
-        var model = new ComboBox { IsEditable = false, MinHeight = 34 };
-        var refreshModels = new Button { Content = "↻", Width = 38, Padding = new Thickness(10, 6) };
+        var model = new ComboBox { IsEditable = false, MinHeight = 34, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var refreshModels = new Button { Content = "↻", Width = 38, Padding = new Thickness(10, 6), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
         ToolTip.SetTip(refreshModels, "Обновить список моделей");
         var modelPanel = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
         modelPanel.Children.Add(model);
@@ -39,27 +39,15 @@ public sealed class SettingsWindow : Window
         _ = LoadModelsAsync();
 
         var timeout = Field("Тайм-аут команд (секунды)", settings.CommandTimeoutSeconds.ToString());
-        panel.Children.Add(new TextBlock { Text = "Рабочий каталог инструментов" });
-        var directoryPanel = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
-        var directory = new TextBox { Text = settings.WorkingDirectory, MinHeight = 34 };
-        var chooseDirectory = new Button { Content = "Выбрать...", Padding = new Thickness(12, 6) };
-        directoryPanel.Children.Add(directory);
-        Grid.SetColumn(chooseDirectory, 1);
-        directoryPanel.Children.Add(chooseDirectory);
-        panel.Children.Add(directoryPanel);
-        chooseDirectory.Click += async (_, _) =>
+        panel.Children.Add(new TextBlock { Text = "Проект по умолчанию" });
+        var projectBox = new ComboBox
         {
-            var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
-            if (storage is null) return;
-            var folders = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions
-            {
-                Title = "Выберите рабочий каталог",
-                AllowMultiple = false
-            });
-            if (folders.Count > 0 && folders[0].TryGetLocalPath() is { } selectedPath)
-                directory.Text = selectedPath;
+            ItemsSource = projects.ToArray(),
+            SelectedItem = projects.FirstOrDefault(project => project.Id == settings.DefaultProjectId),
+            MinHeight = 34,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
         };
-
+        panel.Children.Add(projectBox);
         var history = Field("Максимальное количество сообщений в истории", settings.MaxHistoryMessages.ToString());
         panel.Children.Add(new TextBlock { Text = "Доступные инструменты" });
         var tools = toolNames.Select(name => new CheckBox
@@ -81,9 +69,9 @@ public sealed class SettingsWindow : Window
                 || model.SelectedItem is not string selectedModel || string.IsNullOrWhiteSpace(selectedModel)
                 || !int.TryParse(timeout.Text, out var seconds) || seconds is < 1 or > 3600
                 || !int.TryParse(history.Text, out var maximum) || maximum is < 2 or > 1000
-                || (!string.IsNullOrWhiteSpace(directory.Text) && !Directory.Exists(directory.Text)))
+                || projectBox.SelectedItem is not Project selectedProject)
             {
-                status.Text = "Укажите HTTP(S)-адрес, модель, тайм-аут от 1 до 3600, историю от 2 до 1000 и существующий каталог.";
+                status.Text = "Укажите HTTP(S)-адрес, модель, тайм-аут от 1 до 3600, историю от 2 до 1000 и проект по умолчанию.";
                 return;
             }
             save.IsEnabled = false;
@@ -94,8 +82,8 @@ public sealed class SettingsWindow : Window
                     OllamaEndpoint = uri.AbsoluteUri.TrimEnd('/') + "/",
                     Model = selectedModel,
                     CommandTimeoutSeconds = seconds,
-                    WorkingDirectory = directory.Text?.Trim() ?? "",
                     MaxHistoryMessages = maximum,
+                    DefaultProjectId = selectedProject.Id,
                     ToolPolicy = settings.ToolPolicy with
                     {
                         EnabledTools = tools.Where(tool => tool.IsChecked == true).Select(tool => (string)tool.Tag!).ToArray()

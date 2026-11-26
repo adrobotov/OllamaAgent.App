@@ -137,11 +137,12 @@ public sealed class AgentTests
         var path = Path.Combine(Path.GetTempPath(), $"ollama-agent-{Guid.NewGuid():N}.json");
         try
         {
-            var settings = new AgentSettings(Model: "test-model", ToolPolicy: new ToolPolicy(MaxOutputLength: 1234));
+            var settings = new AgentSettings(Model: "test-model", DefaultProjectId: "project-1", ToolPolicy: new ToolPolicy(MaxOutputLength: 1234));
             await settings.SaveAsync(path);
             var loaded = await AgentSettings.LoadAsync(path);
 
             Assert.Equal("test-model", loaded.Model);
+            Assert.Equal("project-1", loaded.DefaultProjectId);
             Assert.Equal(1234, loaded.ToolPolicy.MaxOutputLength);
         }
         finally
@@ -232,6 +233,25 @@ public sealed class AgentTests
     }
 
     [Fact]
+    public async Task ConversationStore_MigratesLegacyConversationOnce()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ollama-agent-tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var legacy = Path.Combine(root, "conversation.json");
+            var destination = Path.Combine(root, "dialog-20260101-010203.json");
+            var messages = new[] { new ChatMessage(MessageRole.User, "legacy message", DateTimeOffset.UtcNow) };
+            await ConversationStore.SaveAsync(legacy, messages);
+
+            Assert.True(await ConversationStore.MigrateLegacyAsync(legacy, destination));
+            Assert.Equal("legacy message", (await ConversationStore.LoadAsync(destination))[0].Content);
+            Assert.False(await ConversationStore.MigrateLegacyAsync(legacy, destination));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
     public async Task ConversationStore_ImportsExternalConversationWithUniqueName()
     {
         var root = Path.Combine(Path.GetTempPath(), "ollama-agent-tests", Guid.NewGuid().ToString("N"));
@@ -267,6 +287,24 @@ public sealed class AgentTests
 
             Assert.Equal("Find the latest release notes please", await ConversationStore.GetDisplayNameAsync(path));
             Assert.Equal("conversation-empty", await ConversationStore.GetDisplayNameAsync(Path.Combine(root, "conversation-empty.json")));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public async Task ConversationStore_SearchAsyncMatchesDisplayNameAndMessageContent()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ollama-agent-tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            await ConversationStore.SaveDocumentAsync(Path.Combine(root, "release.json"), new(null, "Release notes", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
+                [new ChatMessage(MessageRole.User, "Find the release", DateTimeOffset.UtcNow)]));
+            await ConversationStore.SaveAsync(Path.Combine(root, "other.json"), [new ChatMessage(MessageRole.User, "Unrelated", DateTimeOffset.UtcNow)]);
+
+            Assert.Single(await ConversationStore.SearchAsync(root, "release"));
+            Assert.Single(await ConversationStore.SearchAsync(root, "find the"));
+            Assert.Equal(2, (await ConversationStore.SearchAsync(root, "")).Count);
         }
         finally { Directory.Delete(root, true); }
     }
@@ -342,6 +380,33 @@ public sealed class AgentTests
         Assert.Equal("http://localhost:11434/", settings.OllamaEndpoint);
         Assert.Equal(1, settings.CommandTimeoutSeconds);
         Assert.Equal(2, settings.MaxHistoryMessages);
+    }
+
+    [Fact]
+    public void AgentSettings_ValidateRejectsUnsupportedEndpointSchemes()
+    {
+        Assert.Equal("http://localhost:11434/", new AgentSettings(OllamaEndpoint: "file:///tmp/ollama").Validate().OllamaEndpoint);
+        Assert.Equal("http://localhost:11434/", new AgentSettings(OllamaEndpoint: "https://ollama.example?token=secret").Validate().OllamaEndpoint);
+        Assert.Equal("https://ollama.example/", new AgentSettings(OllamaEndpoint: "https://ollama.example/").Validate().OllamaEndpoint);
+    }
+
+    [Fact]
+    public async Task AgentSettings_SaveAsyncWritesRoundTripAndLeavesNoTemporaryFiles()
+    {
+        var directory = Directory.CreateTempSubdirectory("ollama-agent-");
+        var path = Path.Combine(directory.FullName, "settings.json");
+        try
+        {
+            var settings = new AgentSettings(Model: "qwen", OllamaEndpoint: "https://ollama.example/");
+            await settings.SaveAsync(path);
+
+            var loaded = await AgentSettings.LoadAsync(path);
+            Assert.Equal(settings.Model, loaded.Model);
+            Assert.Equal(settings.OllamaEndpoint, loaded.OllamaEndpoint);
+            Assert.Equal(settings.CommandTimeoutSeconds, loaded.CommandTimeoutSeconds);
+            Assert.Empty(Directory.GetFiles(directory.FullName, "settings.json.*.tmp"));
+        }
+        finally { directory.Delete(true); }
     }
 
     [Fact]

@@ -81,6 +81,23 @@ public static class ConversationStore
         return summaries;
     }
 
+    public static async Task<IReadOnlyList<ConversationSummary>> SearchAsync(string directory, string? query, CancellationToken cancellationToken = default)
+    {
+        var summaries = await ListSummariesAsync(directory, cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(query)) return summaries;
+        var needle = query.Trim();
+        var matches = new List<ConversationSummary>();
+        foreach (var summary in summaries)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var messages = await LoadAsync(summary.Path, cancellationToken).ConfigureAwait(false);
+            if (summary.DisplayName.Contains(needle, StringComparison.OrdinalIgnoreCase)
+                || messages.Any(message => message.Content.Contains(needle, StringComparison.OrdinalIgnoreCase)))
+                matches.Add(summary);
+        }
+        return matches;
+    }
+
     public static async Task SaveAsync(string path, IEnumerable<ChatMessage> messages, CancellationToken cancellationToken = default)
     {
         var directory = Path.GetDirectoryName(path);
@@ -98,6 +115,16 @@ public static class ConversationStore
 
     public static Task SaveDocumentAsync(string path, ConversationDocument document, CancellationToken cancellationToken = default)
         => SaveValueAsync(path, document, cancellationToken);
+
+    public static async Task<bool> MigrateLegacyAsync(string legacyPath, string destinationPath, CancellationToken cancellationToken = default)
+    {
+        if (!File.Exists(legacyPath) || File.Exists(destinationPath)) return false;
+        var messages = await LoadAsync(legacyPath, cancellationToken).ConfigureAwait(false);
+        if (messages.Count == 0) return false;
+        await SaveAsync(destinationPath, messages, cancellationToken).ConfigureAwait(false);
+        File.Delete(legacyPath);
+        return true;
+    }
 
     private static async Task SaveValueAsync<T>(string path, T value, CancellationToken cancellationToken)
     {
