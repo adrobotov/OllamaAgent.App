@@ -55,7 +55,7 @@ public partial class MainWindow : Window
         _tools = new AgentTools(commandTimeout: TimeSpan.FromSeconds(settings.CommandTimeoutSeconds), policy: projectPolicy, approval: new ToolApprovalPolicy(new UiToolApproval(this)));
         _agent = new AgentOrchestrator(_ollama, _tools, settings.MaxHistoryMessages);
         _agent.StateChanged += (_, state) => Dispatcher.UIThread.Post(() => UpdateAgentState(state));
-        _agent.MessageAdded += (_, message) => Dispatcher.UIThread.Post(() => AddMessage(message, addToHistory: false));
+        _agent.MessageAdded += (_, message) => Dispatcher.UIThread.Post(async () => await AddMessageAsync(message, addToHistory: false));
         ToolsList.ItemsSource = _tools.Names.Select(x => new CheckBox { Content = x.Replace('_', ' '), Tag = x, IsChecked = true, Foreground = Brush("#D4DEEF"), Margin = new Avalonia.Thickness(0, 3) });
         IReadOnlyList<ChatMessage> savedMessages = [];
         try { savedMessages = await ConversationStore.LoadAsync(_conversationPath); }
@@ -64,8 +64,8 @@ public partial class MainWindow : Window
             ConnectionStatus.Text = $"Не удалось восстановить разговор: {ex.Message}";
         }
         if (savedMessages.Count == 0)
-            AddMessage(new(MessageRole.Assistant, "Здравствуйте! Я локальный агент Ollama.\n\nЯ умею работать с файлами, процессами, терминалом, Git/GitHub и веб-поиском. Поддерживаются **Markdown**, таблицы и формулы $E=mc^2$.", DateTimeOffset.Now));
-        else foreach (var message in savedMessages) AddMessage(message, persist: false);
+            await AddMessageAsync(new(MessageRole.Assistant, "Здравствуйте! Я локальный агент Ollama.\n\nЯ умею работать с файлами, процессами, терминалом, Git/GitHub и веб-поиском. Поддерживаются **Markdown**, таблицы и формулы $E=mc^2$.", DateTimeOffset.Now));
+        else foreach (var message in savedMessages) await AddMessageAsync(message, persist: false);
         await LoadConversationListAsync();
         _ = LoadModelsAsync();
     }
@@ -74,7 +74,7 @@ public partial class MainWindow : Window
     {
         if (_activeRun is not null) return;
         var text = PromptBox.Text?.Trim(); if (string.IsNullOrEmpty(text)) return;
-        PromptBox.Text = ""; AddMessage(new(MessageRole.User, text, DateTimeOffset.Now));
+        PromptBox.Text = ""; await AddMessageAsync(new(MessageRole.User, text, DateTimeOffset.Now));
         using var runCancellation = new CancellationTokenSource();
         _activeRun = runCancellation;
         StopButton.IsEnabled = true;
@@ -82,10 +82,10 @@ public partial class MainWindow : Window
         {
             var enabledTools = ToolsList.Items.OfType<CheckBox>().Where(x => x.IsChecked == true).Select(x => x.Tag?.ToString() ?? "").ToArray();
             var answer = await _agent.RunAsync(ModelBox.SelectedItem as string ?? "llama3.2", _history, enabledTools, runCancellation.Token);
-            AddMessage(new(MessageRole.Assistant, answer, DateTimeOffset.Now));
+            await AddMessageAsync(new(MessageRole.Assistant, answer, DateTimeOffset.Now));
         }
-        catch (OperationCanceledException) { AddMessage(new(MessageRole.Tool, "Генерация остановлена.", DateTimeOffset.Now)); }
-        catch (Exception ex) { AddMessage(new(MessageRole.Tool, $"Ошибка агента: {ex.Message}", DateTimeOffset.Now)); }
+        catch (OperationCanceledException) { await AddMessageAsync(new(MessageRole.Tool, "Генерация остановлена.", DateTimeOffset.Now)); }
+        catch (Exception ex) { await AddMessageAsync(new(MessageRole.Tool, $"Ошибка агента: {ex.Message}", DateTimeOffset.Now)); }
         finally
         {
             if (ReferenceEquals(_activeRun, runCancellation)) _activeRun = null;
@@ -95,7 +95,7 @@ public partial class MainWindow : Window
 
     private void Stop(object? sender, RoutedEventArgs e) => _activeRun?.Cancel();
 
-    private void AddMessage(ChatMessage message, bool persist = true, bool addToHistory = true)
+    private async Task AddMessageAsync(ChatMessage message, bool persist = true, bool addToHistory = true)
     {
         if (addToHistory) _history.Add(message);
         var card = new Border { Background = Brush(message.Role switch { MessageRole.User => "#20324B", MessageRole.Tool => "#192B30", _ => "#172333" }), BorderBrush = Brush(message.Role switch { MessageRole.User => "#354D6B", MessageRole.Tool => "#2B4A45", _ => "#2C3D52" }), BorderThickness = new Avalonia.Thickness(1), CornerRadius = new Avalonia.CornerRadius(12), Padding = new Avalonia.Thickness(18), HorizontalAlignment = HorizontalAlignment.Stretch, MaxWidth = 1000 };
@@ -126,7 +126,7 @@ public partial class MainWindow : Window
         card.Child = panel; Messages.Children.Add(card);
         if (persist)
         {
-            try { ConversationStore.SaveDocumentAsync(_conversationPath, new(_project.Id, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, _history.ToArray())).GetAwaiter().GetResult(); }
+            try { await ConversationStore.SaveDocumentAsync(_conversationPath, new(_project.Id, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, _history.ToArray())); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 ConnectionStatus.Text = $"Не удалось сохранить разговор: {ex.Message}";
@@ -136,12 +136,12 @@ public partial class MainWindow : Window
     }
 
     private void PromptKeyDown(object? sender, KeyEventArgs e) { if (e.Key == Key.Enter && e.KeyModifiers.HasFlag(KeyModifiers.Control)) Send(sender, e); }
-    private void NewChat(object? sender, RoutedEventArgs e)
+    private async void NewChat(object? sender, RoutedEventArgs e)
     {
         if (_activeRun is not null) return;
         _conversationPath = ConversationStore.NewConversationPath(_conversationDirectory);
-        Messages.Children.Clear(); _history.Clear(); AddMessage(new(MessageRole.Assistant, "Новый диалог готов.", DateTimeOffset.Now));
-        _ = LoadConversationListAsync();
+        Messages.Children.Clear(); _history.Clear(); await AddMessageAsync(new(MessageRole.Assistant, "Новый диалог готов.", DateTimeOffset.Now));
+        await LoadConversationListAsync();
     }
 
     private async Task LoadConversationListAsync()
@@ -169,7 +169,7 @@ public partial class MainWindow : Window
             var messages = await ConversationStore.LoadAsync(path);
             _conversationPath = path;
             Messages.Children.Clear(); _history.Clear();
-            foreach (var message in messages) AddMessage(message, persist: false);
+            foreach (var message in messages) await AddMessageAsync(message, persist: false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
@@ -204,8 +204,8 @@ public partial class MainWindow : Window
             await ConversationStore.DeleteAsync(path);
             _conversationPath = Path.Combine(_conversationDirectory, "conversation.json");
             Messages.Children.Clear(); _history.Clear();
-            AddMessage(new(MessageRole.Assistant, "Разговор удалён. Новый диалог готов.", DateTimeOffset.Now));
-            _ = LoadConversationListAsync();
+            await AddMessageAsync(new(MessageRole.Assistant, "Разговор удалён. Новый диалог готов.", DateTimeOffset.Now));
+            await LoadConversationListAsync();
         }
         catch (IOException ex) { ConnectionStatus.Text = $"Не удалось удалить: {ex.Message}"; }
     }
@@ -235,7 +235,7 @@ public partial class MainWindow : Window
             _conversationPath = await ConversationStore.ImportAsync(source, _conversationDirectory);
             var messages = await ConversationStore.LoadAsync(_conversationPath);
             Messages.Children.Clear(); _history.Clear();
-            foreach (var message in messages) AddMessage(message, persist: false);
+            foreach (var message in messages) await AddMessageAsync(message, persist: false);
             await LoadConversationListAsync();
             ConversationList.SelectedItem = ConversationList.Items.OfType<ConversationSummary>().FirstOrDefault(item => PathsEqual(item.Path, _conversationPath));
             ConnectionStatus.Text = "Разговор импортирован";
@@ -272,9 +272,9 @@ public partial class MainWindow : Window
         {
             var settings = await AgentSettings.LoadAsync(SettingsPath);
             if (await new SettingsWindow(settings.Validate(), SettingsPath, _tools.Names, _ollama).ShowDialog<bool>(this))
-                AddMessage(new(MessageRole.Assistant, "Настройки сохранены. Перезапустите приложение для их применения.", DateTimeOffset.Now));
+                await AddMessageAsync(new(MessageRole.Assistant, "Настройки сохранены. Перезапустите приложение для их применения.", DateTimeOffset.Now));
         }
-        catch (Exception ex) { AddMessage(new(MessageRole.Tool, $"Ошибка настроек: {ex.Message}", DateTimeOffset.Now)); }
+        catch (Exception ex) { await AddMessageAsync(new(MessageRole.Tool, $"Ошибка настроек: {ex.Message}", DateTimeOffset.Now)); }
     }
     private void RefreshModels(object? sender, RoutedEventArgs e) => _ = LoadModelsAsync();
 
