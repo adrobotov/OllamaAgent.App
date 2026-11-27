@@ -6,6 +6,14 @@ namespace OllamaAgent.Tests;
 public sealed class AgentTests
 {
     [Fact]
+    public void MarkdownRenderer_ExtractsEachFencedCodeBlockWithoutLanguageMarker()
+    {
+        var blocks = MarkdownRenderer.ExtractCodeBlocks("before\n```csharp\nvar first = 1;\n```\nafter\n```\nsecond\nline\n```");
+
+        Assert.Equal(["var first = 1;", "second\nline"], blocks);
+    }
+
+    [Fact]
     public async Task AgentOrchestrator_AcceptsIoOllamaClientFake()
     {
         var orchestrator = new AgentOrchestrator(new FakeOllamaClient("fake answer"), new AgentTools());

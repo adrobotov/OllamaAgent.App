@@ -142,7 +142,7 @@ public partial class MainWindow : Window
         }
         else if (message.Role == MessageRole.Tool && !string.IsNullOrWhiteSpace(message.ToolName))
             panel.Children.Add(new TextBlock { Text = $"РЕЗУЛЬТАТ: {message.ToolName}", Foreground = Brush("#F0C477"), FontSize = 12, FontWeight = FontWeight.Bold });
-        panel.Children.Add(new MarkdownMessageControl(message.Content));
+        panel.Children.Add(new MarkdownMessageControl(message.Content, CopyTextAsync));
         card.Child = panel; Messages.Children.Add(card);
         if (persist)
         {
@@ -153,6 +153,15 @@ public partial class MainWindow : Window
             }
         }
         Dispatcher.UIThread.Post(() => MessagesScroll.ScrollToEnd());
+    }
+
+    private async Task CopyTextAsync(string text)
+    {
+        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+        if (clipboard is null) return;
+        var transfer = new DataTransfer();
+        transfer.Add(DataTransferItem.CreateText(text));
+        await clipboard.SetDataAsync(transfer);
     }
 
     private void PromptKeyDown(object? sender, KeyEventArgs e) { if (e.Key == Key.Enter && e.KeyModifiers.HasFlag(KeyModifiers.Control)) Send(sender, e); }
