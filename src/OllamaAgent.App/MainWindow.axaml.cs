@@ -89,7 +89,13 @@ public partial class MainWindow : Window
     {
         if (_activeRun is not null) return;
         var text = PromptBox.Text?.Trim(); if (string.IsNullOrEmpty(text)) return;
-        PromptBox.Text = ""; await AddMessageAsync(new(MessageRole.User, text, DateTimeOffset.Now));
+        PromptBox.Text = "";
+        await AddMessageAsync(new(MessageRole.User, text, DateTimeOffset.Now));
+        await RunPromptAsync();
+    }
+
+    private async Task RunPromptAsync()
+    {
         using var runCancellation = new CancellationTokenSource();
         _activeRun = runCancellation;
         _runStopwatch = Stopwatch.StartNew();
@@ -121,6 +127,24 @@ public partial class MainWindow : Window
         var card = new Border { Background = Brush(message.Role switch { MessageRole.User => "#20324B", MessageRole.Tool => "#192B30", _ => "#172333" }), BorderBrush = Brush(message.Role switch { MessageRole.User => "#354D6B", MessageRole.Tool => "#2B4A45", _ => "#2C3D52" }), BorderThickness = new Avalonia.Thickness(1), CornerRadius = new Avalonia.CornerRadius(12), Padding = new Avalonia.Thickness(18), HorizontalAlignment = HorizontalAlignment.Stretch, MaxWidth = 1000 };
         var panel = new StackPanel { Spacing = 8 };
         var header = new DockPanel(); header.Children.Add(new TextBlock { Text = message.Role == MessageRole.User ? "ВЫ" : message.Role == MessageRole.Tool ? "ИНСТРУМЕНТ" : "OLLAMA", Foreground = Brush(message.Role switch { MessageRole.User => "#A9C5FF", MessageRole.Tool => "#F0C477", _ => "#83E0BF" }), FontWeight = FontWeight.Bold });
+        if (message.Role == MessageRole.User && ReferenceEquals(message, _history.LastOrDefault(x => x.Role == MessageRole.User)))
+        {
+            var edit = new Button { Content = "Изменить", FontSize = 11, Padding = new Avalonia.Thickness(8, 3) };
+            edit.Click += async (_, _) =>
+            {
+                ChatHistoryActions.EditLastUserMessage(_history, message.Content);
+                await RefreshMessagesAsync();
+                PromptBox.Text = message.Content;
+                PromptBox.Focus();
+            };
+            DockPanel.SetDock(edit, Dock.Right); header.Children.Add(edit);
+        }
+        if (message.Role == MessageRole.Assistant && ReferenceEquals(message, _history.LastOrDefault(x => x.Role == MessageRole.Assistant)))
+        {
+            var regenerate = new Button { Content = "Повторить", FontSize = 11, Padding = new Avalonia.Thickness(8, 3) };
+            regenerate.Click += async (_, _) => await RegenerateAsync();
+            DockPanel.SetDock(regenerate, Dock.Right); header.Children.Add(regenerate);
+        }
         var copy = new Button { Content = "Копировать", FontSize = 11, Padding = new Avalonia.Thickness(8, 3), HorizontalAlignment = HorizontalAlignment.Right, Background = Brush("#24354A"), Foreground = Brush("#D4DEEF") }; copy.Click += async (_, _) => { var clipboard = TopLevel.GetTopLevel(this)?.Clipboard; if (clipboard is not null) { var transfer = new DataTransfer(); transfer.Add(DataTransferItem.CreateText(message.Content)); await clipboard.SetDataAsync(transfer); } };
         DockPanel.SetDock(copy, Dock.Right); header.Children.Add(copy); panel.Children.Add(header);
         if (message.ToolCalls is { Count: > 0 })
@@ -162,6 +186,21 @@ public partial class MainWindow : Window
         var transfer = new DataTransfer();
         transfer.Add(DataTransferItem.CreateText(text));
         await clipboard.SetDataAsync(transfer);
+    }
+
+    private async Task RegenerateAsync()
+    {
+        if (_activeRun is not null) return;
+        ChatHistoryActions.PrepareRegeneration(_history);
+        await RefreshMessagesAsync();
+        await RunPromptAsync();
+    }
+
+    private async Task RefreshMessagesAsync()
+    {
+        Messages.Children.Clear();
+        foreach (var message in _history.ToArray()) await AddMessageAsync(message, persist: false, addToHistory: false);
+        await ConversationStore.SaveDocumentAsync(_conversationPath, new(_project.Id, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, _history.ToArray()));
     }
 
     private void PromptKeyDown(object? sender, KeyEventArgs e) { if (e.Key == Key.Enter && e.KeyModifiers.HasFlag(KeyModifiers.Control)) Send(sender, e); }
