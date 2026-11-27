@@ -1,6 +1,9 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Styling;
 using LiveMarkdown.Avalonia;
 
 namespace OllamaAgent.App;
@@ -10,6 +13,16 @@ public sealed class MarkdownMessageControl : UserControl
     public MarkdownMessageControl(string markdown, Func<string, Task>? copy = null)
     {
         var panel = new StackPanel { Spacing = 6 };
+        Styles.Add(new Style(selector => selector.OfType<CodeBlock>())
+        {
+            Setters =
+            {
+                new Setter(CodeBlock.AutoSyntaxHighlightProperty, true),
+                new Setter(CodeBlock.IsCodeWrappedProperty, false),
+                new Setter(CodeBlock.TextWrappingProperty, TextWrapping.NoWrap),
+                new Setter(CodeBlock.HorizontalScrollBarVisibilityProperty, ScrollBarVisibility.Auto)
+            }
+        });
         panel.Children.Add(new LiveMarkdown.Avalonia.MarkdownRenderer
         {
             MarkdownBuilder = new ObservableStringBuilder(markdown)
