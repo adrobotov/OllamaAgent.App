@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 
 namespace OllamaAgent.App;
@@ -60,12 +61,17 @@ public sealed class AgentTools
     {
         ["filesystem"] = new("Read a file or list a directory.", FileSystemAsync),
         ["process"] = new("List running processes.", (argument, _) => Task.FromResult(ProcessList())),
-        ["command"] = new("Execute an allowed command and return its output.", RunCommandAsync),
+        ["command"] = new("Execute one allowed executable directly and return its output. Runtime: " + PlatformCommandGuidance(), RunCommandAsync),
         ["terminal"] = new("Execute an allowed terminal command and return its output.", RunCommandAsync),
         ["git"] = new("Execute an allowed git command and return its output.", (argument, cancellationToken) => RunCommandAsync("git " + argument, cancellationToken)),
         ["github"] = new("Execute an allowed git command and return its output.", (argument, cancellationToken) => RunCommandAsync("git " + argument, cancellationToken)),
         ["web_search"] = new("Search the public web.", SearchAsync)
     };
+
+    private static string PlatformCommandGuidance()
+        => RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+            ? "Windows. Use cmd.exe/PowerShell syntax only when explicitly allowed, but do not use shell operators such as &&, ||, >, <, ;, pipes, cd, or backticks. Execute one command per tool call; use filesystem tools for files and directories. Prefer Windows commands such as mkdir or dotnet.exe, not Linux paths like /tmp."
+            : $"{RuntimeInformation.OSDescription}. Execute one command per tool call; do not use shell operators such as &&, ||, >, <, ;, pipes, cd, or backticks. Use filesystem tools for files and directories.";
 
     private async Task<ToolResult> FileSystemAsync(string argument, CancellationToken cancellationToken)
     {

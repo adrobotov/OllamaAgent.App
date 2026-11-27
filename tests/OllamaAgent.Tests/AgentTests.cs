@@ -197,6 +197,16 @@ public sealed class AgentTests
     }
 
     [Fact]
+    public void AgentTools_CommandDescriptionDescribesCurrentRuntimeAndSafeInvocation()
+    {
+        var command = new AgentTools().GetDefinitions(["command"]).Single().Function.Description;
+
+        Assert.Contains(System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Windows) ? "Windows" : System.Runtime.InteropServices.RuntimeInformation.OSDescription, command);
+        Assert.Contains("one command per tool call", command);
+        Assert.Contains("filesystem tools", command);
+    }
+
+    [Fact]
     public async Task AgentSettings_RoundTripsThroughJson()
     {
         var path = Path.Combine(Path.GetTempPath(), $"ollama-agent-{Guid.NewGuid():N}.json");
