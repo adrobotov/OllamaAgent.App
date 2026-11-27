@@ -73,6 +73,7 @@
                 <ScrollViewer Grid.Row="6" VerticalScrollBarVisibility="Auto" Margin="0,4,0,4">
                     <StackPanel Spacing="8">
                         <TextBlock Text="ИНСТРУМЕНТЫ" FontSize="11" Foreground="#96A9C5" />
+                        <CheckBox x:Name="PlanningModeBox" Content="Подтверждать план перед выполнением" Foreground="#D4DEEF" />
                         <ItemsControl x:Name="ToolsList" />
                     </StackPanel>
                 </ScrollViewer>

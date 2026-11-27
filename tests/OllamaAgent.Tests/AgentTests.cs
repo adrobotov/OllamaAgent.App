@@ -996,6 +996,38 @@ public sealed class AgentTests
         Assert.Contains(events, execution => execution.Status == ToolExecutionStatus.AwaitingApproval);
     }
 
+    [Fact]
+    public async Task AgentOrchestrator_RequiresPlanApprovalBeforeFirstToolStep()
+    {
+        var responses = new Queue<string>([
+            "{\"message\":{\"tool_calls\":[{\"id\":\"plan-call\",\"function\":{\"name\":\"filesystem\",\"arguments\":{\"argument\":\".\"}}}]},\"done\":true}\n",
+            "{\"message\":{\"content\":\"Done.\"},\"done\":true}\n"]);
+        using var client = new HttpClient(new QueueHandler(responses)) { BaseAddress = new Uri("http://ollama/") };
+        var approval = new RecordingPlanApproval(true);
+        var orchestrator = new AgentOrchestrator(new OllamaClient(client), new AgentTools(), planApproval: approval) { PlanningMode = true };
+
+        await orchestrator.RunAsync("test", [new ChatMessage(MessageRole.User, "Inspect", DateTimeOffset.Now)]);
+
+        Assert.NotNull(approval.Plan);
+        Assert.Single(approval.Plan!.Steps);
+    }
+
+    [Fact]
+    public async Task AgentOrchestrator_DoesNotExecuteRejectedPlan()
+    {
+        var responses = new Queue<string>([
+            "{\"message\":{\"tool_calls\":[{\"id\":\"rejected-plan\",\"function\":{\"name\":\"filesystem\",\"arguments\":{\"argument\":\".\"}}}]},\"done\":true}\n"]);
+        using var client = new HttpClient(new QueueHandler(responses)) { BaseAddress = new Uri("http://ollama/") };
+        var approval = new RecordingPlanApproval(false);
+        var history = new List<ChatMessage> { new(MessageRole.User, "Inspect", DateTimeOffset.Now) };
+        var orchestrator = new AgentOrchestrator(new OllamaClient(client), new AgentTools(), planApproval: approval) { PlanningMode = true };
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() => orchestrator.RunAsync("test", history));
+
+        Assert.Single(history);
+        Assert.NotNull(approval.Plan);
+    }
+
     [Theory]
     [InlineData("{\"error\":\"model unavailable\"}\n", "model unavailable")]
     [InlineData("{\"message\":{\"content\":\"partial\"},\"done\":false}\n", "completion")]
@@ -1092,6 +1124,17 @@ public sealed class AgentTests
         public Task<bool> ConfirmAsync(string toolName, string argument, CancellationToken cancellationToken)
         {
             ToolName = toolName;
+            return Task.FromResult(approved);
+        }
+    }
+
+    private sealed class RecordingPlanApproval(bool approved) : IPlanApproval
+    {
+        public AgentPlan? Plan { get; private set; }
+
+        public Task<bool> ConfirmAsync(AgentPlan plan, CancellationToken cancellationToken)
+        {
+            Plan = plan;
             return Task.FromResult(approved);
         }
     }

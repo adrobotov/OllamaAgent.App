@@ -70,7 +70,7 @@ public partial class MainWindow : Window
         var projectPolicy = settings.CreateToolPolicy() with { AllowedDirectories = [_project.RootPath], WorkingDirectory = _project.RootPath };
         _ollama = new OllamaClient(new HttpClient { BaseAddress = new Uri(settings.OllamaEndpoint), Timeout = Timeout.InfiniteTimeSpan });
         _tools = new AgentTools(commandTimeout: TimeSpan.FromSeconds(settings.CommandTimeoutSeconds), policy: projectPolicy, approval: new ToolApprovalPolicy(new UiToolApproval(this)));
-        _agent = new AgentOrchestrator(_ollama, _tools, settings.MaxHistoryMessages);
+        _agent = new AgentOrchestrator(_ollama, _tools, settings.MaxHistoryMessages, new UiPlanApproval(this)) { PlanningMode = PlanningModeBox.IsChecked == true };
         WireAgentEvents();
         UpdateToolsList();
         IReadOnlyList<ChatMessage> savedMessages = [];
@@ -97,6 +97,7 @@ public partial class MainWindow : Window
 
     private async Task RunPromptAsync()
     {
+        _agent.PlanningMode = PlanningModeBox.IsChecked == true;
         using var runCancellation = new CancellationTokenSource();
         _activeRun = runCancellation;
         _runStopwatch = Stopwatch.StartNew();
@@ -374,7 +375,7 @@ public partial class MainWindow : Window
         CurrentProjectPath.Text = project.RootPath;
         var policy = _settings.CreateToolPolicy() with { AllowedDirectories = [project.RootPath], WorkingDirectory = project.RootPath };
         _tools = new AgentTools(commandTimeout: TimeSpan.FromSeconds(_settings.CommandTimeoutSeconds), policy: policy, approval: new ToolApprovalPolicy(new UiToolApproval(this)));
-        _agent = new AgentOrchestrator(_ollama, _tools, _settings.MaxHistoryMessages);
+        _agent = new AgentOrchestrator(_ollama, _tools, _settings.MaxHistoryMessages, new UiPlanApproval(this)) { PlanningMode = PlanningModeBox.IsChecked == true };
         WireAgentEvents();
         UpdateToolsList();
         _history.Clear();
@@ -497,6 +498,30 @@ public partial class MainWindow : Window
                     }
                 }
             };
+        }
+    }
+
+    private sealed class UiPlanApproval(Window owner) : IPlanApproval
+    {
+        public async Task<bool> ConfirmAsync(AgentPlan plan, CancellationToken cancellationToken)
+        {
+            var allow = new Button { Content = "Выполнить план", MinWidth = 130 };
+            var reject = new Button { Content = "Отклонить", MinWidth = 100 };
+            var dialog = new Window
+            {
+                Title = "Подтверждение плана", Width = 560, Height = 360, CanResize = false,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Content = new Border { Padding = new Avalonia.Thickness(20), Child = new StackPanel { Spacing = 14, Children =
+                {
+                    new TextBlock { Text = "Модель подготовила последовательность действий:" },
+                    new ScrollViewer { Content = new TextBlock { Text = plan.Summary, TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily("Consolas") }, MaxHeight = 230 },
+                    new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8, Children = { reject, allow } }
+                }}}
+            };
+            allow.Click += (_, _) => dialog.Close(true);
+            reject.Click += (_, _) => dialog.Close(false);
+            using var registration = cancellationToken.Register(() => Dispatcher.UIThread.Post(() => dialog.Close(false)));
+            return await dialog.ShowDialog<bool>(owner);
         }
     }
 

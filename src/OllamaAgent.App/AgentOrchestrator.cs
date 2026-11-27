@@ -4,11 +4,12 @@ namespace OllamaAgent.App;
 
 public enum AgentRunState { Connecting, Generating, ExecutingTool, Completed, Failed }
 
-public sealed class AgentOrchestrator(IOllamaClient ollama, AgentTools tools, int maxHistoryMessages = 100)
+public sealed class AgentOrchestrator(IOllamaClient ollama, AgentTools tools, int maxHistoryMessages = 100, IPlanApproval? planApproval = null)
 {
     public event EventHandler<AgentRunState>? StateChanged;
     public event EventHandler<ChatMessage>? MessageAdded;
     public event EventHandler<ToolExecutionEvent>? ToolExecutionChanged;
+    public bool PlanningMode { get; set; }
 
     private void SetState(AgentRunState state) => StateChanged?.Invoke(this, state);
 
@@ -30,6 +31,10 @@ public sealed class AgentOrchestrator(IOllamaClient ollama, AgentTools tools, in
                     SetState(AgentRunState.Completed);
                     return response.Content;
                 }
+
+                if (PlanningMode && turn == 0 && planApproval is not null
+                    && !await planApproval.ConfirmAsync(new AgentPlan(response.ToolCalls), cancellationToken))
+                    throw new OperationCanceledException("The execution plan was rejected.", cancellationToken);
 
                 history.Add(new ChatMessage(MessageRole.Assistant, response.Content, DateTimeOffset.Now, ToolCalls: response.ToolCalls));
                 MessageAdded?.Invoke(this, history[^1]);
