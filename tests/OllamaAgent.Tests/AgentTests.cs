@@ -178,6 +178,8 @@ public sealed class AgentTests
         Assert.Contains("web_search", names);
         Assert.Contains("toolchain", names);
         Assert.Contains("build", names);
+        Assert.Contains("file_read", names);
+        Assert.Contains("file_write", names);
     }
 
     [Fact]
@@ -625,6 +627,48 @@ public sealed class AgentTests
             Assert.Equal("package main\n", await File.ReadAllTextAsync(file));
         }
         finally { directory.Delete(true); }
+    }
+
+    [Fact]
+    public async Task AgentTools_ReadsAndWritesTextThroughDedicatedFileTools()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ollama-agent-tests", Guid.NewGuid().ToString("N"));
+        var file = Path.Combine(root, "nested", "sample.txt");
+        try
+        {
+            var tools = new AgentTools(policy: new ToolPolicy(AllowedDirectories: [root], UnrestrictedTools: false));
+            var write = await tools.ExecuteAsync("file_write", JsonSerializer.Serialize(new { path = file, content = "hello from file tools" }));
+            var read = await tools.ExecuteAsync("file_read", JsonSerializer.Serialize(new { path = file }));
+
+            Assert.True(write.Success, write.Output);
+            Assert.True(read.Success, read.Output);
+            Assert.Equal("hello from file tools", read.Output);
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task AgentTools_FileReadRejectsPathsOutsideAllowedDirectories()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ollama-agent-tests", Guid.NewGuid().ToString("N"));
+        var outside = Path.Combine(Path.GetTempPath(), "outside.txt");
+        try
+        {
+            await File.WriteAllTextAsync(outside, "secret");
+            var result = await new AgentTools(policy: new ToolPolicy(AllowedDirectories: [root], UnrestrictedTools: false))
+                .ExecuteAsync("file_read", JsonSerializer.Serialize(new { path = outside }));
+
+            Assert.False(result.Success);
+            Assert.Contains("outside allowed directories", result.Output, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            File.Delete(outside);
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
     }
 
     [Fact]

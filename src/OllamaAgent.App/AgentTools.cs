@@ -62,6 +62,8 @@ public sealed class AgentTools
         ["filesystem"] = new("Read a file or list a directory. Read-only.", FileSystemAsync),
         ["filesystem_write"] = new("Write a UTF-8 file. Argument JSON: {path, content}.", FileSystemWriteAsync),
         ["filesystem_mkdir"] = new("Create a directory. Argument JSON: {path}.", FileSystemMakeDirectoryAsync),
+        ["file_read"] = new("Read a UTF-8 text file. Argument JSON: {path}.", FileReadAsync),
+        ["file_write"] = new("Write a UTF-8 text file. Argument JSON: {path, content}.", FileSystemWriteAsync),
         ["process"] = new("List running processes.", (argument, _) => Task.FromResult(ProcessList())),
         ["command"] = new("Execute one allowed executable directly and return its output. Runtime: " + PlatformCommandGuidance(), RunCommandAsync),
         ["terminal"] = new("Execute an allowed terminal command and return its output.", RunCommandAsync),
@@ -180,6 +182,19 @@ public sealed class AgentTools
             return new(true, await ReadLimitedAsync(reader, cancellationToken));
         }
         return new(false, $"Path not found: {path}");
+    }
+
+    private async Task<ToolResult> FileReadAsync(string argument, CancellationToken cancellationToken)
+    {
+        var pathArgument = GetStructuredArgument(argument, "path");
+        if (string.IsNullOrWhiteSpace(pathArgument)) return new(false, "File path is required.");
+        var path = GetAllowedPath(pathArgument);
+        if (path.Error is not null) return new(false, path.Error);
+        if (!File.Exists(path.FullPath)) return new(false, $"File not found: {path.FullPath}");
+        if (Directory.Exists(path.FullPath)) return new(false, $"Path is a directory, not a file: {path.FullPath}");
+        await using var stream = File.OpenRead(path.FullPath);
+        using var reader = new StreamReader(stream);
+        return new(true, await ReadLimitedAsync(reader, cancellationToken));
     }
 
     private async Task<ToolResult> FileSystemWriteAsync(string argument, CancellationToken cancellationToken)
@@ -468,7 +483,7 @@ public sealed record ToolPolicy(
     public IReadOnlyList<string> AllowedDirectories { get; init; } = AllowedDirectories ?? [Environment.CurrentDirectory];
     public IReadOnlyList<string> AllowedCommandPrefixes { get; init; } = AllowedCommandPrefixes ?? ["go"];
     public IReadOnlyList<string> ConfirmationRequiredTools { get; init; } = ConfirmationRequiredTools ?? [];
-    public IReadOnlyList<string> EnabledTools { get; init; } = EnabledTools ?? ["filesystem", "filesystem_write", "filesystem_mkdir", "process", "command", "terminal", "toolchain", "build", "git", "github", "web_search"];
+    public IReadOnlyList<string> EnabledTools { get; init; } = EnabledTools ?? ["filesystem", "filesystem_write", "filesystem_mkdir", "file_read", "file_write", "process", "command", "terminal", "toolchain", "build", "git", "github", "web_search"];
     public string? WorkingDirectory { get; init; }
 }
 
