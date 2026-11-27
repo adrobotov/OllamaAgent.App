@@ -979,6 +979,23 @@ public sealed class AgentTests
         Assert.NotNull(events[1].Output);
     }
 
+    [Fact]
+    public async Task AgentOrchestrator_ReportsAwaitingApprovalBeforeExecutingProtectedTool()
+    {
+        var responses = new Queue<string>([
+            "{\"message\":{\"tool_calls\":[{\"id\":\"call-approval\",\"function\":{\"name\":\"filesystem\",\"arguments\":{\"argument\":\".\"}}}]},\"done\":true}\n",
+            "{\"message\":{\"content\":\"Done.\"},\"done\":true}\n"]);
+        using var client = new HttpClient(new QueueHandler(responses)) { BaseAddress = new Uri("http://ollama/") };
+        var events = new List<ToolExecutionEvent>();
+        var policy = new ToolPolicy(ConfirmationRequiredTools: ["filesystem"]);
+        var orchestrator = new AgentOrchestrator(new OllamaClient(client), new AgentTools(policy: policy, approval: new RecordingApproval(true)));
+        orchestrator.ToolExecutionChanged += (_, execution) => events.Add(execution);
+
+        await orchestrator.RunAsync("test", [new ChatMessage(MessageRole.User, "Inspect", DateTimeOffset.Now)]);
+
+        Assert.Contains(events, execution => execution.Status == ToolExecutionStatus.AwaitingApproval);
+    }
+
     [Theory]
     [InlineData("{\"error\":\"model unavailable\"}\n", "model unavailable")]
     [InlineData("{\"message\":{\"content\":\"partial\"},\"done\":false}\n", "completion")]

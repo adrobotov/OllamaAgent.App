@@ -24,6 +24,7 @@ public sealed class AgentTools
     }
 
     public IReadOnlyList<string> Names => _registry.Keys.ToArray();
+    public bool RequiresApproval(string name) => _policy.ConfirmationRequiredTools.Contains(name, StringComparer.OrdinalIgnoreCase);
 
     public IReadOnlyList<ToolDefinition> Definitions => GetDefinitions(_policy.EnabledTools);
 

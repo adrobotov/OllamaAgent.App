@@ -389,6 +389,40 @@ public partial class MainWindow : Window
     {
         _agent.StateChanged += (_, state) => Dispatcher.UIThread.Post(() => UpdateAgentState(state));
         _agent.MessageAdded += (_, message) => Dispatcher.UIThread.Post(async () => await AddMessageAsync(message, addToHistory: false));
+        _agent.ToolExecutionChanged += (_, execution) => Dispatcher.UIThread.Post(() => UpdateToolCard(execution));
+    }
+
+    private void UpdateToolCard(ToolExecutionEvent execution)
+    {
+        if (!_toolCards.TryGetValue(execution.CallId, out var card))
+        {
+            var status = new TextBlock { Foreground = Brush("#F0C477") };
+            var output = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Brush("#C8D6E5") };
+            Messages.Children.Add(new Border
+            {
+                Background = Brush("#101D27"), BorderBrush = Brush("#3A594F"), BorderThickness = new Avalonia.Thickness(1),
+                CornerRadius = new Avalonia.CornerRadius(6), Padding = new Avalonia.Thickness(10), Margin = new Avalonia.Thickness(0, 4),
+                Child = new StackPanel { Spacing = 4, Children =
+                {
+                    new TextBlock { Text = $"TOOL · {execution.Name}", Foreground = Brush("#83E0BF"), FontWeight = FontWeight.Bold },
+                    new TextBlock { Text = execution.Arguments, TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily("Consolas"), Foreground = Brush("#B8C7D8") },
+                    status, output
+                }}
+            });
+            card = (status, null!, output);
+            _toolCards[execution.CallId] = card;
+        }
+        var duration = execution.Duration is { } elapsed ? $" · {elapsed.TotalSeconds:F1} с" : "";
+        card.Status.Text = execution.Status switch
+        {
+            ToolExecutionStatus.Started => "Ожидание результата...",
+            ToolExecutionStatus.AwaitingApproval => "Ожидание подтверждения пользователя...",
+            ToolExecutionStatus.Completed => $"Завершено{duration}",
+            ToolExecutionStatus.Failed => $"Ошибка{duration}",
+            _ => execution.Status.ToString()
+        };
+        card.Status.Foreground = Brush(execution.Status == ToolExecutionStatus.Failed ? "#F07B7B" : execution.Status == ToolExecutionStatus.Completed ? "#7BD88F" : "#F0C477");
+        card.Output.Text = execution.Status == ToolExecutionStatus.Failed ? execution.Error : execution.Output;
     }
 
     private void UpdateToolsList()

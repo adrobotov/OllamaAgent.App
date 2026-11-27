@@ -42,6 +42,8 @@ public sealed class AgentOrchestrator(IOllamaClient ollama, AgentTools tools, in
                     var signature = $"{call.Name}\n{argument}";
                     var startedAt = DateTimeOffset.UtcNow;
                     ToolExecutionChanged?.Invoke(this, new(call.Id, call.Name, argument, ToolExecutionStatus.Started, startedAt));
+                    if (tools.RequiresApproval(call.Name))
+                        ToolExecutionChanged?.Invoke(this, new(call.Id, call.Name, argument, ToolExecutionStatus.AwaitingApproval, startedAt));
                     ToolResult result;
                     try
                     {
