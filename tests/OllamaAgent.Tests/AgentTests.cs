@@ -1,5 +1,6 @@
 using OllamaAgent.App;
 using System.Net;
+using System.Text.Json;
 
 namespace OllamaAgent.Tests;
 
@@ -583,6 +584,42 @@ public sealed class AgentTests
                 .ExecuteAsync("filesystem", $"{{\"path\":\"{directory.FullName.Replace("\\", "\\\\")}\"}}");
 
             Assert.True(result.Success, result.Output);
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [Fact]
+    public async Task AgentTools_CreatesDirectoryAndWritesFileThroughFilesystemTools()
+    {
+        var directory = Directory.CreateTempSubdirectory("ollama-agent-write-");
+        try
+        {
+            var tool = new AgentTools(policy: new ToolPolicy(AllowedDirectories: [directory.FullName]));
+            var child = Path.Combine(directory.FullName, "hello-world");
+            var makeDirectory = await tool.ExecuteAsync("filesystem_mkdir", JsonSerializer.Serialize(new { path = child }));
+            var file = Path.Combine(child, "main.go");
+            var writeFile = await tool.ExecuteAsync("filesystem_write", JsonSerializer.Serialize(new { path = file, content = "package main\n" }));
+
+            Assert.True(makeDirectory.Success, makeDirectory.Output);
+            Assert.True(writeFile.Success, writeFile.Output);
+            Assert.Equal("package main\n", await File.ReadAllTextAsync(file));
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [Fact]
+    public async Task AgentTools_RejectsFilesystemWriteOutsideAllowedDirectory()
+    {
+        var directory = Directory.CreateTempSubdirectory("ollama-agent-write-");
+        try
+        {
+            var outside = Path.Combine(Path.GetTempPath(), $"ollama-agent-outside-{Guid.NewGuid():N}.txt");
+            var result = await new AgentTools(policy: new ToolPolicy(AllowedDirectories: [directory.FullName]))
+                .ExecuteAsync("filesystem_write", JsonSerializer.Serialize(new { path = outside, content = "blocked" }));
+
+            Assert.False(result.Success);
+            Assert.Contains("outside allowed directories", result.Output, StringComparison.OrdinalIgnoreCase);
+            Assert.False(File.Exists(outside));
         }
         finally { directory.Delete(true); }
     }

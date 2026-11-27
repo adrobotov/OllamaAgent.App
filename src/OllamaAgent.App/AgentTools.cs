@@ -59,7 +59,9 @@ public sealed class AgentTools
 
     private IReadOnlyDictionary<string, ToolRegistration> CreateRegistry() => new Dictionary<string, ToolRegistration>(StringComparer.OrdinalIgnoreCase)
     {
-        ["filesystem"] = new("Read a file or list a directory.", FileSystemAsync),
+        ["filesystem"] = new("Read a file or list a directory. Read-only.", FileSystemAsync),
+        ["filesystem_write"] = new("Write a UTF-8 file. Argument JSON: {path, content}.", FileSystemWriteAsync),
+        ["filesystem_mkdir"] = new("Create a directory. Argument JSON: {path}.", FileSystemMakeDirectoryAsync),
         ["process"] = new("List running processes.", (argument, _) => Task.FromResult(ProcessList())),
         ["command"] = new("Execute one allowed executable directly and return its output. Runtime: " + PlatformCommandGuidance(), RunCommandAsync),
         ["terminal"] = new("Execute an allowed terminal command and return its output.", RunCommandAsync),
@@ -92,6 +94,56 @@ public sealed class AgentTools
             return new(true, await ReadLimitedAsync(reader, cancellationToken));
         }
         return new(false, $"Path not found: {path}");
+    }
+
+    private async Task<ToolResult> FileSystemWriteAsync(string argument, CancellationToken cancellationToken)
+    {
+        if (!TryGetJsonStringProperties(argument, out var pathArgument, out var content, "path", "content"))
+            return new(false, "Filesystem write requires JSON with string properties 'path' and 'content'.");
+
+        var path = GetAllowedPath(pathArgument);
+        if (path.Error is not null) return new(false, path.Error);
+        var directory = Path.GetDirectoryName(path.FullPath);
+        if (!string.IsNullOrWhiteSpace(directory)) Directory.CreateDirectory(directory);
+        await File.WriteAllTextAsync(path.FullPath, content, cancellationToken);
+        return new(true, $"Wrote {content.Length} characters to {path.FullPath}");
+    }
+
+    private Task<ToolResult> FileSystemMakeDirectoryAsync(string argument, CancellationToken cancellationToken)
+    {
+        var pathArgument = GetStructuredArgument(argument, "path");
+        if (string.IsNullOrWhiteSpace(pathArgument)) return Task.FromResult(new ToolResult(false, "Filesystem directory path is required."));
+        var path = GetAllowedPath(pathArgument);
+        if (path.Error is not null) return Task.FromResult(new ToolResult(false, path.Error));
+        Directory.CreateDirectory(path.FullPath);
+        return Task.FromResult(new ToolResult(true, $"Created directory {path.FullPath}"));
+    }
+
+    private (string FullPath, string? Error) GetAllowedPath(string value)
+    {
+        var path = Path.GetFullPath(value, _policy.WorkingDirectory ?? Environment.CurrentDirectory);
+        if (ContainsReparsePoint(path)) return (path, $"Symbolic links and reparse points are not allowed: {path}");
+        if (_policy.AllowedDirectories.Count > 0 && !_policy.AllowedDirectories.Any(directory => IsWithin(path, directory)))
+            return (path, $"Path is outside allowed directories: {path}");
+        return (path, null);
+    }
+
+    private static bool TryGetJsonStringProperties(string value, out string path, out string content, string pathProperty, string contentProperty)
+    {
+        path = content = string.Empty;
+        try
+        {
+            using var document = JsonDocument.Parse(value);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object
+                || !root.TryGetProperty(pathProperty, out var pathElement) || pathElement.ValueKind != JsonValueKind.String
+                || !root.TryGetProperty(contentProperty, out var contentElement) || contentElement.ValueKind != JsonValueKind.String)
+                return false;
+            path = pathElement.GetString() ?? string.Empty;
+            content = contentElement.GetString() ?? string.Empty;
+            return true;
+        }
+        catch (JsonException) { return false; }
     }
 
     private static ToolResult ProcessList() => new(true, string.Join(Environment.NewLine, Process.GetProcesses().OrderBy(x => x.ProcessName).Select(x => $"{x.Id}\t{x.ProcessName}").Take(200)));
@@ -279,7 +331,7 @@ public sealed record ToolPolicy(
     public IReadOnlyList<string> AllowedDirectories { get; init; } = AllowedDirectories ?? [Environment.CurrentDirectory];
     public IReadOnlyList<string> AllowedCommandPrefixes { get; init; } = AllowedCommandPrefixes ?? ["go"];
     public IReadOnlyList<string> ConfirmationRequiredTools { get; init; } = ConfirmationRequiredTools ?? [];
-    public IReadOnlyList<string> EnabledTools { get; init; } = EnabledTools ?? ["filesystem", "process", "command", "terminal", "git", "github", "web_search"];
+    public IReadOnlyList<string> EnabledTools { get; init; } = EnabledTools ?? ["filesystem", "filesystem_write", "filesystem_mkdir", "process", "command", "terminal", "git", "github", "web_search"];
     public string? WorkingDirectory { get; init; }
 }
 
