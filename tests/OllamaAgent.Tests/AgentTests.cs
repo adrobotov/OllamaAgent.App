@@ -680,6 +680,26 @@ public sealed class AgentTests
     }
 
     [Fact]
+    public async Task AgentTools_ResolvesRelativeFilesystemPathFromWorkingDirectory()
+    {
+        var root = Directory.CreateTempSubdirectory("ollama-agent-working-");
+        var child = Directory.CreateDirectory(Path.Combine(root.FullName, "list"));
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(child.FullName, "marker.txt"), "marker");
+            var policy = new ToolPolicy(AllowedDirectories: [root.FullName]) { WorkingDirectory = root.FullName };
+            var result = await new AgentTools(policy: policy).ExecuteAsync("filesystem", "list");
+
+            Assert.True(result.Success);
+            Assert.Contains(Path.Combine(child.FullName, "marker.txt"), result.Output, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+    }
+
+    [Fact]
     public async Task AgentTools_RejectsUnknownTool()
     {
         var result = await new AgentTools().ExecuteAsync("unknown_tool", "argument");

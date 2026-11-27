@@ -70,7 +70,7 @@ public sealed class AgentTools
     private async Task<ToolResult> FileSystemAsync(string argument, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(argument)) return new(false, "Filesystem argument is required.");
-        var path = Path.GetFullPath(argument);
+        var path = Path.GetFullPath(argument, _policy.WorkingDirectory ?? Environment.CurrentDirectory);
         if (ContainsReparsePoint(path))
             return new(false, $"Symbolic links and reparse points are not allowed: {path}");
 
