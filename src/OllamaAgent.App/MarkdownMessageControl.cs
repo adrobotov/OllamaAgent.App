@@ -18,8 +18,7 @@ public sealed class MarkdownMessageControl : UserControl
             Setters =
             {
                 new Setter(CodeBlock.AutoSyntaxHighlightProperty, true),
-                new Setter(CodeBlock.IsCodeWrappedProperty, false),
-                new Setter(CodeBlock.HorizontalScrollBarVisibilityProperty, ScrollBarVisibility.Auto)
+                new Setter(CodeBlock.IsCodeWrappedProperty, false)
             }
         });
         panel.Children.Add(new LiveMarkdown.Avalonia.MarkdownRenderer

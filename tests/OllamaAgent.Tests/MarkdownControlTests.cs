@@ -1,6 +1,4 @@
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
-using Avalonia.Media;
 using Avalonia.Styling;
 using LiveMarkdown.Avalonia;
 using OllamaAgent.App;
@@ -19,6 +17,6 @@ public sealed class MarkdownControlTests
         Assert.Contains(setters, setter => setter.Property == CodeBlock.AutoSyntaxHighlightProperty && Equals(setter.Value, true));
         Assert.Contains(setters, setter => setter.Property == CodeBlock.IsCodeWrappedProperty && Equals(setter.Value, false));
         Assert.DoesNotContain(setters, setter => setter.Property == CodeBlock.TextWrappingProperty);
-        Assert.Contains(setters, setter => setter.Property == CodeBlock.HorizontalScrollBarVisibilityProperty && Equals(setter.Value, ScrollBarVisibility.Auto));
+        Assert.DoesNotContain(setters, setter => setter.Property == CodeBlock.HorizontalScrollBarVisibilityProperty);
     }
 }
