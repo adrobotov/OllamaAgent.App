@@ -80,10 +80,10 @@ public sealed class AgentTools
         argument = GetStructuredArgument(argument, "path");
         if (string.IsNullOrWhiteSpace(argument)) return new(false, "Filesystem argument is required.");
         var path = Path.GetFullPath(argument, _policy.WorkingDirectory ?? Environment.CurrentDirectory);
-        if (ContainsReparsePoint(path))
+        if (!_policy.UnrestrictedTools && ContainsReparsePoint(path))
             return new(false, $"Symbolic links and reparse points are not allowed: {path}");
 
-        if (_policy.AllowedDirectories.Count > 0 && !_policy.AllowedDirectories.Any(directory => IsWithin(path, directory)))
+        if (!_policy.UnrestrictedTools && _policy.AllowedDirectories.Count > 0 && !_policy.AllowedDirectories.Any(directory => IsWithin(path, directory)))
             return new(false, $"Path is outside allowed directories: {path}");
 
         if (Directory.Exists(path)) return new(true, string.Join(Environment.NewLine, Directory.EnumerateFileSystemEntries(path).Take(100)));
@@ -122,8 +122,8 @@ public sealed class AgentTools
     private (string FullPath, string? Error) GetAllowedPath(string value)
     {
         var path = Path.GetFullPath(value, _policy.WorkingDirectory ?? Environment.CurrentDirectory);
-        if (ContainsReparsePoint(path)) return (path, $"Symbolic links and reparse points are not allowed: {path}");
-        if (_policy.AllowedDirectories.Count > 0 && !_policy.AllowedDirectories.Any(directory => IsWithin(path, directory)))
+        if (!_policy.UnrestrictedTools && ContainsReparsePoint(path)) return (path, $"Symbolic links and reparse points are not allowed: {path}");
+        if (!_policy.UnrestrictedTools && _policy.AllowedDirectories.Count > 0 && !_policy.AllowedDirectories.Any(directory => IsWithin(path, directory)))
             return (path, $"Path is outside allowed directories: {path}");
         return (path, null);
     }
@@ -151,52 +151,63 @@ public sealed class AgentTools
     private async Task<ToolResult> RunCommandAsync(string command, CancellationToken cancellationToken)
     {
         command = GetStructuredArgument(command, "command");
-        List<string> arguments;
-        try { arguments = ParseArguments(command); }
-        catch (FormatException ex) { return new(false, ex.Message); }
-        if (arguments.Count == 0)
+        if (string.IsNullOrWhiteSpace(command))
             return new(false, "Command is not allowed: empty command");
 
-        var commandName = arguments[0];
-        if (_policy.AllowedCommandPrefixes.Count == 0
-            || !_policy.AllowedCommandPrefixes.Any(prefix => commandName.Equals(prefix, StringComparison.OrdinalIgnoreCase))
-            || command.IndexOfAny(['&', ';', '|', '`', '$', '\r', '\n', '<', '>']) >= 0
-            || commandName.Contains(Path.DirectorySeparatorChar) || commandName.Contains(Path.AltDirectorySeparatorChar))
+        if (!_policy.UnrestrictedTools)
+        {
+            List<string> arguments;
+            try { arguments = ParseArguments(command); }
+            catch (FormatException ex) { return new(false, ex.Message); }
+            var commandName = arguments.FirstOrDefault();
+            if (commandName is null
+                || _policy.AllowedCommandPrefixes.Count == 0
+                || !_policy.AllowedCommandPrefixes.Any(prefix => commandName.Equals(prefix, StringComparison.OrdinalIgnoreCase))
+                || command.IndexOfAny(['&', ';', '|', '`', '$', '\r', '\n', '<', '>']) >= 0
+                || commandName.Contains(Path.DirectorySeparatorChar) || commandName.Contains(Path.AltDirectorySeparatorChar))
+                return new(false, $"Command is not allowed: {command}");
+        }
+
+        var startInfo = CreateProcessStartInfo(command);
+        if (!_policy.UnrestrictedTools && startInfo.FileName.Contains(Path.DirectorySeparatorChar))
             return new(false, $"Command is not allowed: {command}");
 
-        var startInfo = new ProcessStartInfo
-        {
-            FileName = commandName,
-            WorkingDirectory = _policy.WorkingDirectory ?? Environment.CurrentDirectory,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true
-        };
-        foreach (var argument in arguments.Skip(1)) startInfo.ArgumentList.Add(argument);
-        using var process = new Process { StartInfo = startInfo };
-        process.Start();
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(_commandTimeout);
+        startInfo.WorkingDirectory = _policy.WorkingDirectory ?? Environment.CurrentDirectory;
+        startInfo.RedirectStandardOutput = true;
+        startInfo.RedirectStandardError = true;
+        startInfo.CreateNoWindow = true;
+        Process? process = null;
         try
         {
+            process = Process.Start(startInfo);
+            if (process is null) return new(false, "Failed to start command.");
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(_commandTimeout);
             var outputTask = ReadLimitedAsync(process.StandardOutput, timeout.Token);
             var errorTask = ReadLimitedAsync(process.StandardError, timeout.Token);
             await process.WaitForExitAsync(timeout.Token);
             var output = await outputTask;
             var error = await errorTask;
-            return new(process.ExitCode == 0, LimitOutput(output + (string.IsNullOrWhiteSpace(error) ? "" : Environment.NewLine + error)));
+            return process.ExitCode == 0 ? new(true, LimitOutput(output)) : new(false, LimitOutput(error.Length == 0 ? output : error));
         }
-        catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException)
         {
-            try { process.Kill(entireProcessTree: true); } catch { }
-            return new(false, "Command timed out.");
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            try { process.Kill(entireProcessTree: true); } catch { }
+            try { process?.Kill(entireProcessTree: true); } catch { }
+            if (!cancellationToken.IsCancellationRequested)
+                return new(false, "Command timed out.");
             return new(false, "Command canceled.");
         }
+        catch (Exception ex)
+        {
+            return new(false, ex.Message);
+        }
+    }
+
+    private static ProcessStartInfo CreateProcessStartInfo(string command)
+    {
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            return new ProcessStartInfo { FileName = "cmd.exe", ArgumentList = { "/d", "/s", "/c", command } };
+        return new ProcessStartInfo { FileName = "/bin/sh", ArgumentList = { "-c", command } };
     }
 
     private static string GetStructuredArgument(string value, string propertyName)
@@ -326,7 +337,8 @@ public sealed record ToolPolicy(
     IReadOnlyList<string>? ConfirmationRequiredTools = null,
     IReadOnlyList<string>? EnabledTools = null,
     int MaxOutputLength = 32_000,
-    bool AllowNetwork = false)
+    bool AllowNetwork = false,
+    bool UnrestrictedTools = true)
 {
     public IReadOnlyList<string> AllowedDirectories { get; init; } = AllowedDirectories ?? [Environment.CurrentDirectory];
     public IReadOnlyList<string> AllowedCommandPrefixes { get; init; } = AllowedCommandPrefixes ?? ["go"];

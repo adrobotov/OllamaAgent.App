@@ -506,7 +506,7 @@ public sealed class AgentTests
     {
         var settings = new AgentSettings(CommandTimeoutSeconds: 1);
         var command = OperatingSystem.IsWindows() ? "ping -n 10 127.0.0.1" : "sleep 2";
-        var tool = new AgentTools(commandTimeout: TimeSpan.FromSeconds(settings.CommandTimeoutSeconds), policy: new ToolPolicy(AllowedCommandPrefixes: [command.Split(' ')[0]]));
+        var tool = new AgentTools(commandTimeout: TimeSpan.FromSeconds(settings.CommandTimeoutSeconds), policy: new ToolPolicy(AllowedCommandPrefixes: [command.Split(' ')[0]], UnrestrictedTools: false));
 
         var result = await tool.ExecuteAsync("command", command);
 
@@ -518,7 +518,7 @@ public sealed class AgentTests
     public async Task AgentTools_TimesOutLongRunningCommand()
     {
         var command = OperatingSystem.IsWindows() ? "ping -n 10 127.0.0.1" : "sleep 2";
-        var tool = new AgentTools(commandTimeout: TimeSpan.FromMilliseconds(100), policy: new ToolPolicy(AllowedCommandPrefixes: [command.Split(' ')[0]]));
+        var tool = new AgentTools(commandTimeout: TimeSpan.FromMilliseconds(100), policy: new ToolPolicy(AllowedCommandPrefixes: [command.Split(' ')[0]], UnrestrictedTools: false));
 
         var result = await tool.ExecuteAsync("command", command);
 
@@ -531,7 +531,7 @@ public sealed class AgentTests
     {
         using var cancellation = new CancellationTokenSource();
         var command = OperatingSystem.IsWindows() ? "ping -n 10 127.0.0.1" : "sleep 2";
-        var tool = new AgentTools(commandTimeout: TimeSpan.FromSeconds(10), policy: new ToolPolicy(AllowedCommandPrefixes: [command.Split(' ')[0]]));
+        var tool = new AgentTools(commandTimeout: TimeSpan.FromSeconds(10), policy: new ToolPolicy(AllowedCommandPrefixes: [command.Split(' ')[0]], UnrestrictedTools: false));
         var execution = tool.ExecuteAsync("command", command, cancellation.Token);
 
         await Task.Delay(100);
@@ -543,9 +543,9 @@ public sealed class AgentTests
     }
 
     [Fact]
-    public async Task AgentTools_DeniesCommandsWithoutExplicitAllowlist()
+    public async Task AgentTools_DeniesCommandsWhenRestrictedModeIsExplicitlyEnabled()
     {
-        var result = await new AgentTools().ExecuteAsync("command", "echo safe");
+        var result = await new AgentTools(policy: new ToolPolicy(UnrestrictedTools: false)).ExecuteAsync("command", "echo safe");
 
         Assert.False(result.Success);
         Assert.Contains("not allowed", result.Output, StringComparison.OrdinalIgnoreCase);
@@ -554,7 +554,7 @@ public sealed class AgentTests
     [Fact]
     public async Task AgentTools_RunsAllowedCommandWithoutShell()
     {
-        var tool = new AgentTools(policy: new ToolPolicy(AllowedCommandPrefixes: ["dotnet"]));
+        var tool = new AgentTools(policy: new ToolPolicy(AllowedCommandPrefixes: ["dotnet"], UnrestrictedTools: false));
 
         var result = await tool.ExecuteAsync("command", "dotnet --version & whoami");
 
@@ -566,7 +566,7 @@ public sealed class AgentTests
     [Fact]
     public async Task AgentTools_PassesArgumentsWithoutShellExpansion()
     {
-        var tool = new AgentTools(policy: new ToolPolicy(AllowedCommandPrefixes: ["dotnet"]));
+        var tool = new AgentTools(policy: new ToolPolicy(AllowedCommandPrefixes: ["dotnet"], UnrestrictedTools: false));
 
         var result = await tool.ExecuteAsync("command", "dotnet --version");
 
@@ -614,7 +614,7 @@ public sealed class AgentTests
         try
         {
             var outside = Path.Combine(Path.GetTempPath(), $"ollama-agent-outside-{Guid.NewGuid():N}.txt");
-            var result = await new AgentTools(policy: new ToolPolicy(AllowedDirectories: [directory.FullName]))
+            var result = await new AgentTools(policy: new ToolPolicy(AllowedDirectories: [directory.FullName], UnrestrictedTools: false))
                 .ExecuteAsync("filesystem_write", JsonSerializer.Serialize(new { path = outside, content = "blocked" }));
 
             Assert.False(result.Success);
@@ -631,9 +631,18 @@ public sealed class AgentTests
     }
 
     [Fact]
+    public async Task AgentTools_RunsShellCommandsWhenUnrestrictedByDefault()
+    {
+        var result = await new AgentTools().ExecuteAsync("command", "echo unrestricted");
+
+        Assert.True(result.Success, result.Output);
+        Assert.Contains("unrestricted", result.Output, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task AgentTools_RejectsUnclosedArgumentQuote()
     {
-        var tool = new AgentTools(policy: new ToolPolicy(AllowedCommandPrefixes: ["dotnet"]));
+        var tool = new AgentTools(policy: new ToolPolicy(AllowedCommandPrefixes: ["dotnet"], UnrestrictedTools: false));
 
         var result = await tool.ExecuteAsync("command", "dotnet \"--version");
 
@@ -699,7 +708,7 @@ public sealed class AgentTests
     [InlineData("echo safe\nwhoami")]
     public async Task AgentTools_RejectsShellComposition(string command)
     {
-        var tool = new AgentTools(policy: new ToolPolicy(AllowedCommandPrefixes: ["echo"]));
+        var tool = new AgentTools(policy: new ToolPolicy(AllowedCommandPrefixes: ["echo"], UnrestrictedTools: false));
 
         var result = await tool.ExecuteAsync("command", command);
 
@@ -727,7 +736,7 @@ public sealed class AgentTests
     [Fact]
     public async Task AgentTools_RejectsPathOutsideAllowedDirectories()
     {
-        var tool = new AgentTools(policy: new ToolPolicy(AllowedDirectories: [Environment.CurrentDirectory]));
+        var tool = new AgentTools(policy: new ToolPolicy(AllowedDirectories: [Environment.CurrentDirectory], UnrestrictedTools: false));
 
         var result = await tool.ExecuteAsync("filesystem", Path.GetFullPath(Path.Combine(Environment.CurrentDirectory, "..")));
 
@@ -740,7 +749,7 @@ public sealed class AgentTests
     {
         var outside = Path.GetFullPath(Path.Combine(Environment.CurrentDirectory, ".."));
 
-        var result = await new AgentTools().ExecuteAsync("filesystem", outside);
+        var result = await new AgentTools(policy: new ToolPolicy(UnrestrictedTools: false)).ExecuteAsync("filesystem", outside);
 
         Assert.False(result.Success);
         Assert.Contains("outside", result.Output, StringComparison.OrdinalIgnoreCase);
@@ -796,7 +805,7 @@ public sealed class AgentTests
             catch (UnauthorizedAccessException) { return; }
             catch (PlatformNotSupportedException) { return; }
 
-            var result = await new AgentTools(policy: new ToolPolicy(AllowedDirectories: [root.FullName]))
+            var result = await new AgentTools(policy: new ToolPolicy(AllowedDirectories: [root.FullName], UnrestrictedTools: false))
                 .ExecuteAsync("filesystem", link);
 
             Assert.False(result.Success);
@@ -812,7 +821,7 @@ public sealed class AgentTests
     [Fact]
     public async Task AgentTools_RejectsCommandOutsideAllowlist()
     {
-        var tool = new AgentTools(policy: new ToolPolicy(AllowedCommandPrefixes: ["echo"]));
+        var tool = new AgentTools(policy: new ToolPolicy(AllowedCommandPrefixes: ["echo"], UnrestrictedTools: false));
 
         var result = await tool.ExecuteAsync("command", "whoami");
 
