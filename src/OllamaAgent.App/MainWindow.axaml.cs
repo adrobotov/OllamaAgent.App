@@ -6,6 +6,7 @@ using Avalonia.Layout;
 using Avalonia.Controls.Documents;
 using Avalonia.Threading;
 using Avalonia.Platform.Storage;
+using System.Diagnostics;
 
 namespace OllamaAgent.App;
 
@@ -20,6 +21,7 @@ public partial class MainWindow : Window
     private string _conversationDirectory = "";
     private string _conversationPath = "";
     private CancellationTokenSource? _activeRun;
+    private Stopwatch? _runStopwatch;
     private AgentSettings _settings = null!;
     private bool _projectSelectionReady;
 
@@ -90,6 +92,8 @@ public partial class MainWindow : Window
         PromptBox.Text = ""; await AddMessageAsync(new(MessageRole.User, text, DateTimeOffset.Now));
         using var runCancellation = new CancellationTokenSource();
         _activeRun = runCancellation;
+        _runStopwatch = Stopwatch.StartNew();
+        RunDurationStatus.Text = "Выполняется · 0,0 с";
         StopButton.IsEnabled = true;
         try
         {
@@ -101,7 +105,10 @@ public partial class MainWindow : Window
         catch (Exception ex) { await AddMessageAsync(new(MessageRole.Tool, $"Ошибка агента: {ex.Message}", DateTimeOffset.Now)); }
         finally
         {
+            _runStopwatch?.Stop();
+            RunDurationStatus.Text = $"Завершено · {_runStopwatch?.Elapsed.TotalSeconds:F1} с";
             if (ReferenceEquals(_activeRun, runCancellation)) _activeRun = null;
+            _runStopwatch = null;
             StopButton.IsEnabled = false;
         }
     }
@@ -371,6 +378,8 @@ public partial class MainWindow : Window
             AgentRunState.Failed => ("● Failed", Brush("#F07B7B")),
             _ => ("● Ollama", Brush("#A8B3C7"))
         };
+        if (state is AgentRunState.Connecting or AgentRunState.Generating or AgentRunState.ExecutingTool)
+            RunDurationStatus.Text = $"{state} · {_runStopwatch?.Elapsed.TotalSeconds:F1} с";
     }
 
     private static string ApplicationDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OllamaAgent");

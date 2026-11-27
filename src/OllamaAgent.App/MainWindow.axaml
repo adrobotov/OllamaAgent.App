@@ -80,6 +80,7 @@
                     <StackPanel Spacing="5"><TextBlock Text="OLLAMA" FontWeight="Bold" Foreground="#83E0BF" />
                         <TextBlock Text="localhost:11434" FontSize="12" Foreground="#C3D0E2" />
                         <TextBlock x:Name="ConnectionStatus" Text="● проверка..." Foreground="#F2C46D" FontSize="12" />
+                        <TextBlock x:Name="RunDurationStatus" Text="Готово" FontSize="11" Foreground="#96A9C5" />
                     </StackPanel>
                 </Border>
             </Grid>
