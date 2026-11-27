@@ -19,7 +19,6 @@ public sealed class MarkdownMessageControl : UserControl
             {
                 new Setter(CodeBlock.AutoSyntaxHighlightProperty, true),
                 new Setter(CodeBlock.IsCodeWrappedProperty, false),
-                new Setter(CodeBlock.TextWrappingProperty, TextWrapping.NoWrap),
                 new Setter(CodeBlock.HorizontalScrollBarVisibilityProperty, ScrollBarVisibility.Auto)
             }
         });
