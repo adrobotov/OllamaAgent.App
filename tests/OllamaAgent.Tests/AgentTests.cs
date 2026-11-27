@@ -176,6 +176,8 @@ public sealed class AgentTests
         Assert.Contains("git", names);
         Assert.Contains("github", names);
         Assert.Contains("web_search", names);
+        Assert.Contains("toolchain", names);
+        Assert.Contains("build", names);
     }
 
     [Fact]
@@ -205,6 +207,24 @@ public sealed class AgentTests
         Assert.Contains(System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Windows) ? "Windows" : System.Runtime.InteropServices.RuntimeInformation.OSDescription, command);
         Assert.Contains("one command per tool call", command);
         Assert.Contains("filesystem tools", command);
+    }
+
+    [Fact]
+    public async Task AgentTools_ToolchainDiscoversDotnetFromPath()
+    {
+        var result = await new AgentTools().ExecuteAsync("toolchain", "{}");
+
+        Assert.True(result.Success, result.Output);
+        Assert.Contains("dotnet", result.Output, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task AgentTools_BuildRunsToolResolvedFromPath()
+    {
+        var result = await new AgentTools().ExecuteAsync("build", "{\"tool\":\"dotnet\",\"arguments\":\"--version\"}");
+
+        Assert.True(result.Success, result.Output);
+        Assert.Matches(@"\d+\.\d+", result.Output);
     }
 
     [Fact]
@@ -637,6 +657,19 @@ public sealed class AgentTests
 
         Assert.True(result.Success, result.Output);
         Assert.Contains("unrestricted", result.Output, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task AgentTools_NormalizesJsonStyleQuotesForPowerShell()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        var result = await new AgentTools().ExecuteAsync(
+            "command",
+            "powershell -NoProfile -Command \"Write-Output \\\"quoted\\\"\"");
+
+        Assert.True(result.Success, result.Output);
+        Assert.Contains("quoted", result.Output, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

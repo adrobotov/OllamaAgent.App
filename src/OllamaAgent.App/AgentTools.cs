@@ -65,6 +65,8 @@ public sealed class AgentTools
         ["process"] = new("List running processes.", (argument, _) => Task.FromResult(ProcessList())),
         ["command"] = new("Execute one allowed executable directly and return its output. Runtime: " + PlatformCommandGuidance(), RunCommandAsync),
         ["terminal"] = new("Execute an allowed terminal command and return its output.", RunCommandAsync),
+        ["toolchain"] = new("Discover compilers and build tools available on PATH. Optionally pass a tool name to run its version command.", ToolchainAsync),
+        ["build"] = new("Run a compiler or build tool resolved from PATH. Argument JSON: {tool, arguments}.", BuildAsync),
         ["git"] = new("Execute an allowed git command and return its output.", (argument, cancellationToken) => RunCommandAsync("git " + argument, cancellationToken)),
         ["github"] = new("Execute an allowed git command and return its output.", (argument, cancellationToken) => RunCommandAsync("git " + argument, cancellationToken)),
         ["web_search"] = new("Search the public web.", SearchAsync)
@@ -72,8 +74,92 @@ public sealed class AgentTools
 
     private static string PlatformCommandGuidance()
         => RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
-            ? "Windows. Use cmd.exe/PowerShell syntax only when explicitly allowed, but do not use shell operators such as &&, ||, >, <, ;, pipes, cd, or backticks. Execute one command per tool call; use filesystem tools for files and directories. Prefer Windows commands such as mkdir or dotnet.exe, not Linux paths like /tmp."
-            : $"{RuntimeInformation.OSDescription}. Execute one command per tool call; do not use shell operators such as &&, ||, >, <, ;, pipes, cd, or backticks. Use filesystem tools for files and directories.";
+            ? "Windows. Use Windows paths and commands. Use one command per tool call; use filesystem tools for files and directories. Compilers and build tools are available through the toolchain and build tools."
+            : $"{RuntimeInformation.OSDescription}. Use one command per tool call; use filesystem tools for files and directories. Use the toolchain and build tools for compiler invocations.";
+
+    private async Task<ToolResult> ToolchainAsync(string argument, CancellationToken cancellationToken)
+    {
+        var requested = string.Empty;
+        if (!string.IsNullOrWhiteSpace(argument))
+        {
+            try
+            {
+                using var document = JsonDocument.Parse(argument);
+                if (document.RootElement.TryGetProperty("tool", out var tool)) requested = tool.GetString()?.Trim() ?? string.Empty;
+            }
+            catch (JsonException) { requested = argument.Trim(); }
+        }
+        if (requested.Length > 0)
+        {
+            var resolved = FindOnPath(requested);
+            return resolved is null ? new(false, $"Tool is not available on PATH: {requested}") : await RunExecutableAsync(resolved, ["--version"], cancellationToken);
+        }
+
+        var candidates = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+            ? new[] { "dotnet", "msbuild", "cl", "gcc", "clang", "go", "rustc", "cargo", "javac", "node", "npm", "python", "cmake", "make" }
+            : new[] { "dotnet", "gcc", "clang", "go", "rustc", "cargo", "javac", "node", "npm", "python3", "cmake", "make" };
+        var found = candidates.Select(tool => (Name: tool, Path: FindOnPath(tool))).Where(item => item.Path is not null).Select(item => $"{item.Name}: {item.Path}").ToArray();
+        return new(true, found.Length == 0 ? "No known compilers or build tools found on PATH." : string.Join(Environment.NewLine, found));
+    }
+
+    private async Task<ToolResult> BuildAsync(string argument, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(argument);
+            var root = document.RootElement;
+            var tool = root.GetProperty("tool").GetString()?.Trim();
+            if (string.IsNullOrWhiteSpace(tool)) return new(false, "Build tool is required.");
+            var arguments = root.TryGetProperty("arguments", out var value) ? ParseArguments(value.GetString() ?? "") : [];
+            var resolved = FindOnPath(tool);
+            return resolved is null ? new(false, $"Build tool is not available on PATH: {tool}") : await RunExecutableAsync(resolved, arguments, cancellationToken);
+        }
+        catch (JsonException) { return new(false, "Build requires JSON with string properties 'tool' and optional 'arguments'."); }
+        catch (KeyNotFoundException) { return new(false, "Build requires JSON with string property 'tool'."); }
+        catch (FormatException ex) { return new(false, ex.Message); }
+    }
+
+    private async Task<ToolResult> RunExecutableAsync(string executable, IReadOnlyList<string> arguments, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(executable)) return new(false, "Executable is required.");
+        var startInfo = new ProcessStartInfo { FileName = executable, WorkingDirectory = _policy.WorkingDirectory ?? Environment.CurrentDirectory, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
+        foreach (var value in arguments) startInfo.ArgumentList.Add(value);
+        Process? process = null;
+        try
+        {
+            process = Process.Start(startInfo);
+            if (process is null) return new(false, $"Failed to start executable: {executable}");
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(_commandTimeout);
+            var outputTask = ReadLimitedAsync(process.StandardOutput, timeout.Token);
+            var errorTask = ReadLimitedAsync(process.StandardError, timeout.Token);
+            await process.WaitForExitAsync(timeout.Token);
+            var output = await outputTask;
+            var error = await errorTask;
+            var combined = string.IsNullOrWhiteSpace(error) ? output : output + Environment.NewLine + error;
+            return new(process.ExitCode == 0, LimitOutput(combined));
+        }
+        catch (OperationCanceledException)
+        {
+            try { process?.Kill(entireProcessTree: true); } catch { }
+            return new(false, cancellationToken.IsCancellationRequested ? "Build canceled." : "Build timed out.");
+        }
+        catch (Exception ex) { return new(false, ex.Message); }
+    }
+
+    private static string? FindOnPath(string executable)
+    {
+        var path = Environment.GetEnvironmentVariable("PATH") ?? "";
+        foreach (var directory in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var candidate = Path.Combine(directory, executable);
+            if (File.Exists(candidate)) return candidate;
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+                foreach (var extension in new[] { ".exe", ".cmd", ".bat" })
+                    if (File.Exists(candidate + extension)) return candidate + extension;
+        }
+        return null;
+    }
 
     private async Task<ToolResult> FileSystemAsync(string argument, CancellationToken cancellationToken)
     {
@@ -168,7 +254,7 @@ public sealed class AgentTools
                 return new(false, $"Command is not allowed: {command}");
         }
 
-        var startInfo = CreateProcessStartInfo(command);
+        var startInfo = CreateProcessStartInfo(NormalizeShellCommand(command));
         if (!_policy.UnrestrictedTools && startInfo.FileName.Contains(Path.DirectorySeparatorChar))
             return new(false, $"Command is not allowed: {command}");
 
@@ -205,9 +291,48 @@ public sealed class AgentTools
 
     private static ProcessStartInfo CreateProcessStartInfo(string command)
     {
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+            && TryGetPowerShellScript(command, out var script))
+        {
+            return new ProcessStartInfo
+            {
+                FileName = "powershell.exe",
+                ArgumentList = { "-NoProfile", "-Command", script }
+            };
+        }
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
             return new ProcessStartInfo { FileName = "cmd.exe", ArgumentList = { "/d", "/s", "/c", command } };
         return new ProcessStartInfo { FileName = "/bin/sh", ArgumentList = { "-c", command } };
+    }
+
+    private static bool TryGetPowerShellScript(string command, out string script)
+    {
+        script = string.Empty;
+        var trimmed = command.Trim();
+        var commandIndex = trimmed.IndexOf("-Command", StringComparison.OrdinalIgnoreCase);
+        if (commandIndex <= 0) return false;
+        var executable = trimmed.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries)[0];
+        if (!executable.Equals("powershell", StringComparison.OrdinalIgnoreCase)
+            && !executable.Equals("powershell.exe", StringComparison.OrdinalIgnoreCase)
+            && !executable.Equals("pwsh", StringComparison.OrdinalIgnoreCase)
+            && !executable.Equals("pwsh.exe", StringComparison.OrdinalIgnoreCase))
+            return false;
+        script = trimmed[(commandIndex + "-Command".Length)..].Trim().Replace("\\\"", "\"", StringComparison.Ordinal);
+        if (script.Length >= 2 && ((script[0] == '"' && script[^1] == '"') || (script[0] == '\'' && script[^1] == '\'')))
+            script = script[1..^1];
+        return script.Length > 0;
+    }
+
+    private static string NormalizeShellCommand(string command)
+    {
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) return command;
+        var firstToken = command.TrimStart().Split([' ', '\t', '\r', '\n'], 2)[0];
+        if (!firstToken.Equals("powershell", StringComparison.OrdinalIgnoreCase)
+            && !firstToken.Equals("powershell.exe", StringComparison.OrdinalIgnoreCase)
+            && !firstToken.Equals("pwsh", StringComparison.OrdinalIgnoreCase)
+            && !firstToken.Equals("pwsh.exe", StringComparison.OrdinalIgnoreCase))
+            return command;
+        return command.Replace("\\\"", "\"", StringComparison.Ordinal);
     }
 
     private static string GetStructuredArgument(string value, string propertyName)
@@ -343,7 +468,7 @@ public sealed record ToolPolicy(
     public IReadOnlyList<string> AllowedDirectories { get; init; } = AllowedDirectories ?? [Environment.CurrentDirectory];
     public IReadOnlyList<string> AllowedCommandPrefixes { get; init; } = AllowedCommandPrefixes ?? ["go"];
     public IReadOnlyList<string> ConfirmationRequiredTools { get; init; } = ConfirmationRequiredTools ?? [];
-    public IReadOnlyList<string> EnabledTools { get; init; } = EnabledTools ?? ["filesystem", "filesystem_write", "filesystem_mkdir", "process", "command", "terminal", "git", "github", "web_search"];
+    public IReadOnlyList<string> EnabledTools { get; init; } = EnabledTools ?? ["filesystem", "filesystem_write", "filesystem_mkdir", "process", "command", "terminal", "toolchain", "build", "git", "github", "web_search"];
     public string? WorkingDirectory { get; init; }
 }
 
