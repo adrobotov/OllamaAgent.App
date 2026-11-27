@@ -1028,6 +1028,20 @@ public sealed class AgentTests
         Assert.NotNull(approval.Plan);
     }
 
+    [Fact]
+    public async Task AgentOrchestrator_RetryToolAsyncPublishesLifecycleAndReturnsResult()
+    {
+        var events = new List<ToolExecutionEvent>();
+        var orchestrator = new AgentOrchestrator(new FakeOllamaClient("unused"), new AgentTools());
+        orchestrator.ToolExecutionChanged += (_, execution) => events.Add(execution);
+
+        var result = await orchestrator.RetryToolAsync(new ChatToolCall("retry-1", "process", "{}"));
+
+        Assert.True(result.Success);
+        Assert.Equal([ToolExecutionStatus.Started, ToolExecutionStatus.Completed], events.Select(x => x.Status));
+        Assert.Equal("process", events[0].Name);
+    }
+
     [Theory]
     [InlineData("{\"error\":\"model unavailable\"}\n", "model unavailable")]
     [InlineData("{\"message\":{\"content\":\"partial\"},\"done\":false}\n", "completion")]

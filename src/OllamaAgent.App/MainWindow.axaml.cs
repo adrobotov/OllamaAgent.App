@@ -16,7 +16,7 @@ public partial class MainWindow : Window
     private AgentTools _tools = null!;
     private AgentOrchestrator _agent = null!;
     private readonly List<ChatMessage> _history = [];
-    private readonly Dictionary<string, (TextBlock Status, TextBlock Details, TextBlock Output)> _toolCards = [];
+    private readonly Dictionary<string, (TextBlock Status, Button Retry, TextBlock Output)> _toolCards = [];
     private string _configuredModel = "";
     private Project _project = null!;
     private string _conversationDirectory = "";
@@ -399,6 +399,17 @@ public partial class MainWindow : Window
         {
             var status = new TextBlock { Foreground = Brush("#F0C477") };
             var output = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Brush("#C8D6E5") };
+            var retry = new Button { Content = "Повторить", HorizontalAlignment = HorizontalAlignment.Left, IsEnabled = false };
+            retry.Click += async (_, _) =>
+            {
+                retry.IsEnabled = false;
+                try
+                {
+                    await _agent.RetryToolAsync(new ChatToolCall(execution.CallId, execution.Name, execution.Arguments));
+                }
+                catch (OperationCanceledException) { }
+                catch (Exception ex) { output.Text = ex.Message; }
+            };
             Messages.Children.Add(new Border
             {
                 Background = Brush("#101D27"), BorderBrush = Brush("#3A594F"), BorderThickness = new Avalonia.Thickness(1),
@@ -407,10 +418,10 @@ public partial class MainWindow : Window
                 {
                     new TextBlock { Text = $"TOOL · {execution.Name}", Foreground = Brush("#83E0BF"), FontWeight = FontWeight.Bold },
                     new TextBlock { Text = execution.Arguments, TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily("Consolas"), Foreground = Brush("#B8C7D8") },
-                    status, output
+                    status, output, retry
                 }}
             });
-            card = (status, null!, output);
+            card = (status, retry, output);
             _toolCards[execution.CallId] = card;
         }
         var duration = execution.Duration is { } elapsed ? $" · {elapsed.TotalSeconds:F1} с" : "";
@@ -424,6 +435,7 @@ public partial class MainWindow : Window
         };
         card.Status.Foreground = Brush(execution.Status == ToolExecutionStatus.Failed ? "#F07B7B" : execution.Status == ToolExecutionStatus.Completed ? "#7BD88F" : "#F0C477");
         card.Output.Text = execution.Status == ToolExecutionStatus.Failed ? execution.Error : execution.Output;
+        card.Retry.IsEnabled = execution.Status is ToolExecutionStatus.Completed or ToolExecutionStatus.Failed;
     }
 
     private void UpdateToolsList()

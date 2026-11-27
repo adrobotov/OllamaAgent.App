@@ -11,6 +11,30 @@ public sealed class AgentOrchestrator(IOllamaClient ollama, AgentTools tools, in
     public event EventHandler<ToolExecutionEvent>? ToolExecutionChanged;
     public bool PlanningMode { get; set; }
 
+    public async Task<ToolResult> RetryToolAsync(ChatToolCall call, CancellationToken cancellationToken = default)
+    {
+        var argument = GetToolArgument(call.Arguments);
+        var startedAt = DateTimeOffset.UtcNow;
+        ToolExecutionChanged?.Invoke(this, new(call.Id, call.Name, argument, ToolExecutionStatus.Started, startedAt));
+        if (tools.RequiresApproval(call.Name))
+            ToolExecutionChanged?.Invoke(this, new(call.Id, call.Name, argument, ToolExecutionStatus.AwaitingApproval, startedAt));
+
+        try
+        {
+            var result = await tools.ExecuteAsync(call.Name, argument, cancellationToken);
+            ToolExecutionChanged?.Invoke(this, new(call.Id, call.Name, argument,
+                result.Success ? ToolExecutionStatus.Completed : ToolExecutionStatus.Failed,
+                startedAt, DateTimeOffset.UtcNow, result.Output, result.Success ? null : result.Output));
+            return result;
+        }
+        catch (Exception ex)
+        {
+            ToolExecutionChanged?.Invoke(this, new(call.Id, call.Name, argument, ToolExecutionStatus.Failed,
+                startedAt, DateTimeOffset.UtcNow, Error: ex.Message));
+            throw;
+        }
+    }
+
     private void SetState(AgentRunState state) => StateChanged?.Invoke(this, state);
 
     public Task<string> RunAsync(string model, IList<ChatMessage> history, CancellationToken cancellationToken = default) => RunAsync(model, history, tools.Names, cancellationToken);
