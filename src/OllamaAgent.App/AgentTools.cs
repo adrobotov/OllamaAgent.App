@@ -75,6 +75,7 @@ public sealed class AgentTools
 
     private async Task<ToolResult> FileSystemAsync(string argument, CancellationToken cancellationToken)
     {
+        argument = GetStructuredArgument(argument, "path");
         if (string.IsNullOrWhiteSpace(argument)) return new(false, "Filesystem argument is required.");
         var path = Path.GetFullPath(argument, _policy.WorkingDirectory ?? Environment.CurrentDirectory);
         if (ContainsReparsePoint(path))
@@ -97,6 +98,7 @@ public sealed class AgentTools
 
     private async Task<ToolResult> RunCommandAsync(string command, CancellationToken cancellationToken)
     {
+        command = GetStructuredArgument(command, "command");
         List<string> arguments;
         try { arguments = ParseArguments(command); }
         catch (FormatException ex) { return new(false, ex.Message); }
@@ -142,6 +144,22 @@ public sealed class AgentTools
         {
             try { process.Kill(entireProcessTree: true); } catch { }
             return new(false, "Command canceled.");
+        }
+    }
+
+    private static string GetStructuredArgument(string value, string propertyName)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.TrimStart()[0] != '{') return value;
+        try
+        {
+            using var document = JsonDocument.Parse(value);
+            return document.RootElement.TryGetProperty(propertyName, out var property) && property.ValueKind == JsonValueKind.String
+                ? property.GetString() ?? string.Empty
+                : value;
+        }
+        catch (JsonException)
+        {
+            return value;
         }
     }
 
@@ -259,7 +277,7 @@ public sealed record ToolPolicy(
     bool AllowNetwork = false)
 {
     public IReadOnlyList<string> AllowedDirectories { get; init; } = AllowedDirectories ?? [Environment.CurrentDirectory];
-    public IReadOnlyList<string> AllowedCommandPrefixes { get; init; } = AllowedCommandPrefixes ?? [];
+    public IReadOnlyList<string> AllowedCommandPrefixes { get; init; } = AllowedCommandPrefixes ?? ["go"];
     public IReadOnlyList<string> ConfirmationRequiredTools { get; init; } = ConfirmationRequiredTools ?? [];
     public IReadOnlyList<string> EnabledTools { get; init; } = EnabledTools ?? ["filesystem", "process", "command", "terminal", "git", "github", "web_search"];
     public string? WorkingDirectory { get; init; }

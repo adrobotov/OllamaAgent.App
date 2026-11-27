@@ -574,6 +574,26 @@ public sealed class AgentTests
     }
 
     [Fact]
+    public async Task AgentTools_UnwrapsJsonPathArgument()
+    {
+        var directory = Directory.CreateTempSubdirectory("ollama-agent-json-");
+        try
+        {
+            var result = await new AgentTools(policy: new ToolPolicy(AllowedDirectories: [directory.FullName]))
+                .ExecuteAsync("filesystem", $"{{\"path\":\"{directory.FullName.Replace("\\", "\\\\")}\"}}");
+
+            Assert.True(result.Success, result.Output);
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [Fact]
+    public void AgentTools_AllowsGoByDefaultForSingleCommandExecution()
+    {
+        Assert.Contains("go", new ToolPolicy().AllowedCommandPrefixes);
+    }
+
+    [Fact]
     public async Task AgentTools_RejectsUnclosedArgumentQuote()
     {
         var tool = new AgentTools(policy: new ToolPolicy(AllowedCommandPrefixes: ["dotnet"]));
