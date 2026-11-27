@@ -960,6 +960,25 @@ public sealed class AgentTests
         Assert.Contains(messages, message => message.Role == MessageRole.Tool && message.ToolName == "filesystem");
     }
 
+    [Fact]
+    public async Task AgentOrchestrator_PublishesToolExecutionLifecycle()
+    {
+        var responses = new Queue<string>([
+            "{\"message\":{\"tool_calls\":[{\"id\":\"call-1\",\"function\":{\"name\":\"filesystem\",\"arguments\":{\"argument\":\".\"}}}]},\"done\":true}\n",
+            "{\"message\":{\"content\":\"Done.\"},\"done\":true}\n"]);
+        using var client = new HttpClient(new QueueHandler(responses)) { BaseAddress = new Uri("http://ollama/") };
+        var events = new List<ToolExecutionEvent>();
+        var orchestrator = new AgentOrchestrator(new OllamaClient(client), new AgentTools());
+        orchestrator.ToolExecutionChanged += (_, execution) => events.Add(execution);
+
+        await orchestrator.RunAsync("test", [new ChatMessage(MessageRole.User, "Inspect", DateTimeOffset.Now)]);
+
+        Assert.Equal([ToolExecutionStatus.Started, ToolExecutionStatus.Completed], events.Select(item => item.Status));
+        Assert.Equal("filesystem", events[1].Name);
+        Assert.NotNull(events[1].Duration);
+        Assert.NotNull(events[1].Output);
+    }
+
     [Theory]
     [InlineData("{\"error\":\"model unavailable\"}\n", "model unavailable")]
     [InlineData("{\"message\":{\"content\":\"partial\"},\"done\":false}\n", "completion")]

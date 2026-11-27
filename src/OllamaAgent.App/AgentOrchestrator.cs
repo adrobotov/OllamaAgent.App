@@ -8,6 +8,7 @@ public sealed class AgentOrchestrator(IOllamaClient ollama, AgentTools tools, in
 {
     public event EventHandler<AgentRunState>? StateChanged;
     public event EventHandler<ChatMessage>? MessageAdded;
+    public event EventHandler<ToolExecutionEvent>? ToolExecutionChanged;
 
     private void SetState(AgentRunState state) => StateChanged?.Invoke(this, state);
 
@@ -39,16 +40,27 @@ public sealed class AgentOrchestrator(IOllamaClient ollama, AgentTools tools, in
                     SetState(AgentRunState.ExecutingTool);
                     var argument = GetToolArgument(call.Arguments);
                     var signature = $"{call.Name}\n{argument}";
+                    var startedAt = DateTimeOffset.UtcNow;
+                    ToolExecutionChanged?.Invoke(this, new(call.Id, call.Name, argument, ToolExecutionStatus.Started, startedAt));
                     ToolResult result;
-                    if (executedCalls.TryGetValue(signature, out var previousOutput))
+                    try
                     {
-                        result = new ToolResult(true, previousOutput);
-                        repeated = true;
+                        if (executedCalls.TryGetValue(signature, out var previousOutput))
+                        {
+                            result = new ToolResult(true, previousOutput);
+                            repeated = true;
+                        }
+                        else
+                        {
+                            result = await tools.ExecuteAsync(call.Name, argument, cancellationToken);
+                            executedCalls[signature] = result.Output;
+                        }
+                        ToolExecutionChanged?.Invoke(this, new(call.Id, call.Name, argument, result.Success ? ToolExecutionStatus.Completed : ToolExecutionStatus.Failed, startedAt, DateTimeOffset.UtcNow, result.Output, result.Success ? null : result.Output));
                     }
-                    else
+                    catch (Exception ex)
                     {
-                        result = await tools.ExecuteAsync(call.Name, argument, cancellationToken);
-                        executedCalls[signature] = result.Output;
+                        ToolExecutionChanged?.Invoke(this, new(call.Id, call.Name, argument, ToolExecutionStatus.Failed, startedAt, DateTimeOffset.UtcNow, Error: ex.Message));
+                        throw;
                     }
                     lastOutput = result.Output;
                     history.Add(new ChatMessage(MessageRole.Tool, result.Output, DateTimeOffset.Now, call.Name));

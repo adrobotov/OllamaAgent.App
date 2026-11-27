@@ -16,6 +16,7 @@ public partial class MainWindow : Window
     private AgentTools _tools = null!;
     private AgentOrchestrator _agent = null!;
     private readonly List<ChatMessage> _history = [];
+    private readonly Dictionary<string, (TextBlock Status, TextBlock Details, TextBlock Output)> _toolCards = [];
     private string _configuredModel = "";
     private Project _project = null!;
     private string _conversationDirectory = "";
@@ -147,24 +148,7 @@ public partial class MainWindow : Window
         }
         var copy = new Button { Content = "Копировать", FontSize = 11, Padding = new Avalonia.Thickness(8, 3), HorizontalAlignment = HorizontalAlignment.Right, Background = Brush("#24354A"), Foreground = Brush("#D4DEEF") }; copy.Click += async (_, _) => { var clipboard = TopLevel.GetTopLevel(this)?.Clipboard; if (clipboard is not null) { var transfer = new DataTransfer(); transfer.Add(DataTransferItem.CreateText(message.Content)); await clipboard.SetDataAsync(transfer); } };
         DockPanel.SetDock(copy, Dock.Right); header.Children.Add(copy); panel.Children.Add(header);
-        if (message.ToolCalls is { Count: > 0 })
-        {
-            panel.Children.Add(new TextBlock { Text = "ВЫЗОВЫ ИНСТРУМЕНТОВ", Foreground = Brush("#F0C477"), FontWeight = FontWeight.Bold, FontSize = 12 });
-            foreach (var call in message.ToolCalls)
-            {
-                panel.Children.Add(new Border
-                {
-                    Background = Brush("#101D27"), BorderBrush = Brush("#3A594F"), BorderThickness = new Avalonia.Thickness(1),
-                    CornerRadius = new Avalonia.CornerRadius(6), Padding = new Avalonia.Thickness(10),
-                    Child = new StackPanel { Spacing = 4, Children =
-                    {
-                        new TextBlock { Text = call.Name, Foreground = Brush("#83E0BF"), FontWeight = FontWeight.Bold },
-                        new TextBlock { Text = call.Arguments, Foreground = Brush("#B8C7D8"), TextWrapping = TextWrapping.Wrap, FontFamily = new Avalonia.Media.FontFamily("Consolas") }
-                    }}
-                });
-            }
-        }
-        else if (message.Role == MessageRole.Tool && !string.IsNullOrWhiteSpace(message.ToolName))
+        if (message.Role == MessageRole.Tool && !string.IsNullOrWhiteSpace(message.ToolName))
             panel.Children.Add(new TextBlock { Text = $"РЕЗУЛЬТАТ: {message.ToolName}", Foreground = Brush("#F0C477"), FontSize = 12, FontWeight = FontWeight.Bold });
         panel.Children.Add(new MarkdownMessageControl(message.Content, CopyTextAsync));
         card.Child = panel; Messages.Children.Add(card);
@@ -238,7 +222,8 @@ public partial class MainWindow : Window
         {
             var messages = await ConversationStore.LoadAsync(path);
             _conversationPath = path;
-            Messages.Children.Clear(); _history.Clear();
+        Messages.Children.Clear(); _history.Clear();
+        _toolCards.Clear();
             foreach (var message in messages) await AddMessageAsync(message, persist: false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
@@ -274,6 +259,7 @@ public partial class MainWindow : Window
             await ConversationStore.DeleteAsync(path);
             _conversationPath = Path.Combine(_conversationDirectory, "conversation.json");
             Messages.Children.Clear(); _history.Clear();
+            _toolCards.Clear();
             await AddMessageAsync(new(MessageRole.Assistant, "Разговор удалён. Новый диалог готов.", DateTimeOffset.Now));
             await LoadConversationListAsync();
         }
@@ -304,7 +290,8 @@ public partial class MainWindow : Window
         {
             _conversationPath = await ConversationStore.ImportAsync(source, _conversationDirectory);
             var messages = await ConversationStore.LoadAsync(_conversationPath);
-            Messages.Children.Clear(); _history.Clear();
+        Messages.Children.Clear(); _history.Clear();
+        _toolCards.Clear();
             foreach (var message in messages) await AddMessageAsync(message, persist: false);
             await LoadConversationListAsync();
             ConversationList.SelectedItem = ConversationList.Items.OfType<ConversationSummary>().FirstOrDefault(item => PathsEqual(item.Path, _conversationPath));
