@@ -25,6 +25,29 @@ public sealed class AgentTools
     }
 
     public IReadOnlyList<string> Names => _registry.Keys.ToArray();
+    public static string BuildToolPreview(string name, string argument)
+    {
+        var trimmed = argument.Trim();
+        var gitCommand = name.ToLowerInvariant() switch
+        {
+            "git_status" => "git status",
+            "git_diff" => "git diff",
+            "git_log" => "git log",
+            "git_branch" => "git branch",
+            "git_show" => "git show",
+            "git_add" => "git add",
+            "git_commit" => "git commit",
+            "git_push" => "git push",
+            "git_reset" => "git reset",
+            "git_checkout" => "git checkout",
+            "git" or "github" => "git",
+            _ => null
+        };
+        return gitCommand is null
+            ? $"Tool: {name}{Environment.NewLine}Argument: {trimmed}"
+            : $"Command: {gitCommand}{(trimmed.Length == 0 ? "" : " " + trimmed)}";
+    }
+
     public bool RequiresApproval(string name) => RequiresApproval(name, "");
 
     public bool RequiresApproval(string name, string argument)

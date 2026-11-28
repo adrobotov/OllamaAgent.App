@@ -528,9 +528,10 @@ public partial class MainWindow : Window
                     Spacing = 14,
                     Children =
                     {
-                        new TextBlock { Text = $"Инструмент запрашивает выполнение: {toolName}", TextWrapping = TextWrapping.Wrap },
-                        new TextBlock { Text = argument, TextWrapping = TextWrapping.Wrap, MaxHeight = 90 },
-                        buttons
+                         new TextBlock { Text = $"Инструмент запрашивает выполнение: {toolName}", TextWrapping = TextWrapping.Wrap },
+                         new TextBlock { Text = AgentTools.BuildToolPreview(toolName, argument), TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily("Consolas"), MaxHeight = 90 },
+                         new TextBlock { Text = toolName.StartsWith("git", StringComparison.OrdinalIgnoreCase) || toolName.Equals("github", StringComparison.OrdinalIgnoreCase) ? "Проверьте репозиторий и изменяемые данные перед подтверждением." : "Проверьте аргументы перед подтверждением.", TextWrapping = TextWrapping.Wrap, Foreground = Brush("#F0C477") },
+                         buttons
                     }
                 }
             };

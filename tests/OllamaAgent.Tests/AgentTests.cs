@@ -237,6 +237,15 @@ public sealed class AgentTests
         Assert.Null(approval.ToolName);
     }
 
+    [Theory]
+    [InlineData("git_status", "--short", "Command: git status --short")]
+    [InlineData("git_commit", "-m \"message\"", "Command: git commit -m \"message\"")]
+    [InlineData("git", "push origin master", "Command: git push origin master")]
+    public void AgentTools_BuildsGitPreviewBeforeApproval(string name, string argument, string expected)
+    {
+        Assert.Equal(expected, AgentTools.BuildToolPreview(name, argument));
+    }
+
     [Fact]
     public void AgentTools_FiltersDefinitionsByEnabledNames()
     {
