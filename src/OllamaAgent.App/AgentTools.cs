@@ -168,11 +168,9 @@ public sealed class AgentTools
         argument = GetStructuredArgument(argument, "path");
         if (string.IsNullOrWhiteSpace(argument)) return new(false, "Filesystem argument is required.");
         var path = Path.GetFullPath(argument, _policy.WorkingDirectory ?? Environment.CurrentDirectory);
-        if (!_policy.UnrestrictedTools && ContainsReparsePoint(path))
-            return new(false, $"Symbolic links and reparse points are not allowed: {path}");
-
-        if (!_policy.UnrestrictedTools && _policy.AllowedDirectories.Count > 0 && !_policy.AllowedDirectories.Any(directory => IsWithin(path, directory)))
-            return new(false, $"Path is outside allowed directories: {path}");
+        var resolvedPath = ResolveExistingLinks(path);
+        if (!_policy.UnrestrictedTools && _policy.AllowedDirectories.Count > 0 && !_policy.AllowedDirectories.Any(directory => IsWithin(resolvedPath, directory)))
+            return new(false, DescribeOutsidePath(path));
 
         if (Directory.Exists(path)) return new(true, string.Join(Environment.NewLine, Directory.EnumerateFileSystemEntries(path).Take(100)));
         if (File.Exists(path))
@@ -223,9 +221,9 @@ public sealed class AgentTools
     private (string FullPath, string? Error) GetAllowedPath(string value)
     {
         var path = Path.GetFullPath(value, _policy.WorkingDirectory ?? Environment.CurrentDirectory);
-        if (!_policy.UnrestrictedTools && ContainsReparsePoint(path)) return (path, $"Symbolic links and reparse points are not allowed: {path}");
-        if (!_policy.UnrestrictedTools && _policy.AllowedDirectories.Count > 0 && !_policy.AllowedDirectories.Any(directory => IsWithin(path, directory)))
-            return (path, $"Path is outside allowed directories: {path}");
+        var resolvedPath = ResolveExistingLinks(path);
+        if (!_policy.UnrestrictedTools && _policy.AllowedDirectories.Count > 0 && !_policy.AllowedDirectories.Any(directory => IsWithin(resolvedPath, directory)))
+            return (path, DescribeOutsidePath(path));
         return (path, null);
     }
 
@@ -402,17 +400,28 @@ public sealed class AgentTools
         return arguments;
     }
 
-    private bool ContainsReparsePoint(string path)
+    private string DescribeOutsidePath(string path)
     {
-        var current = Path.GetPathRoot(path)!;
-        foreach (var part in path[current.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        var literalInside = _policy.AllowedDirectories.Any(directory => IsWithinLiteral(path, directory));
+        return literalInside
+            ? $"Symbolic link in path resolves outside allowed directories: {path}"
+            : $"Path is outside allowed directories: {path}";
+    }
+
+    private static string ResolveExistingLinks(string path)
+    {
+        var root = Path.GetPathRoot(path)!;
+        var current = root;
+        foreach (var part in path[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
         {
             current = Path.Combine(current, part);
-            if (File.Exists(current) && new FileInfo(current).Attributes.HasFlag(FileAttributes.ReparsePoint)) return true;
-            if (Directory.Exists(current) && new DirectoryInfo(current).Attributes.HasFlag(FileAttributes.ReparsePoint)) return true;
+            FileSystemInfo? info = Directory.Exists(current) ? new DirectoryInfo(current) : File.Exists(current) ? new FileInfo(current) : null;
+            if (info is null || !info.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
+            var target = info.ResolveLinkTarget(returnFinalTarget: true);
+            if (target is not null) current = Path.GetFullPath(target.FullName);
         }
 
-        return false;
+        return current;
     }
 
     private async Task<string> ReadLimitedAsync(StreamReader reader, CancellationToken cancellationToken)
@@ -440,11 +449,19 @@ public sealed class AgentTools
 
     private static bool IsWithin(string path, string allowedDirectory)
     {
-        var fullAllowed = Path.GetFullPath(allowedDirectory).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-        var fullPath = Path.GetFullPath(path);
-        return fullPath.Equals(fullAllowed.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase)
-            || fullPath.StartsWith(fullAllowed, StringComparison.OrdinalIgnoreCase);
+        var fullAllowed = Path.GetFullPath(ResolveExistingLinks(allowedDirectory)).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        return IsWithinFullPath(Path.GetFullPath(path), fullAllowed);
     }
+
+    private static bool IsWithinLiteral(string path, string allowedDirectory)
+    {
+        var fullAllowed = Path.GetFullPath(allowedDirectory).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        return IsWithinFullPath(Path.GetFullPath(path), fullAllowed);
+    }
+
+    private static bool IsWithinFullPath(string fullPath, string fullAllowed)
+        => fullPath.Equals(fullAllowed.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase)
+            || fullPath.StartsWith(fullAllowed, StringComparison.OrdinalIgnoreCase);
 
     private string LimitOutput(string output) => output.Length <= _policy.MaxOutputLength
         ? output

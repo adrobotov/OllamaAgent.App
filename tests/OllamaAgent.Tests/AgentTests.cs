@@ -896,6 +896,33 @@ public sealed class AgentTests
     }
 
     [Fact]
+    public async Task AgentTools_AllowsFileAccessThroughSymlinkedAllowedDirectory()
+    {
+        var real = Directory.CreateTempSubdirectory("ollama-agent-real-");
+        var link = Path.Combine(Path.GetTempPath(), $"ollama-agent-link-{Guid.NewGuid():N}");
+        try
+        {
+            try { Directory.CreateSymbolicLink(link, real.FullName); }
+            catch (UnauthorizedAccessException) { return; }
+            catch (PlatformNotSupportedException) { return; }
+
+            var file = Path.Combine(link, "sample.txt");
+            var tools = new AgentTools(policy: new ToolPolicy(AllowedDirectories: [link], UnrestrictedTools: false));
+            var write = await tools.ExecuteAsync("file_write", JsonSerializer.Serialize(new { path = file, content = "through symlink" }));
+            var read = await tools.ExecuteAsync("file_read", JsonSerializer.Serialize(new { path = file }));
+
+            Assert.True(write.Success, write.Output);
+            Assert.True(read.Success, read.Output);
+            Assert.Equal("through symlink", read.Output);
+        }
+        finally
+        {
+            if (Directory.Exists(link)) Directory.Delete(link);
+            real.Delete(true);
+        }
+    }
+
+    [Fact]
     public async Task AgentTools_RejectsCommandOutsideAllowlist()
     {
         var tool = new AgentTools(policy: new ToolPolicy(AllowedCommandPrefixes: ["echo"], UnrestrictedTools: false));
