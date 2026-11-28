@@ -95,6 +95,7 @@ public sealed class AgentTools
         ["filesystem_mkdir"] = new("Create a directory. Argument JSON: {path}.", FileSystemMakeDirectoryAsync),
         ["file_read"] = new("Read a UTF-8 text file. Argument JSON: {path}.", FileReadAsync),
         ["file_write"] = new("Write a UTF-8 text file. Argument JSON: {path, content}.", FileSystemWriteAsync),
+        ["project_analyzer"] = new("Inspect a project directory without executing commands. Argument JSON: {path} optional.", ProjectAnalyzerAsync),
         ["process"] = new("List running processes.", (argument, _) => Task.FromResult(ProcessList())),
         ["command"] = new("Execute one allowed executable directly and return its output. Runtime: " + PlatformCommandGuidance(), RunCommandAsync),
         ["terminal"] = new("Execute an allowed terminal command and return its output.", RunCommandAsync),
@@ -114,6 +115,60 @@ public sealed class AgentTools
         ["github"] = new("Execute an allowed git command. Write operations require approval.", (argument, cancellationToken) => RunCommandAsync("git " + argument, cancellationToken)),
         ["web_search"] = new("Search the public web.", SearchAsync)
     };
+
+    private Task<ToolResult> ProjectAnalyzerAsync(string argument, CancellationToken cancellationToken)
+    {
+        var pathArgument = GetStructuredArgument(argument, "path");
+        var path = string.IsNullOrWhiteSpace(pathArgument)
+            ? _policy.WorkingDirectory ?? Environment.CurrentDirectory
+            : pathArgument;
+        var allowed = GetAllowedPath(path);
+        if (allowed.Error is not null) return Task.FromResult(new ToolResult(false, allowed.Error));
+        if (!Directory.Exists(allowed.FullPath)) return Task.FromResult(new ToolResult(false, $"Project directory not found: {allowed.FullPath}"));
+        try
+        {
+            var lines = new List<string> { $"Project: {allowed.FullPath}" };
+            var entries = EnumerateProjectEntries(allowed.FullPath, cancellationToken).Take(200).ToArray();
+            lines.Add($"Entries: {entries.Length}");
+            lines.AddRange(entries.Select(entry => $"- {Path.GetRelativePath(allowed.FullPath, entry)}"));
+            var projectFiles = entries.Where(File.Exists)
+                .Where(file => Path.GetExtension(file).Equals(".csproj", StringComparison.OrdinalIgnoreCase)
+                    || Path.GetExtension(file).Equals(".slnx", StringComparison.OrdinalIgnoreCase)
+                    || Path.GetExtension(file).Equals(".sln", StringComparison.OrdinalIgnoreCase))
+                .ToArray();
+            lines.Add("Project files:");
+            lines.AddRange(projectFiles.Select(file => $"- {Path.GetRelativePath(allowed.FullPath, file)}"));
+            return Task.FromResult(new ToolResult(true, LimitOutput(string.Join(Environment.NewLine, lines))));
+        }
+        catch (UnauthorizedAccessException ex) { return Task.FromResult(new ToolResult(false, ex.Message)); }
+        catch (IOException ex) { return Task.FromResult(new ToolResult(false, ex.Message)); }
+    }
+
+    private static IEnumerable<string> EnumerateProjectEntries(string root, CancellationToken cancellationToken)
+    {
+        var pending = new Stack<string>([root]);
+        while (pending.Count > 0)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var directory = pending.Pop();
+            IEnumerable<string> entries;
+            try { entries = Directory.EnumerateFileSystemEntries(directory).ToArray(); }
+            catch (UnauthorizedAccessException) { continue; }
+            catch (IOException) { continue; }
+            foreach (var entry in entries.Order(StringComparer.OrdinalIgnoreCase))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (Directory.Exists(entry))
+                {
+                    var name = Path.GetFileName(entry);
+                    if (name is ".git" or "bin" or "obj" or "node_modules") continue;
+                    yield return entry;
+                    pending.Push(entry);
+                }
+                else yield return entry;
+            }
+        }
+    }
 
     private static string PlatformCommandGuidance()
         => RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
@@ -548,7 +603,7 @@ public sealed record ToolPolicy(
     public IReadOnlyList<string> AllowedDirectories { get; init; } = AllowedDirectories ?? [Environment.CurrentDirectory];
     public IReadOnlyList<string> AllowedCommandPrefixes { get; init; } = AllowedCommandPrefixes ?? ["go"];
     public IReadOnlyList<string> ConfirmationRequiredTools { get; init; } = ConfirmationRequiredTools ?? ["git_add", "git_commit", "git_push", "git_reset", "git_checkout"];
-    public IReadOnlyList<string> EnabledTools { get; init; } = EnabledTools ?? ["filesystem", "filesystem_write", "filesystem_mkdir", "file_read", "file_write", "process", "command", "terminal", "toolchain", "build", "git_status", "git_diff", "git_log", "git_branch", "git_show", "git_add", "git_commit", "git_push", "git_reset", "git_checkout", "git", "github", "web_search"];
+    public IReadOnlyList<string> EnabledTools { get; init; } = EnabledTools ?? ["filesystem", "filesystem_write", "filesystem_mkdir", "file_read", "file_write", "project_analyzer", "process", "command", "terminal", "toolchain", "build", "git_status", "git_diff", "git_log", "git_branch", "git_show", "git_add", "git_commit", "git_push", "git_reset", "git_checkout", "git", "github", "web_search"];
     public string? WorkingDirectory { get; init; }
 }
 

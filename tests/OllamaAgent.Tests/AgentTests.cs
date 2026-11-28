@@ -198,6 +198,46 @@ public sealed class AgentTests
         Assert.Contains("build", names);
         Assert.Contains("file_read", names);
         Assert.Contains("file_write", names);
+        Assert.Contains("project_analyzer", names);
+    }
+
+    [Fact]
+    public async Task AgentTools_ProjectAnalyzerReturnsBoundedProjectStructureWithoutExecution()
+    {
+        var directory = new DirectoryInfo(Path.Combine(Path.GetTempPath(), "ollama-agent-project-" + Guid.NewGuid().ToString("N")));
+        directory.Create();
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(directory.FullName, "src"));
+            await File.WriteAllTextAsync(Path.Combine(directory.FullName, "sample.csproj"), "<Project />");
+            await File.WriteAllTextAsync(Path.Combine(directory.FullName, "src", "Program.cs"), "class Program {}");
+            var tools = new AgentTools(policy: new ToolPolicy(AllowedDirectories: [directory.FullName]) { WorkingDirectory = directory.FullName });
+
+            var result = await tools.ExecuteAsync("project_analyzer", "");
+
+            Assert.True(result.Success, result.Output);
+            Assert.Contains("sample.csproj", result.Output);
+            Assert.Contains("src", result.Output);
+            Assert.DoesNotContain("dotnet test", result.Output, StringComparison.OrdinalIgnoreCase);
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [Fact]
+    public async Task AgentTools_ProjectAnalyzerRejectsDirectoryOutsidePolicy()
+    {
+        var allowed = new DirectoryInfo(Path.Combine(Path.GetTempPath(), "ollama-agent-allowed-" + Guid.NewGuid().ToString("N")));
+        var outside = new DirectoryInfo(Path.Combine(Path.GetTempPath(), "ollama-agent-outside-" + Guid.NewGuid().ToString("N")));
+        allowed.Create(); outside.Create();
+        try
+        {
+            var tools = new AgentTools(policy: new ToolPolicy(AllowedDirectories: [allowed.FullName]) { WorkingDirectory = allowed.FullName });
+            var result = await tools.ExecuteAsync("project_analyzer", JsonSerializer.Serialize(new { path = outside.FullName }));
+
+            Assert.False(result.Success);
+            Assert.Contains("outside allowed directories", result.Output, StringComparison.OrdinalIgnoreCase);
+        }
+        finally { allowed.Delete(true); outside.Delete(true); }
     }
 
     [Fact]
