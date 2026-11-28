@@ -75,6 +75,8 @@
                         <TextBlock Text="ИНСТРУМЕНТЫ" FontSize="11" Foreground="#96A9C5" />
                         <CheckBox x:Name="PlanningModeBox" Content="Подтверждать план перед выполнением" Foreground="#D4DEEF" />
                         <ItemsControl x:Name="ToolsList" />
+                        <TextBlock Text="ЖУРНАЛ WORKFLOW" FontSize="11" Foreground="#96A9C5" Margin="0,10,0,0" />
+                        <ItemsControl x:Name="WorkflowList" />
                     </StackPanel>
                 </ScrollViewer>
                 <Border Grid.Row="7" Background="#17283A" BorderBrush="#2B4A4D" BorderThickness="1" CornerRadius="8" Padding="12">

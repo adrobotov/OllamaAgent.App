@@ -8,7 +8,7 @@
 - Расширенный Markdown: заголовки, списки, таблицы, код и HTML-представление через Markdig.
 - LaTeX сохраняется в сообщениях в формате `$...$` и `$$...$$` для отображения math-рендерером UI.
 - Копирование любого сообщения и выделяемый текст ответа.
-- Инструменты: файловая система, bounded read-only project analyzer с анализом `.csproj`, approval-gated запуск `dotnet test` для выбранного проекта и поиск по локальной документации, процессы, shell/терминал, компиляторы и build-утилиты, Git/GitHub с разделением read-only и write-операций, preview команды перед approval, а также DuckDuckGo web search.
+- Инструменты: файловая система, bounded read-only project analyzer с анализом `.csproj`, approval-gated запуск `dotnet test` для выбранного проекта и поиск по локальной документации, процессы, shell/терминал, компиляторы и build-утилиты, Git/GitHub с разделением read-only и write-операций, preview команды перед approval, видимый workflow-журнал, а также DuckDuckGo web search.
 - Windows (`cmd.exe`) и Linux/macOS (`/bin/sh`) определяются автоматически.
 
 ## Запуск

@@ -407,6 +407,17 @@ public partial class MainWindow : Window
         _agent.StateChanged += (_, state) => Dispatcher.UIThread.Post(() => UpdateAgentState(state));
         _agent.MessageAdded += (_, message) => Dispatcher.UIThread.Post(async () => await AddMessageAsync(message, addToHistory: false));
         _agent.ToolExecutionChanged += (_, execution) => Dispatcher.UIThread.Post(() => UpdateToolCard(execution));
+        if (_agent.Journal is { } journal)
+        {
+            journal.EntryAdded += (_, entry) => Dispatcher.UIThread.Post(() => UpdateWorkflowList(journal.Entries));
+            UpdateWorkflowList(journal.Entries);
+        }
+    }
+
+    private void UpdateWorkflowList(IReadOnlyList<WorkflowEntry> entries)
+    {
+        WorkflowList.ItemsSource = entries.TakeLast(12).Reverse().Select(entry =>
+            $"{entry.Name} · {entry.Status}\n{entry.Summary}").ToArray();
     }
 
     private void UpdateToolCard(ToolExecutionEvent execution)
