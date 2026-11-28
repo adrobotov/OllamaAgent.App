@@ -1,4 +1,5 @@
 using OllamaAgent.App;
+using Avalonia.Input;
 using System.Net;
 using System.Text.Json;
 
@@ -10,6 +11,15 @@ public sealed class AgentTests
     public void ProductInfo_ExposesAssemblyInformationalVersion()
     {
         Assert.Equal("0.3.0", ProductInfo.Version);
+    }
+
+    [Theory]
+    [InlineData(Key.Enter, KeyModifiers.Control, true)]
+    [InlineData(Key.Enter, KeyModifiers.None, false)]
+    [InlineData(Key.Space, KeyModifiers.Control, false)]
+    public void KeyboardShortcuts_RecognizesCtrlEnter(Key key, KeyModifiers modifiers, bool expected)
+    {
+        Assert.Equal(expected, KeyboardShortcuts.ShouldSendPrompt(key, modifiers));
     }
 
     [Fact]

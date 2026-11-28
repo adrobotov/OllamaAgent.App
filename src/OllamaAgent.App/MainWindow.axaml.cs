@@ -30,6 +30,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         ProductVersion.Text = $"Версия {ProductInfo.Version}";
+        AddHandler(InputElement.KeyDownEvent, PromptKeyDown, RoutingStrategies.Tunnel);
         Opened += InitializeAsync;
     }
 
@@ -193,7 +194,13 @@ public partial class MainWindow : Window
         await ConversationStore.SaveDocumentAsync(_conversationPath, new(_project.Id, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, _history.ToArray()));
     }
 
-    private void PromptKeyDown(object? sender, KeyEventArgs e) { if (e.Key == Key.Enter && e.KeyModifiers.HasFlag(KeyModifiers.Control)) Send(sender, e); }
+    private void PromptKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (!ReferenceEquals(e.Source, PromptBox)) return;
+        if (!KeyboardShortcuts.ShouldSendPrompt(e.Key, e.KeyModifiers)) return;
+        e.Handled = true;
+        Send(sender, e);
+    }
     private async void NewChat(object? sender, RoutedEventArgs e)
     {
         if (_activeRun is not null) return;
