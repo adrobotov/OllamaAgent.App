@@ -211,7 +211,7 @@ public sealed class AgentTests
         try
         {
             Directory.CreateDirectory(Path.Combine(directory.FullName, "src"));
-            await File.WriteAllTextAsync(Path.Combine(directory.FullName, "sample.csproj"), "<Project />");
+            await File.WriteAllTextAsync(Path.Combine(directory.FullName, "sample.csproj"), "<Project><PropertyGroup><TargetFramework>net10.0</TargetFramework><IsTestProject>true</IsTestProject></PropertyGroup><ItemGroup><ProjectReference Include=\"src/Library.csproj\" /></ItemGroup></Project>");
             await File.WriteAllTextAsync(Path.Combine(directory.FullName, "src", "Program.cs"), "class Program {}");
             var tools = new AgentTools(policy: new ToolPolicy(AllowedDirectories: [directory.FullName]) { WorkingDirectory = directory.FullName });
 
@@ -219,6 +219,9 @@ public sealed class AgentTests
 
             Assert.True(result.Success, result.Output);
             Assert.Contains("sample.csproj", result.Output);
+            Assert.Contains("TargetFramework=net10.0", result.Output);
+            Assert.Contains("TestProject=True", result.Output);
+            Assert.Contains("ProjectReference: src/Library.csproj", result.Output);
             Assert.Contains("src", result.Output);
             Assert.DoesNotContain("dotnet test", result.Output, StringComparison.OrdinalIgnoreCase);
         }

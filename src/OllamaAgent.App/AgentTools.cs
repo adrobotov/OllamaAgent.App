@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Xml.Linq;
 
 namespace OllamaAgent.App;
 
@@ -139,10 +140,35 @@ public sealed class AgentTools
                 .ToArray();
             lines.Add("Project files:");
             lines.AddRange(projectFiles.Select(file => $"- {Path.GetRelativePath(allowed.FullPath, file)}"));
+            foreach (var projectFile in projectFiles.Where(file => Path.GetExtension(file).Equals(".csproj", StringComparison.OrdinalIgnoreCase)))
+                lines.AddRange(ReadProjectMetadata(projectFile, allowed.FullPath));
             return Task.FromResult(new ToolResult(true, LimitOutput(string.Join(Environment.NewLine, lines))));
         }
         catch (UnauthorizedAccessException ex) { return Task.FromResult(new ToolResult(false, ex.Message)); }
         catch (IOException ex) { return Task.FromResult(new ToolResult(false, ex.Message)); }
+    }
+
+    private static IReadOnlyList<string> ReadProjectMetadata(string projectFile, string root)
+    {
+        var lines = new List<string>();
+        try
+        {
+            using var stream = File.OpenRead(projectFile);
+            var document = XDocument.Load(stream, LoadOptions.None);
+            var properties = document.Descendants().Where(node => node.Parent?.Name.LocalName == "PropertyGroup")
+                .ToDictionary(node => node.Name.LocalName, node => node.Value.Trim(), StringComparer.OrdinalIgnoreCase);
+            var frameworks = properties.TryGetValue("TargetFrameworks", out var multiple) ? multiple : properties.GetValueOrDefault("TargetFramework", "unknown");
+            var isTest = properties.TryGetValue("IsTestProject", out var testValue) && testValue.Equals("true", StringComparison.OrdinalIgnoreCase)
+                || document.Descendants().Any(node => node.Name.LocalName == "PackageReference" && (node.Attribute("Include")?.Value.Contains("test", StringComparison.OrdinalIgnoreCase) == true));
+            lines.Add($"Project metadata: {Path.GetRelativePath(root, projectFile)} | TargetFramework={frameworks} | TestProject={isTest}");
+            foreach (var reference in document.Descendants().Where(node => node.Name.LocalName == "ProjectReference").Select(node => node.Attribute("Include")?.Value).Where(value => !string.IsNullOrWhiteSpace(value)))
+                lines.Add($"  ProjectReference: {reference}");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException)
+        {
+            lines.Add($"Project metadata unavailable: {Path.GetRelativePath(root, projectFile)} | {ex.Message}");
+        }
+        return lines;
     }
 
     private static IEnumerable<string> EnumerateProjectEntries(string root, CancellationToken cancellationToken)
