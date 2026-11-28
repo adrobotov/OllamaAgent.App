@@ -16,7 +16,7 @@ public partial class MainWindow : Window
     private AgentTools _tools = null!;
     private AgentOrchestrator _agent = null!;
     private readonly List<ChatMessage> _history = [];
-    private readonly Dictionary<string, (TextBlock Status, Button Retry, TextBlock Output)> _toolCards = [];
+    private readonly Dictionary<string, (TextBlock Status, Button Retry, Button Cancel, TextBlock Output)> _toolCards = [];
     private string _configuredModel = "";
     private Project _project = null!;
     private string _conversationDirectory = "";
@@ -70,7 +70,11 @@ public partial class MainWindow : Window
         var projectPolicy = settings.CreateToolPolicy() with { AllowedDirectories = [_project.RootPath], WorkingDirectory = _project.RootPath };
         _ollama = new OllamaClient(new HttpClient { BaseAddress = new Uri(settings.OllamaEndpoint), Timeout = Timeout.InfiniteTimeSpan });
         _tools = new AgentTools(commandTimeout: TimeSpan.FromSeconds(settings.CommandTimeoutSeconds), policy: projectPolicy, approval: new ToolApprovalPolicy(new UiToolApproval(this)));
-        _agent = new AgentOrchestrator(_ollama, _tools, settings.MaxHistoryMessages, new UiPlanApproval(this)) { PlanningMode = PlanningModeBox.IsChecked == true };
+        _agent = new AgentOrchestrator(_ollama, _tools, settings.MaxHistoryMessages, new UiPlanApproval(this))
+        {
+            PlanningMode = PlanningModeBox.IsChecked == true,
+            Journal = new WorkflowJournal(Path.Combine(_conversationDirectory, "workflow.ndjson"))
+        };
         WireAgentEvents();
         UpdateToolsList();
         IReadOnlyList<ChatMessage> savedMessages = [];
@@ -375,7 +379,11 @@ public partial class MainWindow : Window
         CurrentProjectPath.Text = project.RootPath;
         var policy = _settings.CreateToolPolicy() with { AllowedDirectories = [project.RootPath], WorkingDirectory = project.RootPath };
         _tools = new AgentTools(commandTimeout: TimeSpan.FromSeconds(_settings.CommandTimeoutSeconds), policy: policy, approval: new ToolApprovalPolicy(new UiToolApproval(this)));
-        _agent = new AgentOrchestrator(_ollama, _tools, _settings.MaxHistoryMessages, new UiPlanApproval(this)) { PlanningMode = PlanningModeBox.IsChecked == true };
+        _agent = new AgentOrchestrator(_ollama, _tools, _settings.MaxHistoryMessages, new UiPlanApproval(this))
+        {
+            PlanningMode = PlanningModeBox.IsChecked == true,
+            Journal = new WorkflowJournal(Path.Combine(_conversationDirectory, "workflow.ndjson"))
+        };
         WireAgentEvents();
         UpdateToolsList();
         _history.Clear();
@@ -400,6 +408,7 @@ public partial class MainWindow : Window
             var status = new TextBlock { Foreground = Brush("#F0C477") };
             var output = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Brush("#C8D6E5") };
             var retry = new Button { Content = "Повторить", HorizontalAlignment = HorizontalAlignment.Left, IsEnabled = false };
+            var cancel = new Button { Content = "Отменить", HorizontalAlignment = HorizontalAlignment.Left, IsEnabled = false };
             retry.Click += async (_, _) =>
             {
                 retry.IsEnabled = false;
@@ -410,6 +419,11 @@ public partial class MainWindow : Window
                 catch (OperationCanceledException) { }
                 catch (Exception ex) { output.Text = ex.Message; }
             };
+            cancel.Click += (_, _) =>
+            {
+                cancel.IsEnabled = false;
+                _agent.CancelStep(execution.CallId);
+            };
             Messages.Children.Add(new Border
             {
                 Background = Brush("#101D27"), BorderBrush = Brush("#3A594F"), BorderThickness = new Avalonia.Thickness(1),
@@ -418,10 +432,10 @@ public partial class MainWindow : Window
                 {
                     new TextBlock { Text = $"TOOL · {execution.Name}", Foreground = Brush("#83E0BF"), FontWeight = FontWeight.Bold },
                     new TextBlock { Text = execution.Arguments, TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily("Consolas"), Foreground = Brush("#B8C7D8") },
-                    status, output, retry
+                    status, output, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { retry, cancel } }
                 }}
             });
-            card = (status, retry, output);
+            card = (status, retry, cancel, output);
             _toolCards[execution.CallId] = card;
         }
         var duration = execution.Duration is { } elapsed ? $" · {elapsed.TotalSeconds:F1} с" : "";
@@ -431,11 +445,13 @@ public partial class MainWindow : Window
             ToolExecutionStatus.AwaitingApproval => "Ожидание подтверждения пользователя...",
             ToolExecutionStatus.Completed => $"Завершено{duration}",
             ToolExecutionStatus.Failed => $"Ошибка{duration}",
+            ToolExecutionStatus.Cancelled => $"Отменено{duration}",
             _ => execution.Status.ToString()
         };
-        card.Status.Foreground = Brush(execution.Status == ToolExecutionStatus.Failed ? "#F07B7B" : execution.Status == ToolExecutionStatus.Completed ? "#7BD88F" : "#F0C477");
+        card.Status.Foreground = Brush(execution.Status == ToolExecutionStatus.Failed ? "#F07B7B" : execution.Status == ToolExecutionStatus.Cancelled ? "#E0A35B" : execution.Status == ToolExecutionStatus.Completed ? "#7BD88F" : "#F0C477");
         card.Output.Text = execution.Status == ToolExecutionStatus.Failed ? execution.Error : execution.Output;
         card.Retry.IsEnabled = execution.Status is ToolExecutionStatus.Completed or ToolExecutionStatus.Failed;
+        card.Cancel.IsEnabled = execution.Status is ToolExecutionStatus.Started or ToolExecutionStatus.AwaitingApproval;
     }
 
     private void UpdateToolsList()

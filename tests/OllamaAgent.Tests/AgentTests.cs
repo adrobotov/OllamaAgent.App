@@ -1242,6 +1242,49 @@ public sealed class AgentTests
         Assert.Equal("process", events[0].Name);
     }
 
+    [Fact]
+    public void WorkflowJournal_RecordsToolLifecycleAndPersistsEntry()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"ollama-workflow-{Guid.NewGuid():N}.ndjson");
+        try
+        {
+            var journal = new WorkflowJournal(path);
+            journal.Record(new ToolExecutionEvent("call-1", "process", "{}", ToolExecutionStatus.Completed,
+                DateTimeOffset.UtcNow.AddSeconds(-1), DateTimeOffset.UtcNow, "ok"));
+
+            Assert.Single(journal.Entries);
+            Assert.Contains("call-1", File.ReadAllText(path));
+            Assert.Equal("ok", journal.Entries[0].Summary);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task AgentOrchestrator_CancelStepPublishesCancelledLifecycle()
+    {
+        using var http = new HttpClient(new DelayedHandler(TimeSpan.FromSeconds(5))) { BaseAddress = new Uri("http://search/") };
+        var tools = new AgentTools(http, webSearchTimeout: TimeSpan.FromSeconds(30), policy: new ToolPolicy(AllowNetwork: true));
+        var orchestrator = new AgentOrchestrator(new FakeOllamaClient("unused"), tools);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var events = new List<ToolExecutionEvent>();
+        orchestrator.ToolExecutionChanged += (_, execution) =>
+        {
+            lock (events) events.Add(execution);
+            if (execution.Status == ToolExecutionStatus.Started) started.TrySetResult();
+        };
+
+        var execution = orchestrator.RetryToolAsync(new ChatToolCall("cancel-1", "web_search", "{\"query\":\"slow\"}"));
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.True(orchestrator.CancelStep("cancel-1"));
+
+        var result = await execution;
+        Assert.False(result.Success);
+        lock (events) Assert.Contains(events, item => item.Status == ToolExecutionStatus.Cancelled);
+    }
+
     [Theory]
     [InlineData("{\"error\":\"model unavailable\"}\n", "model unavailable")]
     [InlineData("{\"message\":{\"content\":\"partial\"},\"done\":false}\n", "completion")]
