@@ -1,6 +1,7 @@
 using OllamaAgent.App;
 using Avalonia.Input;
 using System.Net;
+using System.Text;
 using System.Text.Json;
 
 namespace OllamaAgent.Tests;
@@ -199,6 +200,7 @@ public sealed class AgentTests
         Assert.Contains("file_read", names);
         Assert.Contains("file_write", names);
         Assert.Contains("project_analyzer", names);
+        Assert.Contains("project_docs_search", names);
     }
 
     [Fact]
@@ -238,6 +240,26 @@ public sealed class AgentTests
             Assert.Contains("outside allowed directories", result.Output, StringComparison.OrdinalIgnoreCase);
         }
         finally { allowed.Delete(true); outside.Delete(true); }
+    }
+
+    [Fact]
+    public async Task AgentTools_ProjectDocsSearchFindsTextAndIgnoresBinaryFiles()
+    {
+        var directory = new DirectoryInfo(Path.Combine(Path.GetTempPath(), "ollama-agent-docs-" + Guid.NewGuid().ToString("N")));
+        directory.Create();
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(directory.FullName, "README.md"), "Local project documentation\nSecurity policy");
+            await File.WriteAllBytesAsync(Path.Combine(directory.FullName, "image.bin"), Encoding.UTF8.GetBytes("Security policy"));
+            var tools = new AgentTools(policy: new ToolPolicy(AllowedDirectories: [directory.FullName]) { WorkingDirectory = directory.FullName });
+
+            var result = await tools.ExecuteAsync("project_docs_search", "{\"query\":\"security\"}");
+
+            Assert.True(result.Success, result.Output);
+            Assert.Contains("README.md:2", result.Output);
+            Assert.DoesNotContain("image.bin", result.Output);
+        }
+        finally { directory.Delete(true); }
     }
 
     [Fact]

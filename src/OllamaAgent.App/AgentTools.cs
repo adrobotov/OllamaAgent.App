@@ -96,6 +96,7 @@ public sealed class AgentTools
         ["file_read"] = new("Read a UTF-8 text file. Argument JSON: {path}.", FileReadAsync),
         ["file_write"] = new("Write a UTF-8 text file. Argument JSON: {path, content}.", FileSystemWriteAsync),
         ["project_analyzer"] = new("Inspect a project directory without executing commands. Argument JSON: {path} optional.", ProjectAnalyzerAsync),
+        ["project_docs_search"] = new("Search project documentation and source text. Argument JSON: {query, path}.", ProjectDocsSearchAsync),
         ["process"] = new("List running processes.", (argument, _) => Task.FromResult(ProcessList())),
         ["command"] = new("Execute one allowed executable directly and return its output. Runtime: " + PlatformCommandGuidance(), RunCommandAsync),
         ["terminal"] = new("Execute an allowed terminal command and return its output.", RunCommandAsync),
@@ -169,6 +170,51 @@ public sealed class AgentTools
             }
         }
     }
+
+    private async Task<ToolResult> ProjectDocsSearchAsync(string argument, CancellationToken cancellationToken)
+    {
+        string query;
+        string pathArgument;
+        try
+        {
+            using var document = JsonDocument.Parse(argument);
+            query = document.RootElement.TryGetProperty("query", out var queryProperty) ? queryProperty.GetString()?.Trim() ?? "" : "";
+            pathArgument = document.RootElement.TryGetProperty("path", out var pathProperty) ? pathProperty.GetString()?.Trim() ?? "" : "";
+        }
+        catch (JsonException) { return new(false, "Documentation search requires JSON with string property 'query' and optional 'path'."); }
+        if (query.Length == 0) return new(false, "Documentation search query is required.");
+        if (query.Length > 200) return new(false, "Documentation search query is too long.");
+
+        var allowed = GetAllowedPath(string.IsNullOrWhiteSpace(pathArgument) ? _policy.WorkingDirectory ?? Environment.CurrentDirectory : pathArgument);
+        if (allowed.Error is not null) return new(false, allowed.Error);
+        if (!Directory.Exists(allowed.FullPath)) return new(false, $"Project directory not found: {allowed.FullPath}");
+        var results = new List<string>();
+        foreach (var file in EnumerateProjectEntries(allowed.FullPath, cancellationToken).Where(File.Exists).Take(500))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!IsDocumentationFile(file)) continue;
+            try
+            {
+                var lineNumber = 0;
+                await foreach (var line in File.ReadLinesAsync(file, cancellationToken))
+                {
+                    lineNumber++;
+                    if (line.Contains(query, StringComparison.OrdinalIgnoreCase))
+                    {
+                        results.Add($"{Path.GetRelativePath(allowed.FullPath, file)}:{lineNumber}: {line.Trim()}");
+                        if (results.Count >= 50) return new(true, string.Join(Environment.NewLine, results));
+                    }
+                }
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        return new(true, results.Count == 0 ? "No matching documentation found." : string.Join(Environment.NewLine, results));
+    }
+
+    private static bool IsDocumentationFile(string path)
+        => new[] { ".md", ".markdown", ".txt", ".rst", ".cs", ".csproj", ".sln", ".slnx", ".json", ".yaml", ".yml", ".xml", ".config" }
+            .Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
 
     private static string PlatformCommandGuidance()
         => RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
@@ -603,7 +649,7 @@ public sealed record ToolPolicy(
     public IReadOnlyList<string> AllowedDirectories { get; init; } = AllowedDirectories ?? [Environment.CurrentDirectory];
     public IReadOnlyList<string> AllowedCommandPrefixes { get; init; } = AllowedCommandPrefixes ?? ["go"];
     public IReadOnlyList<string> ConfirmationRequiredTools { get; init; } = ConfirmationRequiredTools ?? ["git_add", "git_commit", "git_push", "git_reset", "git_checkout"];
-    public IReadOnlyList<string> EnabledTools { get; init; } = EnabledTools ?? ["filesystem", "filesystem_write", "filesystem_mkdir", "file_read", "file_write", "project_analyzer", "process", "command", "terminal", "toolchain", "build", "git_status", "git_diff", "git_log", "git_branch", "git_show", "git_add", "git_commit", "git_push", "git_reset", "git_checkout", "git", "github", "web_search"];
+    public IReadOnlyList<string> EnabledTools { get; init; } = EnabledTools ?? ["filesystem", "filesystem_write", "filesystem_mkdir", "file_read", "file_write", "project_analyzer", "project_docs_search", "process", "command", "terminal", "toolchain", "build", "git_status", "git_diff", "git_log", "git_branch", "git_show", "git_add", "git_commit", "git_push", "git_reset", "git_checkout", "git", "github", "web_search"];
     public string? WorkingDirectory { get; init; }
 }
 
