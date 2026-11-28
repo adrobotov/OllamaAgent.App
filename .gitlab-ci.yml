@@ -32,8 +32,7 @@ publish_windows:
   needs:
     - test
   script:
-    - dotnet restore OllamaAgent.slnx --runtime win-x64
-    - dotnet publish src/OllamaAgent.App/OllamaAgent.App.csproj --configuration Release --runtime win-x64 --self-contained true --output publish/win-x64 --no-restore -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+    - dotnet publish src/OllamaAgent.App/OllamaAgent.App.csproj --configuration Release --runtime win-x64 --self-contained true --output publish/win-x64 -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
     - apt-get update && apt-get install -y --no-install-recommends zip
     - zip -r OllamaAgent-win-x64.zip publish/win-x64
   artifacts:
@@ -49,8 +48,7 @@ publish_linux:
   needs:
     - test
   script:
-    - dotnet restore OllamaAgent.slnx --runtime linux-x64
-    - dotnet publish src/OllamaAgent.App/OllamaAgent.App.csproj --configuration Release --runtime linux-x64 --self-contained true --output publish/linux-x64 --no-restore -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+    - dotnet publish src/OllamaAgent.App/OllamaAgent.App.csproj --configuration Release --runtime linux-x64 --self-contained true --output publish/linux-x64 -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
     - tar -czf OllamaAgent-linux-x64.tar.gz -C publish/linux-x64 .
   artifacts:
     name: OllamaAgent-linux-x64
@@ -65,8 +63,7 @@ publish_macos:
   needs:
     - test
   script:
-    - dotnet restore OllamaAgent.slnx --runtime osx-arm64
-    - dotnet publish src/OllamaAgent.App/OllamaAgent.App.csproj --configuration Release --runtime osx-arm64 --self-contained true --output publish/osx-arm64 --no-restore -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+    - dotnet publish src/OllamaAgent.App/OllamaAgent.App.csproj --configuration Release --runtime osx-arm64 --self-contained true --output publish/osx-arm64 -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
     - tar -czf OllamaAgent-osx-arm64.tar.gz -C publish/osx-arm64 .
   artifacts:
     name: OllamaAgent-osx-arm64
