@@ -7,6 +7,12 @@ namespace OllamaAgent.Tests;
 public sealed class AgentTests
 {
     [Fact]
+    public void ProductInfo_ExposesAssemblyInformationalVersion()
+    {
+        Assert.Equal("0.3.0", ProductInfo.Version);
+    }
+
+    [Fact]
     public void ChatHistoryActions_EditLastUserMessageRemovesFollowingTurn()
     {
         var history = new List<ChatMessage>

@@ -29,6 +29,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        ProductVersion.Text = $"Версия {ProductInfo.Version}";
         Opened += InitializeAsync;
     }
 

@@ -80,6 +80,7 @@
                 <Border Grid.Row="7" Background="#17283A" BorderBrush="#2B4A4D" BorderThickness="1" CornerRadius="8" Padding="12">
                     <StackPanel Spacing="5"><TextBlock Text="OLLAMA" FontWeight="Bold" Foreground="#83E0BF" />
                         <TextBlock Text="localhost:11434" FontSize="12" Foreground="#C3D0E2" />
+                        <TextBlock x:Name="ProductVersion" Text="Версия 0.3.0" FontSize="11" Foreground="#8194AE" />
                         <TextBlock x:Name="ConnectionStatus" Text="● проверка..." Foreground="#F2C46D" FontSize="12" />
                         <TextBlock x:Name="RunDurationStatus" Text="Готово" FontSize="11" Foreground="#96A9C5" />
                     </StackPanel>
