@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace OllamaAgent.App;
 
-public sealed record WorkflowEntry(string CallId, string Name, ToolExecutionStatus Status, DateTimeOffset StartedAt, DateTimeOffset? FinishedAt, string? Summary);
+public sealed record WorkflowEntry(string CallId, string Name, ToolExecutionStatus Status, DateTimeOffset StartedAt, DateTimeOffset? FinishedAt, string? Summary, string? Details = null);
 
 public sealed class WorkflowJournal(string? filePath = null)
 {
@@ -24,7 +24,8 @@ public sealed class WorkflowJournal(string? filePath = null)
             execution.Status,
             execution.StartedAt,
             execution.FinishedAt,
-            BuildSummary(execution));
+            BuildSummary(execution),
+            execution.Status == ToolExecutionStatus.Failed ? execution.Error : execution.Output);
 
         bool shouldFire = false;
         lock (_sync)

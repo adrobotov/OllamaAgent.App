@@ -1419,6 +1419,7 @@ public sealed class AgentTests
             Assert.Single(journal.Entries);
             Assert.Contains("call-1", File.ReadAllText(path));
             Assert.Equal("ok", journal.Entries[0].Summary);
+            Assert.Equal("ok", journal.Entries[0].Details);
         }
         finally
         {

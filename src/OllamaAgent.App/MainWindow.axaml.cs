@@ -417,7 +417,37 @@ public partial class MainWindow : Window
     private void UpdateWorkflowList(IReadOnlyList<WorkflowEntry> entries)
     {
         WorkflowList.ItemsSource = entries.TakeLast(12).Reverse().Select(entry =>
-            $"{entry.Name} · {entry.Status}\n{entry.Summary}").ToArray();
+        {
+            var button = new Button
+            {
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Padding = new Avalonia.Thickness(8, 5),
+                Content = new TextBlock { Text = $"{entry.Name} · {entry.Status}\n{entry.Summary}", TextWrapping = TextWrapping.Wrap }
+            };
+            button.Click += async (_, _) => await ShowWorkflowEntryAsync(entry);
+            return button;
+        }).ToArray();
+    }
+
+    private async Task ShowWorkflowEntryAsync(WorkflowEntry entry)
+    {
+        var details = entry.Details ?? entry.Summary ?? entry.Status.ToString();
+        var duration = entry.FinishedAt is { } finished ? $"{(finished - entry.StartedAt).TotalSeconds:F1} с" : "выполняется";
+        var close = new Button { Content = "Закрыть", MinWidth = 100, HorizontalAlignment = HorizontalAlignment.Right };
+        var dialog = new Window
+        {
+            Title = $"Workflow · {entry.Name}", Width = 620, Height = 420, CanResize = true,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Content = new Border { Padding = new Avalonia.Thickness(18), Child = new StackPanel { Spacing = 10, Children =
+            {
+                new TextBlock { Text = $"Статус: {entry.Status} · Длительность: {duration}" },
+                new ScrollViewer { Content = new TextBlock { Text = details, TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily("Consolas") }, MaxHeight = 320 },
+                close
+            }}}
+        };
+        close.Click += (_, _) => dialog.Close();
+        await dialog.ShowDialog(this);
     }
 
     private void UpdateToolCard(ToolExecutionEvent execution)
