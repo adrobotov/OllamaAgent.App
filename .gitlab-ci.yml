@@ -25,32 +25,53 @@ test:
     when: always
     expire_in: 1 week
 
-publish:
+publish_windows:
   stage: publish
-  parallel:
-    matrix:
-      - RID: win-x64
-        ARCHIVE: OllamaAgent-win-x64.zip
-        FORMAT: zip
-      - RID: linux-x64
-        ARCHIVE: OllamaAgent-linux-x64.tar.gz
-        FORMAT: tar.gz
-      - RID: osx-arm64
-        ARCHIVE: OllamaAgent-osx-arm64.tar.gz
-        FORMAT: tar.gz
   rules:
     - if: '$CI_COMMIT_TAG =~ /^v.*/'
   needs:
     - test
   script:
     - dotnet restore OllamaAgent.slnx
-    - dotnet publish src/OllamaAgent.App/OllamaAgent.App.csproj --configuration Release --runtime "$RID" --self-contained true --output "publish/$RID" --no-restore -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
-    - if [ "$FORMAT" = "zip" ]; then apt-get update && apt-get install -y --no-install-recommends zip; zip -r "$ARCHIVE" "publish/$RID"; else tar -czf "$ARCHIVE" -C "publish/$RID" .; fi
+    - dotnet publish src/OllamaAgent.App/OllamaAgent.App.csproj --configuration Release --runtime win-x64 --self-contained true --output publish/win-x64 --no-restore -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+    - apt-get update && apt-get install -y --no-install-recommends zip
+    - zip -r OllamaAgent-win-x64.zip publish/win-x64
   artifacts:
-    name: "$ARCHIVE"
+    name: OllamaAgent-win-x64
     paths:
-      - "*.zip"
-      - "*.tar.gz"
+      - OllamaAgent-win-x64.zip
+    expire_in: 30 days
+
+publish_linux:
+  stage: publish
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v.*/'
+  needs:
+    - test
+  script:
+    - dotnet restore OllamaAgent.slnx
+    - dotnet publish src/OllamaAgent.App/OllamaAgent.App.csproj --configuration Release --runtime linux-x64 --self-contained true --output publish/linux-x64 --no-restore -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+    - tar -czf OllamaAgent-linux-x64.tar.gz -C publish/linux-x64 .
+  artifacts:
+    name: OllamaAgent-linux-x64
+    paths:
+      - OllamaAgent-linux-x64.tar.gz
+    expire_in: 30 days
+
+publish_macos:
+  stage: publish
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v.*/'
+  needs:
+    - test
+  script:
+    - dotnet restore OllamaAgent.slnx
+    - dotnet publish src/OllamaAgent.App/OllamaAgent.App.csproj --configuration Release --runtime osx-arm64 --self-contained true --output publish/osx-arm64 --no-restore -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+    - tar -czf OllamaAgent-osx-arm64.tar.gz -C publish/osx-arm64 .
+  artifacts:
+    name: OllamaAgent-osx-arm64
+    paths:
+      - OllamaAgent-osx-arm64.tar.gz
     expire_in: 30 days
 
 release:
@@ -59,7 +80,11 @@ release:
   rules:
     - if: '$CI_COMMIT_TAG =~ /^v.*/'
   needs:
-    - job: publish
+    - job: publish_windows
+      artifacts: true
+    - job: publish_linux
+      artifacts: true
+    - job: publish_macos
       artifacts: true
   script:
     - echo "Creating release for $CI_COMMIT_TAG"
