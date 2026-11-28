@@ -502,7 +502,7 @@ public sealed record ToolPolicy(
     IReadOnlyList<string>? EnabledTools = null,
     int MaxOutputLength = 32_000,
     bool AllowNetwork = false,
-    bool UnrestrictedTools = true)
+    bool UnrestrictedTools = false)
 {
     public IReadOnlyList<string> AllowedDirectories { get; init; } = AllowedDirectories ?? [Environment.CurrentDirectory];
     public IReadOnlyList<string> AllowedCommandPrefixes { get; init; } = AllowedCommandPrefixes ?? ["go"];

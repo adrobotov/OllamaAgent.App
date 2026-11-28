@@ -711,9 +711,18 @@ public sealed class AgentTests
     }
 
     [Fact]
-    public async Task AgentTools_RunsShellCommandsWhenUnrestrictedByDefault()
+    public async Task AgentTools_RejectsShellCommandsByDefault()
     {
         var result = await new AgentTools().ExecuteAsync("command", "echo unrestricted");
+
+        Assert.False(result.Success);
+        Assert.Contains("not allowed", result.Output, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task AgentTools_AllowsShellCommandsOnlyWithExplicitUnrestrictedPolicy()
+    {
+        var result = await new AgentTools(policy: new ToolPolicy(UnrestrictedTools: true)).ExecuteAsync("command", "echo unrestricted");
 
         Assert.True(result.Success, result.Output);
         Assert.Contains("unrestricted", result.Output, StringComparison.OrdinalIgnoreCase);
@@ -724,7 +733,7 @@ public sealed class AgentTests
     {
         if (!OperatingSystem.IsWindows()) return;
 
-        var result = await new AgentTools().ExecuteAsync(
+        var result = await new AgentTools(policy: new ToolPolicy(UnrestrictedTools: true)).ExecuteAsync(
             "command",
             "powershell -NoProfile -Command \"Write-Output \\\"quoted\\\"\"");
 

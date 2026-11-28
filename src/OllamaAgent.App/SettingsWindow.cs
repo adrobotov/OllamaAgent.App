@@ -49,6 +49,19 @@ public sealed class SettingsWindow : Window
         };
         panel.Children.Add(projectBox);
         var history = Field("Максимальное количество сообщений в истории", settings.MaxHistoryMessages.ToString());
+        var unrestricted = new CheckBox
+        {
+            Content = "Режим разработчика: разрешить unrestricted tools",
+            IsChecked = settings.ToolPolicy.UnrestrictedTools,
+            Foreground = Avalonia.Media.Brushes.OrangeRed
+        };
+        panel.Children.Add(unrestricted);
+        panel.Children.Add(new TextBlock
+        {
+            Text = "Внимание: этот режим снимает ограничения каталогов и команд. Включайте его только для доверенных локальных сценариев.",
+            TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+            Foreground = Avalonia.Media.Brushes.OrangeRed
+        });
         panel.Children.Add(new TextBlock { Text = "Доступные инструменты" });
         var tools = toolNames.Select(name => new CheckBox
         {
@@ -84,9 +97,10 @@ public sealed class SettingsWindow : Window
                     CommandTimeoutSeconds = seconds,
                     MaxHistoryMessages = maximum,
                     DefaultProjectId = selectedProject.Id,
-                    ToolPolicy = settings.ToolPolicy with
-                    {
-                        EnabledTools = tools.Where(tool => tool.IsChecked == true).Select(tool => (string)tool.Tag!).ToArray()
+                     ToolPolicy = settings.ToolPolicy with
+                     {
+                         UnrestrictedTools = unrestricted.IsChecked == true,
+                         EnabledTools = tools.Where(tool => tool.IsChecked == true).Select(tool => (string)tool.Tag!).ToArray()
                     }
                 };
                 await updated.SaveAsync(path);
