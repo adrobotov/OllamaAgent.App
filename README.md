@@ -20,6 +20,7 @@
 
 ## Сборка и релиз
 
+- Готовые релизы: [GitHub Releases](https://github.com/adrobotov/OllamaAgent.App/releases) и [GitLab Releases (hub.mos.ru)](https://hub.mos.ru/avdrobotov/ollamaagent-app/-/releases).
 - `Build` и `Test` запускаются GitHub Actions для push в `master` и pull request.
 - Релиз создаётся автоматически при отправке тега вида `v1.0.0`.
 - Релиз содержит self-contained архивы для Windows x64, Linux x64 и macOS ARM64.
