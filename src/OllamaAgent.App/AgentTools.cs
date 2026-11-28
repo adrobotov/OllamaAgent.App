@@ -25,7 +25,15 @@ public sealed class AgentTools
     }
 
     public IReadOnlyList<string> Names => _registry.Keys.ToArray();
-    public bool RequiresApproval(string name) => _policy.ConfirmationRequiredTools.Contains(name, StringComparer.OrdinalIgnoreCase);
+    public bool RequiresApproval(string name) => RequiresApproval(name, "");
+
+    public bool RequiresApproval(string name, string argument)
+    {
+        if (_policy.ConfirmationRequiredTools.Contains(name, StringComparer.OrdinalIgnoreCase)) return true;
+        if (!name.Equals("git", StringComparison.OrdinalIgnoreCase) && !name.Equals("github", StringComparison.OrdinalIgnoreCase)) return false;
+        var command = argument.Trim().Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
+        return command.ToLowerInvariant() is "add" or "commit" or "push" or "reset" or "checkout" or "switch" or "merge" or "rebase" or "clean" or "cherry-pick" or "revert" or "stash" or "rm" or "mv";
+    }
 
     public IReadOnlyList<ToolDefinition> Definitions => GetDefinitions(_policy.EnabledTools);
 
@@ -44,7 +52,7 @@ public sealed class AgentTools
             if (name.Equals("web_search", StringComparison.OrdinalIgnoreCase) && !_policy.AllowNetwork)
                 return new(false, "Network access is disabled by tool policy.");
 
-            if (_policy.ConfirmationRequiredTools.Contains(name, StringComparer.OrdinalIgnoreCase))
+            if (RequiresApproval(name, argument))
             {
                 if (_approval is null || !await _approval.ConfirmAsync(name, argument, cancellationToken))
                     return new(false, $"Tool execution requires approval: {name}");
@@ -69,8 +77,18 @@ public sealed class AgentTools
         ["terminal"] = new("Execute an allowed terminal command and return its output.", RunCommandAsync),
         ["toolchain"] = new("Discover compilers and build tools available on PATH. Optionally pass a tool name to run its version command.", ToolchainAsync),
         ["build"] = new("Run a compiler or build tool resolved from PATH. Argument JSON: {tool, arguments}.", BuildAsync),
-        ["git"] = new("Execute an allowed git command and return its output.", (argument, cancellationToken) => RunCommandAsync("git " + argument, cancellationToken)),
-        ["github"] = new("Execute an allowed git command and return its output.", (argument, cancellationToken) => RunCommandAsync("git " + argument, cancellationToken)),
+        ["git_status"] = new("Read git working tree status.", (argument, cancellationToken) => RunCommandAsync("git status " + argument, cancellationToken)),
+        ["git_diff"] = new("Read git diff.", (argument, cancellationToken) => RunCommandAsync("git diff " + argument, cancellationToken)),
+        ["git_log"] = new("Read git commit history.", (argument, cancellationToken) => RunCommandAsync("git log " + argument, cancellationToken)),
+        ["git_branch"] = new("Read git branches.", (argument, cancellationToken) => RunCommandAsync("git branch " + argument, cancellationToken)),
+        ["git_show"] = new("Read a git object or commit.", (argument, cancellationToken) => RunCommandAsync("git show " + argument, cancellationToken)),
+        ["git_add"] = new("Stage files in git. Requires approval.", (argument, cancellationToken) => RunCommandAsync("git add " + argument, cancellationToken)),
+        ["git_commit"] = new("Create a git commit. Requires approval.", (argument, cancellationToken) => RunCommandAsync("git commit " + argument, cancellationToken)),
+        ["git_push"] = new("Push git commits to a remote. Requires approval.", (argument, cancellationToken) => RunCommandAsync("git push " + argument, cancellationToken)),
+        ["git_reset"] = new("Reset git state. Requires approval.", (argument, cancellationToken) => RunCommandAsync("git reset " + argument, cancellationToken)),
+        ["git_checkout"] = new("Change git checkout or branch. Requires approval.", (argument, cancellationToken) => RunCommandAsync("git checkout " + argument, cancellationToken)),
+        ["git"] = new("Execute an allowed git command. Write operations require approval.", (argument, cancellationToken) => RunCommandAsync("git " + argument, cancellationToken)),
+        ["github"] = new("Execute an allowed git command. Write operations require approval.", (argument, cancellationToken) => RunCommandAsync("git " + argument, cancellationToken)),
         ["web_search"] = new("Search the public web.", SearchAsync)
     };
 
@@ -506,8 +524,8 @@ public sealed record ToolPolicy(
 {
     public IReadOnlyList<string> AllowedDirectories { get; init; } = AllowedDirectories ?? [Environment.CurrentDirectory];
     public IReadOnlyList<string> AllowedCommandPrefixes { get; init; } = AllowedCommandPrefixes ?? ["go"];
-    public IReadOnlyList<string> ConfirmationRequiredTools { get; init; } = ConfirmationRequiredTools ?? [];
-    public IReadOnlyList<string> EnabledTools { get; init; } = EnabledTools ?? ["filesystem", "filesystem_write", "filesystem_mkdir", "file_read", "file_write", "process", "command", "terminal", "toolchain", "build", "git", "github", "web_search"];
+    public IReadOnlyList<string> ConfirmationRequiredTools { get; init; } = ConfirmationRequiredTools ?? ["git_add", "git_commit", "git_push", "git_reset", "git_checkout"];
+    public IReadOnlyList<string> EnabledTools { get; init; } = EnabledTools ?? ["filesystem", "filesystem_write", "filesystem_mkdir", "file_read", "file_write", "process", "command", "terminal", "toolchain", "build", "git_status", "git_diff", "git_log", "git_branch", "git_show", "git_add", "git_commit", "git_push", "git_reset", "git_checkout", "git", "github", "web_search"];
     public string? WorkingDirectory { get; init; }
 }
 

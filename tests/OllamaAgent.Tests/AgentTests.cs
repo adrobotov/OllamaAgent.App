@@ -191,11 +191,50 @@ public sealed class AgentTests
         Assert.Contains("terminal", names);
         Assert.Contains("git", names);
         Assert.Contains("github", names);
+        Assert.Contains("git_status", names);
+        Assert.Contains("git_commit", names);
         Assert.Contains("web_search", names);
         Assert.Contains("toolchain", names);
         Assert.Contains("build", names);
         Assert.Contains("file_read", names);
         Assert.Contains("file_write", names);
+    }
+
+    [Fact]
+    public async Task AgentTools_RequiresApprovalForGitWriteTools()
+    {
+        var approval = new RecordingApproval(false);
+        var tools = new AgentTools(approval: approval);
+
+        var result = await tools.ExecuteAsync("git_commit", "-m \"test\"");
+
+        Assert.False(result.Success);
+        Assert.Contains("requires approval", result.Output, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("git_commit", approval.ToolName);
+    }
+
+    [Fact]
+    public async Task AgentTools_RequiresApprovalForLegacyGitWriteCommands()
+    {
+        var approval = new RecordingApproval(false);
+        var tools = new AgentTools(approval: approval);
+
+        var result = await tools.ExecuteAsync("git", "push origin master");
+
+        Assert.False(result.Success);
+        Assert.Contains("requires approval", result.Output, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("git", approval.ToolName);
+    }
+
+    [Fact]
+    public async Task AgentTools_DoesNotRequireApprovalForGitReadTool()
+    {
+        var approval = new RecordingApproval(false);
+        var tools = new AgentTools(approval: approval);
+
+        await tools.ExecuteAsync("git_status", "--short");
+
+        Assert.Null(approval.ToolName);
     }
 
     [Fact]

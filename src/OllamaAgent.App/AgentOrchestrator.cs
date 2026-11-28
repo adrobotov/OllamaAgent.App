@@ -121,7 +121,7 @@ public sealed class AgentOrchestrator(IOllamaClient ollama, AgentTools tools, in
                     var signature = $"{call.Name}\n{argument}";
                     var startedAt = DateTimeOffset.UtcNow;
                     Report(new(call.Id, call.Name, argument, ToolExecutionStatus.Started, startedAt));
-                    if (tools.RequiresApproval(call.Name))
+                    if (tools.RequiresApproval(call.Name, argument))
                         Report(new(call.Id, call.Name, argument, ToolExecutionStatus.AwaitingApproval, startedAt));
                     var step = BeginStep(call.Id, cancellationToken);
                     ToolResult result;
