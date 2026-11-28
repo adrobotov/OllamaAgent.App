@@ -84,8 +84,25 @@ release:
     - job: publish_macos
       artifacts: true
   script:
-    - echo "Creating release for $CI_COMMIT_TAG"
+    - apk add --no-cache curl
+    - |
+      set -e
+      package_url="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/ollamaagent/${CI_COMMIT_TAG}"
+      for file in OllamaAgent-win-x64.zip OllamaAgent-linux-x64.tar.gz OllamaAgent-osx-arm64.tar.gz; do
+        curl --fail --silent --show-error --header "JOB-TOKEN: ${CI_JOB_TOKEN}" --upload-file "${file}" "${package_url}/${file}"
+      done
   release:
     name: "Ollama Agent $CI_COMMIT_TAG"
     tag_name: "$CI_COMMIT_TAG"
-    description: "Automated release for $CI_COMMIT_TAG. See the pipeline artifacts for platform packages."
+    description: "Automated release for $CI_COMMIT_TAG. Platform packages are attached to this release."
+    assets:
+      links:
+        - name: "OllamaAgent-win-x64.zip"
+          url: "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/ollamaagent/${CI_COMMIT_TAG}/OllamaAgent-win-x64.zip"
+          link_type: "package"
+        - name: "OllamaAgent-linux-x64.tar.gz"
+          url: "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/ollamaagent/${CI_COMMIT_TAG}/OllamaAgent-linux-x64.tar.gz"
+          link_type: "package"
+        - name: "OllamaAgent-osx-arm64.tar.gz"
+          url: "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/ollamaagent/${CI_COMMIT_TAG}/OllamaAgent-osx-arm64.tar.gz"
+          link_type: "package"
