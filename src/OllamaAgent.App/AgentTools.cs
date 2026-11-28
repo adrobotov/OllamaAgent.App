@@ -42,6 +42,7 @@ public sealed class AgentTools
             "git_reset" => "git reset",
             "git_checkout" => "git checkout",
             "git" or "github" => "git",
+            "project_test" => "dotnet test",
             _ => null
         };
         return gitCommand is null
@@ -98,6 +99,7 @@ public sealed class AgentTools
         ["file_write"] = new("Write a UTF-8 text file. Argument JSON: {path, content}.", FileSystemWriteAsync),
         ["project_analyzer"] = new("Inspect a project directory without executing commands. Argument JSON: {path} optional.", ProjectAnalyzerAsync),
         ["project_docs_search"] = new("Search project documentation and source text. Argument JSON: {query, path}.", ProjectDocsSearchAsync),
+        ["project_test"] = new("Run dotnet test for one project or solution after approval. Argument JSON: {path}.", ProjectTestAsync),
         ["process"] = new("List running processes.", (argument, _) => Task.FromResult(ProcessList())),
         ["command"] = new("Execute one allowed executable directly and return its output. Runtime: " + PlatformCommandGuidance(), RunCommandAsync),
         ["terminal"] = new("Execute an allowed terminal command and return its output.", RunCommandAsync),
@@ -241,6 +243,25 @@ public sealed class AgentTools
     private static bool IsDocumentationFile(string path)
         => new[] { ".md", ".markdown", ".txt", ".rst", ".cs", ".csproj", ".sln", ".slnx", ".json", ".yaml", ".yml", ".xml", ".config" }
             .Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
+
+    private async Task<ToolResult> ProjectTestAsync(string argument, CancellationToken cancellationToken)
+    {
+        if (!TryGetJsonStringProperties(argument, out var pathArgument, "path"))
+            return new(false, "Project test requires JSON with string property 'path'.");
+        var path = GetAllowedPath(pathArgument);
+        if (path.Error is not null) return new(false, path.Error);
+        var extension = Path.GetExtension(path.FullPath);
+        if (!extension.Equals(".csproj", StringComparison.OrdinalIgnoreCase)
+            && !extension.Equals(".sln", StringComparison.OrdinalIgnoreCase)
+            && !extension.Equals(".slnx", StringComparison.OrdinalIgnoreCase))
+            return new(false, "Project test path must be a .csproj, .sln, or .slnx file.");
+        if (!File.Exists(path.FullPath)) return new(false, $"Project or solution file not found: {path.FullPath}");
+        var dotnet = FindOnPath(RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "dotnet.exe" : "dotnet")
+            ?? FindOnPath("dotnet");
+        return dotnet is null
+            ? new(false, "dotnet executable is not available on PATH.")
+            : await RunExecutableAsync(dotnet, ["test", path.FullPath, "--no-restore"], cancellationToken);
+    }
 
     private static string PlatformCommandGuidance()
         => RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
@@ -409,6 +430,19 @@ public sealed class AgentTools
             path = pathElement.GetString() ?? string.Empty;
             content = contentElement.GetString() ?? string.Empty;
             return true;
+        }
+        catch (JsonException) { return false; }
+    }
+
+    private static bool TryGetJsonStringProperties(string value, out string path, string pathProperty)
+    {
+        path = string.Empty;
+        try
+        {
+            using var document = JsonDocument.Parse(value);
+            if (!document.RootElement.TryGetProperty(pathProperty, out var property) || property.ValueKind != JsonValueKind.String) return false;
+            path = property.GetString()?.Trim() ?? string.Empty;
+            return path.Length > 0;
         }
         catch (JsonException) { return false; }
     }
@@ -674,8 +708,8 @@ public sealed record ToolPolicy(
 {
     public IReadOnlyList<string> AllowedDirectories { get; init; } = AllowedDirectories ?? [Environment.CurrentDirectory];
     public IReadOnlyList<string> AllowedCommandPrefixes { get; init; } = AllowedCommandPrefixes ?? ["go"];
-    public IReadOnlyList<string> ConfirmationRequiredTools { get; init; } = ConfirmationRequiredTools ?? ["git_add", "git_commit", "git_push", "git_reset", "git_checkout"];
-    public IReadOnlyList<string> EnabledTools { get; init; } = EnabledTools ?? ["filesystem", "filesystem_write", "filesystem_mkdir", "file_read", "file_write", "project_analyzer", "project_docs_search", "process", "command", "terminal", "toolchain", "build", "git_status", "git_diff", "git_log", "git_branch", "git_show", "git_add", "git_commit", "git_push", "git_reset", "git_checkout", "git", "github", "web_search"];
+    public IReadOnlyList<string> ConfirmationRequiredTools { get; init; } = ConfirmationRequiredTools ?? ["git_add", "git_commit", "git_push", "git_reset", "git_checkout", "project_test"];
+    public IReadOnlyList<string> EnabledTools { get; init; } = EnabledTools ?? ["filesystem", "filesystem_write", "filesystem_mkdir", "file_read", "file_write", "project_analyzer", "project_docs_search", "project_test", "process", "command", "terminal", "toolchain", "build", "git_status", "git_diff", "git_log", "git_branch", "git_show", "git_add", "git_commit", "git_push", "git_reset", "git_checkout", "git", "github", "web_search"];
     public string? WorkingDirectory { get; init; }
 }
 

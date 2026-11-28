@@ -201,6 +201,7 @@ public sealed class AgentTests
         Assert.Contains("file_write", names);
         Assert.Contains("project_analyzer", names);
         Assert.Contains("project_docs_search", names);
+        Assert.Contains("project_test", names);
     }
 
     [Fact]
@@ -263,6 +264,31 @@ public sealed class AgentTests
             Assert.DoesNotContain("image.bin", result.Output);
         }
         finally { directory.Delete(true); }
+    }
+
+    [Fact]
+    public async Task AgentTools_ProjectTestRequiresApprovalBeforeExecuting()
+    {
+        var approval = new RecordingApproval(false);
+        var tools = new AgentTools(approval: approval);
+
+        var result = await tools.ExecuteAsync("project_test", "{\"path\":\"OllamaAgent.slnx\"}");
+
+        Assert.False(result.Success);
+        Assert.Contains("requires approval", result.Output, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("project_test", approval.ToolName);
+    }
+
+    [Fact]
+    public async Task AgentTools_ProjectTestRejectsNonProjectPath()
+    {
+        var approval = new RecordingApproval(true);
+        var tools = new AgentTools(approval: approval);
+
+        var result = await tools.ExecuteAsync("project_test", "{\"path\":\"README.md\"}");
+
+        Assert.False(result.Success);
+        Assert.Contains("must be a .csproj", result.Output, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
