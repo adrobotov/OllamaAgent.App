@@ -138,11 +138,7 @@ public sealed class AgentOrchestrator(IOllamaClient ollama, AgentTools tools, in
                             executedCalls[signature] = result.Output;
                         }
                         if (step.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
-                        {
-                            Report(new(call.Id, call.Name, argument, ToolExecutionStatus.Cancelled,
-                                startedAt, DateTimeOffset.UtcNow, result.Output));
                             throw new OperationCanceledException("Tool step cancelled.", step.Token);
-                        }
                         Report(new(call.Id, call.Name, argument, result.Success ? ToolExecutionStatus.Completed : ToolExecutionStatus.Failed, startedAt, DateTimeOffset.UtcNow, result.Output, result.Success ? null : result.Output));
                     }
                     catch (OperationCanceledException) when (step.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
