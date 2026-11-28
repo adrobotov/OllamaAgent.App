@@ -270,7 +270,9 @@ public sealed class AgentTools
         }
 
         var startInfo = CreateProcessStartInfo(NormalizeShellCommand(command));
-        if (!_policy.UnrestrictedTools && startInfo.FileName.Contains(Path.DirectorySeparatorChar))
+        if (!_policy.UnrestrictedTools
+            && startInfo.FileName.Contains(Path.DirectorySeparatorChar)
+            && !IsPlatformShell(startInfo.FileName))
             return new(false, $"Command is not allowed: {command}");
 
         startInfo.WorkingDirectory = _policy.WorkingDirectory ?? Environment.CurrentDirectory;
@@ -319,6 +321,11 @@ public sealed class AgentTools
             return new ProcessStartInfo { FileName = "cmd.exe", ArgumentList = { "/d", "/s", "/c", command } };
         return new ProcessStartInfo { FileName = "/bin/sh", ArgumentList = { "-c", command } };
     }
+
+    private static bool IsPlatformShell(string fileName)
+        => RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+            ? fileName.Equals("cmd.exe", StringComparison.OrdinalIgnoreCase)
+            : fileName.Equals("/bin/sh", StringComparison.Ordinal);
 
     private static bool TryGetPowerShellScript(string command, out string script)
     {
