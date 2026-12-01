@@ -41,7 +41,8 @@ public sealed record AgentSettings(
         {
             OllamaEndpoint = endpoint,
             CommandTimeoutSeconds = Math.Clamp(CommandTimeoutSeconds, 1, 3600),
-            MaxHistoryMessages = Math.Clamp(MaxHistoryMessages, 2, 1000)
+            MaxHistoryMessages = Math.Clamp(MaxHistoryMessages, 2, 1000),
+            ToolPolicy = ToolPolicy with { MaxOutputLength = Math.Clamp(ToolPolicy.MaxOutputLength, 1, 1_000_000) }
         };
     }
 

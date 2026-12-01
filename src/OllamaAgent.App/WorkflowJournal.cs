@@ -4,10 +4,18 @@ namespace OllamaAgent.App;
 
 public sealed record WorkflowEntry(string CallId, string Name, ToolExecutionStatus Status, DateTimeOffset StartedAt, DateTimeOffset? FinishedAt, string? Summary, string? Details = null);
 
-public sealed class WorkflowJournal(string? filePath = null)
+public sealed class WorkflowJournal
 {
+    private const int MaxEntries = 200;
+    private readonly string? _filePath;
     private readonly List<WorkflowEntry> _entries = [];
     private readonly object _sync = new();
+
+    public WorkflowJournal(string? filePath = null)
+    {
+        _filePath = filePath;
+        Load();
+    }
 
     public IReadOnlyList<WorkflowEntry> Entries
     {
@@ -18,6 +26,9 @@ public sealed class WorkflowJournal(string? filePath = null)
 
     public void Record(ToolExecutionEvent execution)
     {
+        if (execution.Status is not (ToolExecutionStatus.Completed or ToolExecutionStatus.Failed or ToolExecutionStatus.Cancelled))
+            return;
+
         var entry = new WorkflowEntry(
             execution.CallId,
             execution.Name,
@@ -27,15 +38,38 @@ public sealed class WorkflowJournal(string? filePath = null)
             BuildSummary(execution),
             execution.Status == ToolExecutionStatus.Failed ? execution.Error : execution.Output);
 
-        bool shouldFire = false;
         lock (_sync)
         {
             _entries.Add(entry);
-            shouldFire = _entries.Count > 0;
+            if (_entries.Count > MaxEntries) _entries.RemoveRange(0, _entries.Count - MaxEntries);
+            Persist(entry);
         }
 
-        Persist(entry);
-        if (shouldFire) EntryAdded?.Invoke(this, entry);
+        EntryAdded?.Invoke(this, entry);
+    }
+
+    private void Load()
+    {
+        if (string.IsNullOrWhiteSpace(_filePath) || !File.Exists(_filePath)) return;
+        try
+        {
+            foreach (var line in File.ReadLines(_filePath))
+            {
+                if (string.IsNullOrWhiteSpace(line)) continue;
+                try
+                {
+                    var entry = JsonSerializer.Deserialize<WorkflowEntry>(line);
+                    if (entry is null) continue;
+                    if (entry.Status is not (ToolExecutionStatus.Completed or ToolExecutionStatus.Failed or ToolExecutionStatus.Cancelled)) continue;
+                    _entries.Add(entry);
+                    if (_entries.Count > MaxEntries) _entries.RemoveAt(0);
+                }
+                catch (JsonException) { }
+            }
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        catch (ArgumentException) { }
     }
 
     private static string BuildSummary(ToolExecutionEvent execution)
@@ -48,11 +82,12 @@ public sealed class WorkflowJournal(string? filePath = null)
 
     private void Persist(WorkflowEntry entry)
     {
-        if (string.IsNullOrWhiteSpace(filePath)) return;
+        if (string.IsNullOrWhiteSpace(_filePath)) return;
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
-            File.AppendAllText(filePath, JsonSerializer.Serialize(entry) + Environment.NewLine);
+            var directory = Path.GetDirectoryName(_filePath);
+            if (!string.IsNullOrWhiteSpace(directory)) Directory.CreateDirectory(directory);
+            File.AppendAllText(_filePath, JsonSerializer.Serialize(entry) + Environment.NewLine);
         }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }

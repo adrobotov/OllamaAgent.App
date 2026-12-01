@@ -20,10 +20,19 @@ test:
   stage: verify
   script:
     - dotnet restore OllamaAgent.slnx
-    - dotnet test OllamaAgent.slnx --configuration Release --no-restore --logger "console;verbosity=minimal"
+    - dotnet format OllamaAgent.slnx --verify-no-changes --no-restore --verbosity minimal
+    - git diff --check
+    - |
+      if [ -n "$CI_COMMIT_TAG" ]; then
+        version=$(grep -oP '(?<=<Version>)[^<]+' Directory.Build.props)
+        test "v${version}" = "$CI_COMMIT_TAG" || { echo "Tag $CI_COMMIT_TAG does not match v${version}"; exit 1; }
+      fi
+    - dotnet test OllamaAgent.slnx --configuration Release --no-restore --logger "console;verbosity=minimal" --collect:"XPlat Code Coverage" --results-directory coverage
   artifacts:
     when: always
     expire_in: 1 week
+    paths:
+      - coverage/
 
 publish_windows:
   stage: publish
@@ -35,10 +44,12 @@ publish_windows:
     - dotnet publish src/OllamaAgent.App/OllamaAgent.App.csproj --configuration Release --runtime win-x64 --self-contained true --output publish/win-x64 -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
     - apt-get update && apt-get install -y --no-install-recommends zip
     - zip -r OllamaAgent-win-x64.zip publish/win-x64
+    - sha256sum OllamaAgent-win-x64.zip > OllamaAgent-win-x64.zip.sha256
   artifacts:
     name: OllamaAgent-win-x64
     paths:
       - OllamaAgent-win-x64.zip
+      - OllamaAgent-win-x64.zip.sha256
     expire_in: 30 days
 
 publish_linux:
@@ -50,10 +61,12 @@ publish_linux:
   script:
     - dotnet publish src/OllamaAgent.App/OllamaAgent.App.csproj --configuration Release --runtime linux-x64 --self-contained true --output publish/linux-x64 -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
     - tar -czf OllamaAgent-linux-x64.tar.gz -C publish/linux-x64 .
+    - sha256sum OllamaAgent-linux-x64.tar.gz > OllamaAgent-linux-x64.tar.gz.sha256
   artifacts:
     name: OllamaAgent-linux-x64
     paths:
       - OllamaAgent-linux-x64.tar.gz
+      - OllamaAgent-linux-x64.tar.gz.sha256
     expire_in: 30 days
 
 publish_macos:
@@ -65,10 +78,12 @@ publish_macos:
   script:
     - dotnet publish src/OllamaAgent.App/OllamaAgent.App.csproj --configuration Release --runtime osx-arm64 --self-contained true --output publish/osx-arm64 -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
     - tar -czf OllamaAgent-osx-arm64.tar.gz -C publish/osx-arm64 .
+    - sha256sum OllamaAgent-osx-arm64.tar.gz > OllamaAgent-osx-arm64.tar.gz.sha256
   artifacts:
     name: OllamaAgent-osx-arm64
     paths:
       - OllamaAgent-osx-arm64.tar.gz
+      - OllamaAgent-osx-arm64.tar.gz.sha256
     expire_in: 30 days
 
 release:
@@ -90,6 +105,7 @@ release:
       package_url="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/ollamaagent/${CI_COMMIT_TAG}"
       for file in OllamaAgent-win-x64.zip OllamaAgent-linux-x64.tar.gz OllamaAgent-osx-arm64.tar.gz; do
         curl --fail --silent --show-error --header "JOB-TOKEN: ${CI_JOB_TOKEN}" --upload-file "${file}" "${package_url}/${file}"
+        curl --fail --silent --show-error --header "JOB-TOKEN: ${CI_JOB_TOKEN}" --upload-file "${file}.sha256" "${package_url}/${file}.sha256"
       done
   release:
     name: "Ollama Agent $CI_COMMIT_TAG"

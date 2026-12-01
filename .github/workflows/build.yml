@@ -25,5 +25,11 @@ jobs:
       - name: Restore
         run: dotnet restore OllamaAgent.slnx
 
+      - name: Verify formatting
+        run: dotnet format OllamaAgent.slnx --verify-no-changes --no-restore --verbosity minimal
+
+      - name: Check whitespace
+        run: git diff --check
+
       - name: Build
         run: dotnet build OllamaAgent.slnx --configuration Release --no-restore

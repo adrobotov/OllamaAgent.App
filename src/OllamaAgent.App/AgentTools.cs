@@ -1,34 +1,118 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.Json;
 using System.Xml.Linq;
 
 namespace OllamaAgent.App;
 
-public sealed class AgentTools
+public sealed class AgentTools : IDisposable
 {
+    private static readonly StringComparison PathComparison = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+        ? StringComparison.OrdinalIgnoreCase
+        : StringComparison.Ordinal;
+
+    private static readonly HashSet<string> GitAlwaysWrite = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "add", "am", "apply", "checkout", "cherry-pick", "clean", "clone", "commit", "fetch",
+        "gc", "init", "merge", "mv", "prune", "pull", "push", "rebase", "reset", "restore",
+        "revert", "rm", "stash", "switch"
+    };
+
+    private static readonly HashSet<string> GitGlobalOptionsWithValue = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env",
+        "--super-prefix", "--upload-pack", "--receive-pack"
+    };
+
+    private static readonly HashSet<string> GitForbiddenGlobalOptions = new(StringComparer.Ordinal)
+    {
+        "-c", "--config-env", "--exec-path", "--upload-pack", "--receive-pack"
+    };
+
+    private static readonly HashSet<string> BranchWriteFlags = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "-d", "-D", "-m", "-M", "-c", "-C", "--delete", "--move", "--copy", "--edit-description",
+        "--set-upstream-to", "--unset-upstream"
+    };
+
+    private static readonly HashSet<string> BranchReadFlags = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "-a", "-r", "-v", "-vv", "--list", "--show-current", "--contains", "--merged", "--no-merged",
+        "--points-at", "--format", "--sort", "--column", "--omit-empty"
+    };
+
+    private static readonly HashSet<string> TagWriteFlags = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "-d", "--delete", "-a", "--annotate", "-s", "--sign", "-m", "-f", "--force", "-u",
+        "--local-user", "-F", "--file", "--cleanup", "-e", "--edit"
+    };
+
+    private static readonly HashSet<string> TagReadFlags = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "-l", "--list", "-n", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at",
+        "--sort", "--format", "--column"
+    };
+
+    private static readonly HashSet<string> RemoteWriteSubcommands = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "add", "remove", "rm", "rename", "set-url", "set-head", "prune", "update"
+    };
+
+    private static readonly HashSet<string> ConfigReadFlags = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "--get", "--get-all", "--get-regexp", "--list", "-l", "--show-origin", "--show-scope", "--name-only"
+    };
+
+    private static readonly HashSet<string> ConfigWriteFlags = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "--unset", "--unset-all", "--add", "--replace-all", "--rename-section", "--remove-section", "-e", "--edit"
+    };
+
+    private static readonly ToolParameters EmptyParameters = new("object", new Dictionary<string, ToolProperty>(), []);
+    private static readonly IReadOnlyDictionary<string, ToolParameters> Schemas = BuildSchemas();
+
     private readonly HttpClient _http;
+    private readonly bool _ownsHttp;
     private readonly TimeSpan _commandTimeout;
     private readonly TimeSpan _webSearchTimeout;
     private readonly ToolPolicy _policy;
     private readonly IToolApproval? _approval;
+    private readonly IAppLogger _logger;
     private readonly IReadOnlyDictionary<string, ToolRegistration> _registry;
 
-    public AgentTools(HttpClient? http = null, TimeSpan? commandTimeout = null, ToolPolicy? policy = null, IToolApproval? approval = null, TimeSpan? webSearchTimeout = null)
+    public AgentTools(HttpClient? http = null, TimeSpan? commandTimeout = null, ToolPolicy? policy = null, IToolApproval? approval = null, TimeSpan? webSearchTimeout = null, IAppLogger? logger = null)
     {
+        _ownsHttp = http is null;
         _http = http ?? new HttpClient();
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("OllamaAgent/1.0");
         _commandTimeout = commandTimeout ?? TimeSpan.FromSeconds(30);
         _webSearchTimeout = webSearchTimeout ?? TimeSpan.FromSeconds(15);
         _policy = policy ?? new ToolPolicy();
         _approval = approval;
+        _logger = logger ?? NullAppLogger.Instance;
         _registry = CreateRegistry();
     }
 
+    public void Dispose()
+    {
+        if (_ownsHttp) _http.Dispose();
+    }
+
     public IReadOnlyList<string> Names => _registry.Keys.ToArray();
+
     public static string BuildToolPreview(string name, string argument)
     {
-        var trimmed = argument.Trim();
+        var display = name.ToLowerInvariant() switch
+        {
+            "command" or "terminal" => GetStructuredArgument(argument, "command"),
+            "web_search" => GetStructuredArgument(argument, "query"),
+            _ when name.StartsWith("git_", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("git", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("github", StringComparison.OrdinalIgnoreCase) => GetStructuredArgument(argument, "arguments"),
+            _ => argument
+        };
+        var trimmed = display.Trim();
         var gitCommand = name.ToLowerInvariant() switch
         {
             "git_status" => "git status",
@@ -55,70 +139,270 @@ public sealed class AgentTools
     public bool RequiresApproval(string name, string argument)
     {
         if (_policy.ConfirmationRequiredTools.Contains(name, StringComparer.OrdinalIgnoreCase)) return true;
-        if (!name.Equals("git", StringComparison.OrdinalIgnoreCase) && !name.Equals("github", StringComparison.OrdinalIgnoreCase)) return false;
-        var command = argument.Trim().Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
-        return command.ToLowerInvariant() is "add" or "commit" or "push" or "reset" or "checkout" or "switch" or "merge" or "rebase" or "clean" or "cherry-pick" or "revert" or "stash" or "rm" or "mv";
+
+        if (name.Equals("git", StringComparison.OrdinalIgnoreCase) || name.Equals("github", StringComparison.OrdinalIgnoreCase))
+        {
+            var tokens = TryParseArguments(GetStructuredArgument(argument, "arguments"));
+            if (tokens is null) return false;
+            var operation = GetGitOperation(tokens);
+            return operation.Subcommand is not null && IsGitWriteOperation(operation.Subcommand, operation.Arguments);
+        }
+
+        if (name.StartsWith("git_", StringComparison.OrdinalIgnoreCase))
+        {
+            var tokens = TryParseArguments(GetStructuredArgument(argument, "arguments"));
+            if (tokens is null) return false;
+            if (ContainsOutputOption(tokens)) return true;
+            if (name.Equals("git_branch", StringComparison.OrdinalIgnoreCase)) return IsBranchWrite(tokens);
+            return false;
+        }
+
+        return false;
+    }
+
+    public static string BuildApprovalKey(string toolName, string argument)
+    {
+        var name = toolName.Trim().ToLowerInvariant();
+        if (name is "git" or "github")
+        {
+            var tokens = TryParseArguments(GetStructuredArgument(argument, "arguments"));
+            var subcommand = tokens is null ? null : GetGitOperation(tokens).Subcommand;
+            return subcommand is null ? "git" : "git " + subcommand.ToLowerInvariant();
+        }
+
+        if (name.StartsWith("git_", StringComparison.Ordinal)) return name;
+
+        if (name is "command" or "terminal")
+        {
+            var command = GetStructuredArgument(argument, "command");
+            return name + " " + NormalizeKey(command);
+        }
+
+        if (name is "build")
+            return "build " + (TryGetJsonProperty(argument, "tool")?.ToLowerInvariant() ?? "");
+
+        if (name is "file_write" or "filesystem_write" or "file_read" or "filesystem" or "project_test")
+        {
+            var path = TryGetJsonProperty(argument, "path") ?? GetStructuredArgument(argument, "path");
+            return name + " " + NormalizeKey(path);
+        }
+
+        return name + " " + NormalizeKey(argument);
     }
 
     public IReadOnlyList<ToolDefinition> Definitions => GetDefinitions(_policy.EnabledTools);
 
-    public IReadOnlyList<ToolDefinition> GetDefinitions(IEnumerable<string> enabledNames) => _registry.Keys.Intersect(enabledNames, StringComparer.OrdinalIgnoreCase).Where(name => _policy.EnabledTools.Contains(name, StringComparer.OrdinalIgnoreCase)).Select(name => new ToolDefinition("function", new ToolFunction(name, _registry[name].Description, new ToolParameters("object", new Dictionary<string, ToolProperty>
-    {
-        ["argument"] = new("string", "Tool argument")
-    }, ["argument"])))).ToArray();
+    public IReadOnlyList<ToolDefinition> GetDefinitions(IEnumerable<string> enabledNames)
+        => _registry.Keys
+            .Intersect(enabledNames, StringComparer.OrdinalIgnoreCase)
+            .Where(name => _policy.EnabledTools.Contains(name, StringComparer.OrdinalIgnoreCase))
+            .Select(name => new ToolDefinition("function", new ToolFunction(
+                name,
+                _registry[name].Description,
+                Schemas.TryGetValue(name, out var parameters) ? parameters : EmptyParameters)))
+            .ToArray();
 
     public async Task<ToolResult> ExecuteAsync(string name, string argument, CancellationToken cancellationToken = default)
     {
+        _logger.Info($"Tool requested: {name}", "tool");
         try
         {
             if (!_policy.EnabledTools.Contains(name, StringComparer.OrdinalIgnoreCase))
+            {
+                _logger.Warning($"Tool rejected by policy (disabled): {name}", "tool");
                 return new(false, $"Tool is disabled: {name}");
+            }
 
             if (name.Equals("web_search", StringComparison.OrdinalIgnoreCase) && !_policy.AllowNetwork)
+            {
+                _logger.Warning($"Tool rejected by policy (network): {name}", "tool");
                 return new(false, "Network access is disabled by tool policy.");
+            }
 
             if (RequiresApproval(name, argument))
             {
                 if (_approval is null || !await _approval.ConfirmAsync(name, argument, cancellationToken))
+                {
+                    _logger.Warning($"Tool rejected by approval: {name}", "tool");
                     return new(false, $"Tool execution requires approval: {name}");
+                }
             }
 
-            return _registry.TryGetValue(name, out var registration)
-                ? await registration.Handler(argument, cancellationToken)
-                : new(false, $"Unknown tool: {name}");
+            if (!_registry.TryGetValue(name, out var registration))
+            {
+                _logger.Warning($"Unknown tool requested: {name}", "tool");
+                return new(false, $"Unknown tool: {name}");
+            }
+
+            var result = await registration.Handler(argument, cancellationToken);
+            if (result.Success)
+                _logger.Info($"Tool succeeded: {name}", "tool");
+            else
+                _logger.Warning($"Tool failed: {name}", "tool");
+            return result;
         }
-        catch (Exception ex) { return new(false, ex.Message); }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            _logger.Warning($"Tool cancelled: {name}", "tool");
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.Error($"Tool threw exception: {name}", ex, "tool");
+            return new(false, ex.Message);
+        }
     }
 
     private IReadOnlyDictionary<string, ToolRegistration> CreateRegistry() => new Dictionary<string, ToolRegistration>(StringComparer.OrdinalIgnoreCase)
     {
         ["filesystem"] = new("Read a file or list a directory. Read-only.", FileSystemAsync),
-        ["filesystem_write"] = new("Write a UTF-8 file. Argument JSON: {path, content}.", FileSystemWriteAsync),
+        ["filesystem_write"] = new("Write a UTF-8 file. Argument JSON: {path, content}. Requires approval.", FileSystemWriteAsync),
         ["filesystem_mkdir"] = new("Create a directory. Argument JSON: {path}.", FileSystemMakeDirectoryAsync),
         ["file_read"] = new("Read a UTF-8 text file. Argument JSON: {path}.", FileReadAsync),
-        ["file_write"] = new("Write a UTF-8 text file. Argument JSON: {path, content}.", FileSystemWriteAsync),
+        ["file_write"] = new("Write a UTF-8 text file. Argument JSON: {path, content}. Requires approval.", FileSystemWriteAsync),
         ["project_analyzer"] = new("Inspect a project directory without executing commands. Argument JSON: {path} optional.", ProjectAnalyzerAsync),
         ["project_docs_search"] = new("Search project documentation and source text. Argument JSON: {query, path}.", ProjectDocsSearchAsync),
         ["project_test"] = new("Run dotnet test for one project or solution after approval. Argument JSON: {path}.", ProjectTestAsync),
         ["process"] = new("List running processes.", (argument, _) => Task.FromResult(ProcessList())),
-        ["command"] = new("Execute one allowed executable directly and return its output. Runtime: " + PlatformCommandGuidance(), RunCommandAsync),
-        ["terminal"] = new("Execute an allowed terminal command and return its output.", RunCommandAsync),
+        ["command"] = new("Execute one allowed executable directly and return its output. Requires approval. Runtime: " + PlatformCommandGuidance(), RunCommandAsync),
+        ["terminal"] = new("Execute an allowed command directly and return its output. Requires approval.", RunCommandAsync),
         ["toolchain"] = new("Discover compilers and build tools available on PATH. Optionally pass a tool name to run its version command.", ToolchainAsync),
-        ["build"] = new("Run a compiler or build tool resolved from PATH. Argument JSON: {tool, arguments}.", BuildAsync),
-        ["git_status"] = new("Read git working tree status.", (argument, cancellationToken) => RunCommandAsync("git status " + argument, cancellationToken)),
-        ["git_diff"] = new("Read git diff.", (argument, cancellationToken) => RunCommandAsync("git diff " + argument, cancellationToken)),
-        ["git_log"] = new("Read git commit history.", (argument, cancellationToken) => RunCommandAsync("git log " + argument, cancellationToken)),
-        ["git_branch"] = new("Read git branches.", (argument, cancellationToken) => RunCommandAsync("git branch " + argument, cancellationToken)),
-        ["git_show"] = new("Read a git object or commit.", (argument, cancellationToken) => RunCommandAsync("git show " + argument, cancellationToken)),
-        ["git_add"] = new("Stage files in git. Requires approval.", (argument, cancellationToken) => RunCommandAsync("git add " + argument, cancellationToken)),
-        ["git_commit"] = new("Create a git commit. Requires approval.", (argument, cancellationToken) => RunCommandAsync("git commit " + argument, cancellationToken)),
-        ["git_push"] = new("Push git commits to a remote. Requires approval.", (argument, cancellationToken) => RunCommandAsync("git push " + argument, cancellationToken)),
-        ["git_reset"] = new("Reset git state. Requires approval.", (argument, cancellationToken) => RunCommandAsync("git reset " + argument, cancellationToken)),
-        ["git_checkout"] = new("Change git checkout or branch. Requires approval.", (argument, cancellationToken) => RunCommandAsync("git checkout " + argument, cancellationToken)),
-        ["git"] = new("Execute an allowed git command. Write operations require approval.", (argument, cancellationToken) => RunCommandAsync("git " + argument, cancellationToken)),
-        ["github"] = new("Execute an allowed git command. Write operations require approval.", (argument, cancellationToken) => RunCommandAsync("git " + argument, cancellationToken)),
-        ["web_search"] = new("Search the public web.", SearchAsync)
+        ["build"] = new("Run a compiler or build tool resolved from PATH. Argument JSON: {tool, arguments}. Requires approval.", BuildAsync),
+        ["git_status"] = new("Read git working tree status.", (argument, cancellationToken) => RunGitAsync("status", argument, cancellationToken)),
+        ["git_diff"] = new("Read git diff.", (argument, cancellationToken) => RunGitAsync("diff", argument, cancellationToken)),
+        ["git_log"] = new("Read git commit history.", (argument, cancellationToken) => RunGitAsync("log", argument, cancellationToken)),
+        ["git_branch"] = new("Read git branches.", (argument, cancellationToken) => RunGitAsync("branch", argument, cancellationToken)),
+        ["git_show"] = new("Read a git object or commit.", (argument, cancellationToken) => RunGitAsync("show", argument, cancellationToken)),
+        ["git_add"] = new("Stage files in git. Requires approval.", (argument, cancellationToken) => RunGitAsync("add", argument, cancellationToken)),
+        ["git_commit"] = new("Create a git commit. Requires approval.", (argument, cancellationToken) => RunGitAsync("commit", argument, cancellationToken)),
+        ["git_push"] = new("Push git commits to a remote. Requires approval.", (argument, cancellationToken) => RunGitAsync("push", argument, cancellationToken)),
+        ["git_reset"] = new("Reset git state. Requires approval.", (argument, cancellationToken) => RunGitAsync("reset", argument, cancellationToken)),
+        ["git_checkout"] = new("Change git checkout or branch. Requires approval.", (argument, cancellationToken) => RunGitAsync("checkout", argument, cancellationToken)),
+        ["git"] = new("Execute an allowed git command directly. Write operations require approval.", RunGitCommandAsync),
+        ["github"] = new("Execute an allowed git command directly. Write operations require approval.", RunGitCommandAsync),
+        ["web_search"] = new("Search the public web. Argument JSON: {query}.", (argument, cancellationToken) => SearchAsync(GetStructuredArgument(argument, "query"), cancellationToken))
     };
+
+    private static IReadOnlyDictionary<string, ToolParameters> BuildSchemas()
+    {
+        static ToolParameters ObjectSchema(params (string Name, string Type, string Description, bool Required)[] properties)
+            => new("object",
+                properties.ToDictionary(property => property.Name, property => new ToolProperty(property.Type, property.Description)),
+                properties.Where(property => property.Required).Select(property => property.Name).ToArray());
+
+        var path = ("path", "string", "File or directory path", true);
+        var optionalPath = ("path", "string", "Optional project or directory path", false);
+        var content = ("content", "string", "UTF-8 file content", true);
+        var command = ("command", "string", "Single command line without shell operators", true);
+        var optionalArguments = ("arguments", "string", "Additional command arguments", false);
+        var requiredArguments = ("arguments", "string", "Git command and arguments", true);
+        var query = ("query", "string", "Search query", true);
+        return new Dictionary<string, ToolParameters>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["filesystem"] = ObjectSchema(path),
+            ["filesystem_write"] = ObjectSchema(path, content),
+            ["filesystem_mkdir"] = ObjectSchema(path),
+            ["file_read"] = ObjectSchema(path),
+            ["file_write"] = ObjectSchema(path, content),
+            ["project_analyzer"] = ObjectSchema(optionalPath),
+            ["project_docs_search"] = ObjectSchema(query, optionalPath),
+            ["project_test"] = ObjectSchema(path),
+            ["process"] = EmptyParameters,
+            ["command"] = ObjectSchema(command),
+            ["terminal"] = ObjectSchema(command),
+            ["toolchain"] = ObjectSchema(("tool", "string", "Optional tool name", false)),
+            ["build"] = ObjectSchema(("tool", "string", "Build tool name", true), optionalArguments),
+            ["git_status"] = ObjectSchema(optionalArguments),
+            ["git_diff"] = ObjectSchema(optionalArguments),
+            ["git_log"] = ObjectSchema(optionalArguments),
+            ["git_branch"] = ObjectSchema(optionalArguments),
+            ["git_show"] = ObjectSchema(optionalArguments),
+            ["git_add"] = ObjectSchema(optionalArguments),
+            ["git_commit"] = ObjectSchema(optionalArguments),
+            ["git_push"] = ObjectSchema(optionalArguments),
+            ["git_reset"] = ObjectSchema(optionalArguments),
+            ["git_checkout"] = ObjectSchema(optionalArguments),
+            ["git"] = ObjectSchema(requiredArguments),
+            ["github"] = ObjectSchema(requiredArguments),
+            ["web_search"] = ObjectSchema(query)
+        };
+    }
+
+    private static (string? Subcommand, IReadOnlyList<string> Arguments) GetGitOperation(IReadOnlyList<string> tokens)
+    {
+        for (var index = 0; index < tokens.Count; index++)
+        {
+            var token = tokens[index];
+            if (token == "--")
+                return index + 1 < tokens.Count ? (tokens[index + 1], tokens.Skip(index + 2).ToArray()) : (null, []);
+
+            if (token.StartsWith("--", StringComparison.Ordinal))
+            {
+                if (GitGlobalOptionsWithValue.Contains(token) && index + 1 < tokens.Count) index++;
+                continue;
+            }
+
+            if (token.StartsWith("-", StringComparison.Ordinal))
+            {
+                if (GitGlobalOptionsWithValue.Contains(token) && index + 1 < tokens.Count) index++;
+                continue;
+            }
+
+            return (token, tokens.Skip(index + 1).ToArray());
+        }
+
+        return (null, []);
+    }
+
+    private static bool IsGitWriteOperation(string subcommand, IReadOnlyList<string> arguments)
+    {
+        if (GitAlwaysWrite.Contains(subcommand)) return true;
+
+        return subcommand.ToLowerInvariant() switch
+        {
+            "branch" => IsBranchWrite(arguments),
+            "tag" => IsTagWrite(arguments),
+            "remote" => IsRemoteWrite(arguments),
+            "config" => IsConfigWrite(arguments),
+            "stash" => !FirstArgumentIn(arguments, "list", "show"),
+            "worktree" => !FirstArgumentIn(arguments, "list"),
+            "submodule" => !FirstArgumentIn(arguments, "status", "summary"),
+            "reflog" => FirstArgumentIn(arguments, "expire", "delete"),
+            _ => false
+        };
+    }
+
+    private static bool IsBranchWrite(IReadOnlyList<string> arguments)
+    {
+        if (arguments.Any(argument => BranchWriteFlags.Contains(argument))) return true;
+        return arguments.Any(argument => !argument.StartsWith("-", StringComparison.Ordinal))
+            && !arguments.Any(argument => BranchReadFlags.Contains(argument));
+    }
+
+    private static bool IsTagWrite(IReadOnlyList<string> arguments)
+    {
+        if (arguments.Count == 0) return false;
+        if (arguments.Any(argument => TagWriteFlags.Contains(argument))) return true;
+        return arguments.Any(argument => !argument.StartsWith("-", StringComparison.Ordinal))
+            && !arguments.Any(argument => TagReadFlags.Contains(argument));
+    }
+
+    private static bool IsRemoteWrite(IReadOnlyList<string> arguments)
+        => arguments.Count > 0 && RemoteWriteSubcommands.Contains(arguments[0]);
+
+    private static bool IsConfigWrite(IReadOnlyList<string> arguments)
+    {
+        if (arguments.Any(argument => ConfigWriteFlags.Contains(argument))) return true;
+        if (arguments.Any(argument => ConfigReadFlags.Contains(argument))) return false;
+        var values = arguments.Where(argument => !argument.StartsWith("-", StringComparison.Ordinal)).ToArray();
+        return values.Length >= 2;
+    }
+
+    private static bool FirstArgumentIn(IReadOnlyList<string> arguments, params string[] values)
+        => arguments.Count > 0 && values.Contains(arguments[0], StringComparer.OrdinalIgnoreCase);
+
+    private static bool ContainsOutputOption(IReadOnlyList<string> arguments)
+        => arguments.Any(argument => argument.StartsWith("--output", StringComparison.OrdinalIgnoreCase));
 
     private Task<ToolResult> ProjectAnalyzerAsync(string argument, CancellationToken cancellationToken)
     {
@@ -265,8 +549,8 @@ public sealed class AgentTools
 
     private static string PlatformCommandGuidance()
         => RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
-            ? "Windows. Use Windows paths and commands. Use one command per tool call; use filesystem tools for files and directories. Compilers and build tools are available through the toolchain and build tools."
-            : $"{RuntimeInformation.OSDescription}. Use one command per tool call; use filesystem tools for files and directories. Use the toolchain and build tools for compiler invocations.";
+            ? "Windows. Commands run directly without a shell; shell operators (&, ;, |, $, <, >) and newlines are rejected. Use one command per tool call; use filesystem tools for files and directories. Compilers and build tools are available through the toolchain and build tools."
+            : $"{RuntimeInformation.OSDescription}. Commands run directly without a shell; shell operators (&, ;, |, $, <, >) and newlines are rejected. Use one command per tool call; use filesystem tools for files and directories. Use the toolchain and build tools for compiler invocations.";
 
     private async Task<ToolResult> ToolchainAsync(string argument, CancellationToken cancellationToken)
     {
@@ -313,6 +597,10 @@ public sealed class AgentTools
     private async Task<ToolResult> RunExecutableAsync(string executable, IReadOnlyList<string> arguments, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(executable)) return new(false, "Executable is required.");
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+            && (executable.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase) || executable.EndsWith(".bat", StringComparison.OrdinalIgnoreCase)))
+            return new(false, $"Batch script cannot be executed directly: {executable}");
+
         var startInfo = new ProcessStartInfo { FileName = executable, WorkingDirectory = _policy.WorkingDirectory ?? Environment.CurrentDirectory, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
         foreach (var value in arguments) startInfo.ArgumentList.Add(value);
         Process? process = null;
@@ -333,7 +621,7 @@ public sealed class AgentTools
         catch (OperationCanceledException)
         {
             try { process?.Kill(entireProcessTree: true); } catch { }
-            return new(false, cancellationToken.IsCancellationRequested ? "Build canceled." : "Build timed out.");
+            return new(false, cancellationToken.IsCancellationRequested ? "Command canceled." : "Command timed out.");
         }
         catch (Exception ex) { return new(false, ex.Message); }
     }
@@ -352,15 +640,20 @@ public sealed class AgentTools
         return null;
     }
 
+    private static string? ResolveExecutable(string token)
+    {
+        if (token.IndexOfAny([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar]) >= 0)
+            return File.Exists(token) ? Path.GetFullPath(token) : null;
+        return FindOnPath(token);
+    }
+
     private async Task<ToolResult> FileSystemAsync(string argument, CancellationToken cancellationToken)
     {
         argument = GetStructuredArgument(argument, "path");
         if (string.IsNullOrWhiteSpace(argument)) return new(false, "Filesystem argument is required.");
-        var path = Path.GetFullPath(argument, _policy.WorkingDirectory ?? Environment.CurrentDirectory);
-        var resolvedPath = ResolveExistingLinks(path);
-        if (!_policy.UnrestrictedTools && _policy.AllowedDirectories.Count > 0 && !_policy.AllowedDirectories.Any(directory => IsWithin(resolvedPath, directory)))
-            return new(false, DescribeOutsidePath(path));
-
+        var allowed = GetAllowedPath(argument);
+        if (allowed.Error is not null) return new(false, allowed.Error);
+        var path = allowed.FullPath;
         if (Directory.Exists(path)) return new(true, string.Join(Environment.NewLine, Directory.EnumerateFileSystemEntries(path).Take(100)));
         if (File.Exists(path))
         {
@@ -412,8 +705,8 @@ public sealed class AgentTools
         var path = Path.GetFullPath(value, _policy.WorkingDirectory ?? Environment.CurrentDirectory);
         var resolvedPath = ResolveExistingLinks(path);
         if (!_policy.UnrestrictedTools && _policy.AllowedDirectories.Count > 0 && !_policy.AllowedDirectories.Any(directory => IsWithin(resolvedPath, directory)))
-            return (path, DescribeOutsidePath(path));
-        return (path, null);
+            return (resolvedPath, DescribeOutsidePath(path));
+        return (resolvedPath, null);
     }
 
     private static bool TryGetJsonStringProperties(string value, out string path, out string content, string pathProperty, string contentProperty)
@@ -447,6 +740,19 @@ public sealed class AgentTools
         catch (JsonException) { return false; }
     }
 
+    private static string? TryGetJsonProperty(string value, string propertyName)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.TrimStart()[0] != '{') return null;
+        try
+        {
+            using var document = JsonDocument.Parse(value);
+            return document.RootElement.TryGetProperty(propertyName, out var property) && property.ValueKind == JsonValueKind.String
+                ? property.GetString()
+                : null;
+        }
+        catch (JsonException) { return null; }
+    }
+
     private static ToolResult ProcessList() => new(true, string.Join(Environment.NewLine, Process.GetProcesses().OrderBy(x => x.ProcessName).Select(x => $"{x.Id}\t{x.ProcessName}").Take(200)));
 
     private async Task<ToolResult> RunCommandAsync(string command, CancellationToken cancellationToken)
@@ -455,106 +761,117 @@ public sealed class AgentTools
         if (string.IsNullOrWhiteSpace(command))
             return new(false, "Command is not allowed: empty command");
 
+        List<string> arguments;
+        bool hasShellComposition;
+        try { arguments = ParseArguments(command, out hasShellComposition); }
+        catch (FormatException ex) { return new(false, ex.Message); }
+
+        if (hasShellComposition) return new(false, $"Command is not allowed: {command}");
+        if (arguments.Count == 0) return new(false, "Command is not allowed: empty command");
+
+        var commandName = arguments[0];
         if (!_policy.UnrestrictedTools)
         {
-            List<string> arguments;
-            try { arguments = ParseArguments(command); }
-            catch (FormatException ex) { return new(false, ex.Message); }
-            var commandName = arguments.FirstOrDefault();
-            if (commandName is null
-                || _policy.AllowedCommandPrefixes.Count == 0
-                || !_policy.AllowedCommandPrefixes.Any(prefix => commandName.Equals(prefix, StringComparison.OrdinalIgnoreCase))
-                || command.IndexOfAny(['&', ';', '|', '`', '$', '\r', '\n', '<', '>']) >= 0
-                || commandName.Contains(Path.DirectorySeparatorChar) || commandName.Contains(Path.AltDirectorySeparatorChar))
+            if (_policy.AllowedCommandPrefixes.Count == 0
+                || !_policy.AllowedCommandPrefixes.Any(prefix => commandName.Equals(prefix, StringComparison.OrdinalIgnoreCase)))
+                return new(false, $"Command is not allowed: {command}");
+
+            if (commandName.Contains(Path.DirectorySeparatorChar) || commandName.Contains(Path.AltDirectorySeparatorChar))
                 return new(false, $"Command is not allowed: {command}");
         }
 
-        var startInfo = CreateProcessStartInfo(NormalizeShellCommand(command));
-        if (!_policy.UnrestrictedTools
-            && startInfo.FileName.Contains(Path.DirectorySeparatorChar)
-            && !IsPlatformShell(startInfo.FileName))
-            return new(false, $"Command is not allowed: {command}");
+        var executable = ResolveExecutable(commandName);
+        if (executable is null) return new(false, $"Executable is not available: {commandName}");
 
-        startInfo.WorkingDirectory = _policy.WorkingDirectory ?? Environment.CurrentDirectory;
-        startInfo.RedirectStandardOutput = true;
-        startInfo.RedirectStandardError = true;
-        startInfo.CreateNoWindow = true;
-        Process? process = null;
-        try
-        {
-            process = Process.Start(startInfo);
-            if (process is null) return new(false, "Failed to start command.");
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(_commandTimeout);
-            var outputTask = ReadLimitedAsync(process.StandardOutput, timeout.Token);
-            var errorTask = ReadLimitedAsync(process.StandardError, timeout.Token);
-            await process.WaitForExitAsync(timeout.Token);
-            var output = await outputTask;
-            var error = await errorTask;
-            return process.ExitCode == 0 ? new(true, LimitOutput(output)) : new(false, LimitOutput(error.Length == 0 ? output : error));
-        }
-        catch (OperationCanceledException)
-        {
-            try { process?.Kill(entireProcessTree: true); } catch { }
-            if (!cancellationToken.IsCancellationRequested)
-                return new(false, "Command timed out.");
-            return new(false, "Command canceled.");
-        }
-        catch (Exception ex)
-        {
-            return new(false, ex.Message);
-        }
+        return await RunExecutableAsync(executable, arguments.Skip(1).ToArray(), cancellationToken);
     }
 
-    private static ProcessStartInfo CreateProcessStartInfo(string command)
+    private Task<ToolResult> RunGitAsync(string subcommand, string argument, CancellationToken cancellationToken)
     {
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
-            && TryGetPowerShellScript(command, out var script))
+        var tokens = TryParseArguments(GetStructuredArgument(argument, "arguments"));
+        if (tokens is null) return Task.FromResult(new ToolResult(false, "Git argument contains an unclosed quote."));
+        var outputValidation = ValidateGitOutputOptions(tokens);
+        if (outputValidation is not null) return Task.FromResult(new ToolResult(false, outputValidation));
+        var git = FindOnPath("git");
+        if (git is null) return Task.FromResult(new ToolResult(false, "git executable is not available on PATH."));
+        return RunExecutableAsync(git, [subcommand, .. tokens], cancellationToken);
+    }
+
+    private Task<ToolResult> RunGitCommandAsync(string argument, CancellationToken cancellationToken)
+    {
+        var tokens = TryParseArguments(GetStructuredArgument(argument, "arguments"));
+        if (tokens is null) return Task.FromResult(new ToolResult(false, "Git command contains an unclosed quote."));
+        if (tokens.Count == 0) return Task.FromResult(new ToolResult(false, "Git command is required."));
+
+        var validation = ValidateGitGlobalOptions(tokens) ?? ValidateGitOutputOptions(tokens);
+        if (validation is not null) return Task.FromResult(new ToolResult(false, validation));
+
+        var git = FindOnPath("git");
+        if (git is null) return Task.FromResult(new ToolResult(false, "git executable is not available on PATH."));
+        return RunExecutableAsync(git, tokens, cancellationToken);
+    }
+
+    private string? ValidateGitOutputOptions(IReadOnlyList<string> tokens)
+    {
+        for (var index = 0; index < tokens.Count; index++)
         {
-            return new ProcessStartInfo
+            var token = tokens[index];
+            if (token.Equals("--output", StringComparison.OrdinalIgnoreCase))
             {
-                FileName = "powershell.exe",
-                ArgumentList = { "-NoProfile", "-Command", script }
-            };
+                if (index + 1 >= tokens.Count) return "Git option requires a value: --output";
+                var check = GetAllowedPath(tokens[++index]);
+                if (check.Error is not null) return check.Error;
+            }
+            else if (token.StartsWith("--output=", StringComparison.OrdinalIgnoreCase))
+            {
+                var value = token[(token.IndexOf('=') + 1)..];
+                var check = GetAllowedPath(value);
+                if (check.Error is not null) return check.Error;
+            }
         }
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-            return new ProcessStartInfo { FileName = "cmd.exe", ArgumentList = { "/d", "/s", "/c", command } };
-        return new ProcessStartInfo { FileName = "/bin/sh", ArgumentList = { "-c", command } };
+
+        return null;
     }
 
-    private static bool IsPlatformShell(string fileName)
-        => RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
-            ? fileName.Equals("cmd.exe", StringComparison.OrdinalIgnoreCase)
-            : fileName.Equals("/bin/sh", StringComparison.Ordinal);
-
-    private static bool TryGetPowerShellScript(string command, out string script)
+    private string? ValidateGitGlobalOptions(IReadOnlyList<string> tokens)
     {
-        script = string.Empty;
-        var trimmed = command.Trim();
-        var commandIndex = trimmed.IndexOf("-Command", StringComparison.OrdinalIgnoreCase);
-        if (commandIndex <= 0) return false;
-        var executable = trimmed.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries)[0];
-        if (!executable.Equals("powershell", StringComparison.OrdinalIgnoreCase)
-            && !executable.Equals("powershell.exe", StringComparison.OrdinalIgnoreCase)
-            && !executable.Equals("pwsh", StringComparison.OrdinalIgnoreCase)
-            && !executable.Equals("pwsh.exe", StringComparison.OrdinalIgnoreCase))
-            return false;
-        script = trimmed[(commandIndex + "-Command".Length)..].Trim().Replace("\\\"", "\"", StringComparison.Ordinal);
-        if (script.Length >= 2 && ((script[0] == '"' && script[^1] == '"') || (script[0] == '\'' && script[^1] == '\'')))
-            script = script[1..^1];
-        return script.Length > 0;
-    }
+        if (_policy.UnrestrictedTools) return null;
 
-    private static string NormalizeShellCommand(string command)
-    {
-        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) return command;
-        var firstToken = command.TrimStart().Split([' ', '\t', '\r', '\n'], 2)[0];
-        if (!firstToken.Equals("powershell", StringComparison.OrdinalIgnoreCase)
-            && !firstToken.Equals("powershell.exe", StringComparison.OrdinalIgnoreCase)
-            && !firstToken.Equals("pwsh", StringComparison.OrdinalIgnoreCase)
-            && !firstToken.Equals("pwsh.exe", StringComparison.OrdinalIgnoreCase))
-            return command;
-        return command.Replace("\\\"", "\"", StringComparison.Ordinal);
+        for (var index = 0; index < tokens.Count; index++)
+        {
+            var token = tokens[index];
+            if (token == "--") break;
+            if (!token.StartsWith("-", StringComparison.Ordinal)) break;
+
+            if (GitForbiddenGlobalOptions.Contains(token))
+                return $"Git global option is not allowed: {token}";
+
+            if (token.StartsWith("--config-env=", StringComparison.OrdinalIgnoreCase)
+                || token.StartsWith("--exec-path=", StringComparison.OrdinalIgnoreCase)
+                || token.StartsWith("--upload-pack=", StringComparison.OrdinalIgnoreCase)
+                || token.StartsWith("--receive-pack=", StringComparison.OrdinalIgnoreCase))
+                return $"Git global option is not allowed: {token}";
+
+            if (token is "-C" or "--git-dir" or "--work-tree")
+            {
+                if (index + 1 >= tokens.Count) return $"Git option requires a value: {token}";
+                var check = GetAllowedPath(tokens[++index]);
+                if (check.Error is not null) return check.Error;
+                continue;
+            }
+
+            if (token.StartsWith("--git-dir=", StringComparison.OrdinalIgnoreCase) || token.StartsWith("--work-tree=", StringComparison.OrdinalIgnoreCase))
+            {
+                var value = token[(token.IndexOf('=') + 1)..];
+                var check = GetAllowedPath(value);
+                if (check.Error is not null) return check.Error;
+                continue;
+            }
+
+            if (GitGlobalOptionsWithValue.Contains(token)) index++;
+        }
+
+        return null;
     }
 
     private static string GetStructuredArgument(string value, string propertyName)
@@ -573,34 +890,157 @@ public sealed class AgentTools
         }
     }
 
-    private static List<string> ParseArguments(string command)
+    private static List<string>? TryParseArguments(string command)
     {
+        try { return ParseArguments(command, out _); }
+        catch (FormatException) { return null; }
+    }
+
+    internal static List<string> ParseArguments(string command) => ParseArguments(command, out _);
+
+    internal static List<string> ParseArguments(string command, out bool hasShellComposition)
+    {
+        hasShellComposition = false;
         var arguments = new List<string>();
-        var current = new System.Text.StringBuilder();
-        var quote = '\0';
-        var escaped = false;
-        foreach (var character in command.Trim())
+        var windows = RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
+        var index = 0;
+        while (index < command.Length)
         {
-            if (escaped) { current.Append(character); escaped = false; continue; }
-            if (character == '\\' && quote != '\'') { escaped = true; continue; }
-            if (quote != '\0')
-            {
-                if (character == quote) quote = '\0'; else current.Append(character);
-                continue;
-            }
-            if (character is '\'' or '"') { quote = character; continue; }
+            var character = command[index];
             if (char.IsWhiteSpace(character))
             {
-                if (current.Length > 0) { arguments.Add(current.ToString()); current.Clear(); }
+                if (character is '\r' or '\n') hasShellComposition = true;
+                index++;
                 continue;
             }
-            current.Append(character);
+
+            var current = new StringBuilder();
+            var inQuotes = false;
+            var quote = '\0';
+            while (index < command.Length)
+            {
+                character = command[index];
+                if (!inQuotes && char.IsWhiteSpace(character))
+                {
+                    if (character is '\r' or '\n') hasShellComposition = true;
+                    break;
+                }
+
+                if (character == '"')
+                {
+                    if (windows && inQuotes && quote == '"' && index + 1 < command.Length && command[index + 1] == '"')
+                    {
+                        current.Append('"');
+                        index += 2;
+                        continue;
+                    }
+
+                    if (!inQuotes)
+                    {
+                        inQuotes = true;
+                        quote = '"';
+                        index++;
+                        continue;
+                    }
+
+                    if (quote == '"')
+                    {
+                        inQuotes = false;
+                        quote = '\0';
+                        index++;
+                        continue;
+                    }
+
+                    current.Append(character);
+                    index++;
+                    continue;
+                }
+
+                if (!windows && character == '\'')
+                {
+                    if (!inQuotes)
+                    {
+                        inQuotes = true;
+                        quote = '\'';
+                        index++;
+                        continue;
+                    }
+
+                    if (quote == '\'')
+                    {
+                        inQuotes = false;
+                        quote = '\0';
+                        index++;
+                        continue;
+                    }
+
+                    current.Append(character);
+                    index++;
+                    continue;
+                }
+
+                if (character == '\\')
+                {
+                    if (windows)
+                    {
+                        var slashCount = 0;
+                        while (index < command.Length && command[index] == '\\')
+                        {
+                            slashCount++;
+                            index++;
+                        }
+
+                        if (index < command.Length && command[index] == '"')
+                        {
+                            current.Append('\\', slashCount / 2);
+                            if (slashCount % 2 == 0)
+                            {
+                                inQuotes = !inQuotes;
+                                quote = inQuotes ? '"' : '\0';
+                            }
+                            else current.Append('"');
+                            index++;
+                            continue;
+                        }
+
+                        current.Append('\\', slashCount);
+                        continue;
+                    }
+
+                    if (quote == '\'')
+                    {
+                        current.Append('\\');
+                        index++;
+                        continue;
+                    }
+
+                    index++;
+                    if (index < command.Length)
+                    {
+                        current.Append(command[index]);
+                        index++;
+                    }
+                    continue;
+                }
+
+                if (!inQuotes && IsShellCompositionCharacter(character)) hasShellComposition = true;
+
+                current.Append(character);
+                index++;
+            }
+
+            if (inQuotes) throw new FormatException("Command contains an unclosed quote");
+            arguments.Add(current.ToString());
         }
-        if (escaped) current.Append('\\');
-        if (quote != '\0') throw new FormatException("Command contains an unclosed quote");
-        if (current.Length > 0) arguments.Add(current.ToString());
+
         return arguments;
     }
+
+    private static bool IsShellCompositionCharacter(char character)
+        => character is '&' or ';' or '|' or '`' or '$' or '\r' or '\n' or '<' or '>';
+
+    private static string NormalizeKey(string value)
+        => string.Join(' ', value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).Trim();
 
     private string DescribeOutsidePath(string path)
     {
@@ -628,17 +1068,18 @@ public sealed class AgentTools
 
     private async Task<string> ReadLimitedAsync(StreamReader reader, CancellationToken cancellationToken)
     {
-        var buffer = new char[Math.Min(Math.Max(_policy.MaxOutputLength, 1), 4096)];
-        var output = new char[Math.Max(_policy.MaxOutputLength, 1)];
+        var maximum = Math.Clamp(_policy.MaxOutputLength, 1, 1_000_000);
+        var buffer = new char[Math.Min(maximum, 4096)];
+        var output = new char[maximum];
         var length = 0;
         var truncated = false;
         while (true)
         {
             var read = await reader.ReadAsync(buffer.AsMemory(), cancellationToken);
             if (read == 0) break;
-            if (length < _policy.MaxOutputLength)
+            if (length < maximum)
             {
-                var copied = Math.Min(read, _policy.MaxOutputLength - length);
+                var copied = Math.Min(read, maximum - length);
                 buffer.AsSpan(0, copied).CopyTo(output.AsSpan(length));
                 length += copied;
                 truncated = copied < read;
@@ -661,13 +1102,17 @@ public sealed class AgentTools
         return IsWithinFullPath(Path.GetFullPath(path), fullAllowed);
     }
 
-    private static bool IsWithinFullPath(string fullPath, string fullAllowed)
-        => fullPath.Equals(fullAllowed.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase)
-            || fullPath.StartsWith(fullAllowed, StringComparison.OrdinalIgnoreCase);
+    internal static bool IsWithinFullPath(string fullPath, string fullAllowed)
+        => fullPath.Equals(fullAllowed.TrimEnd(Path.DirectorySeparatorChar), PathComparison)
+            || fullPath.StartsWith(fullAllowed, PathComparison);
 
-    private string LimitOutput(string output) => output.Length <= _policy.MaxOutputLength
-        ? output
-        : output[.._policy.MaxOutputLength] + Environment.NewLine + "[output truncated]";
+    private string LimitOutput(string output)
+    {
+        var maximum = Math.Clamp(_policy.MaxOutputLength, 1, 1_000_000);
+        return output.Length <= maximum
+            ? output
+            : output[..maximum] + Environment.NewLine + "[output truncated]";
+    }
 
     private string FormatExternalOutput(string output)
         => "[Untrusted external content]" + Environment.NewLine + LimitOutput(CleanExternalText(output));
@@ -707,8 +1152,8 @@ public sealed record ToolPolicy(
     bool UnrestrictedTools = false)
 {
     public IReadOnlyList<string> AllowedDirectories { get; init; } = AllowedDirectories ?? [Environment.CurrentDirectory];
-    public IReadOnlyList<string> AllowedCommandPrefixes { get; init; } = AllowedCommandPrefixes ?? ["go"];
-    public IReadOnlyList<string> ConfirmationRequiredTools { get; init; } = ConfirmationRequiredTools ?? ["git_add", "git_commit", "git_push", "git_reset", "git_checkout", "project_test"];
+    public IReadOnlyList<string> AllowedCommandPrefixes { get; init; } = AllowedCommandPrefixes ?? [];
+    public IReadOnlyList<string> ConfirmationRequiredTools { get; init; } = ConfirmationRequiredTools ?? ["filesystem_write", "file_write", "build", "command", "terminal", "git_add", "git_commit", "git_push", "git_reset", "git_checkout", "project_test"];
     public IReadOnlyList<string> EnabledTools { get; init; } = EnabledTools ?? ["filesystem", "filesystem_write", "filesystem_mkdir", "file_read", "file_write", "project_analyzer", "project_docs_search", "project_test", "process", "command", "terminal", "toolchain", "build", "git_status", "git_diff", "git_log", "git_branch", "git_show", "git_add", "git_commit", "git_push", "git_reset", "git_checkout", "git", "github", "web_search"];
     public string? WorkingDirectory { get; init; }
 }
@@ -731,10 +1176,11 @@ public sealed class ToolApprovalPolicy(IToolApprovalPrompt prompt) : IToolApprov
 
     public async Task<bool> ConfirmAsync(string toolName, string argument, CancellationToken cancellationToken)
     {
-        if (_alwaysAllowed.Contains(toolName)) return true;
+        var key = AgentTools.BuildApprovalKey(toolName, argument);
+        if (_alwaysAllowed.Contains(key)) return true;
 
         var decision = await prompt.PromptAsync(toolName, argument, cancellationToken);
-        if (decision == ToolApprovalDecision.AlwaysAllow) _alwaysAllowed.Add(toolName);
+        if (decision == ToolApprovalDecision.AlwaysAllow) _alwaysAllowed.Add(key);
         return decision != ToolApprovalDecision.Reject;
     }
 }

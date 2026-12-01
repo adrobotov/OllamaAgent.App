@@ -9,7 +9,24 @@ permissions:
   contents: write
 
 jobs:
+  verify-version:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Check version matches tag
+        shell: bash
+        run: |
+          version=$(grep -oP '(?<=<Version>)[^<]+' Directory.Build.props)
+          if [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match project version v${version}" >&2
+            exit 1
+          fi
+
   publish:
+    needs: verify-version
     strategy:
       fail-fast: false
       matrix:
@@ -20,9 +37,15 @@ jobs:
           - os: ubuntu-latest
             runtime: linux-x64
             archive: OllamaAgent-linux-x64.tar.gz
+          - os: ubuntu-latest
+            runtime: linux-arm64
+            archive: OllamaAgent-linux-arm64.tar.gz
           - os: macos-latest
             runtime: osx-arm64
             archive: OllamaAgent-osx-arm64.tar.gz
+          - os: macos-latest
+            runtime: osx-x64
+            archive: OllamaAgent-osx-x64.tar.gz
 
     runs-on: ${{ matrix.os }}
 
@@ -57,11 +80,15 @@ jobs:
         if: runner.os != 'Windows'
         run: tar -czf ${{ matrix.archive }} -C ./publish/${{ matrix.runtime }} .
 
+      - name: Generate checksum
+        shell: bash
+        run: sha256sum "${{ matrix.archive }}" > "${{ matrix.archive }}.sha256"
+
       - name: Upload artifact
         uses: actions/upload-artifact@v5
         with:
           name: OllamaAgent-${{ matrix.runtime }}
-          path: ${{ matrix.archive }}
+          path: ${{ matrix.archive }}*
 
   create-release:
     needs: publish

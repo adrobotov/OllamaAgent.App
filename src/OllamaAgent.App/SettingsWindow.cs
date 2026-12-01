@@ -6,7 +6,7 @@ namespace OllamaAgent.App;
 
 public sealed class SettingsWindow : Window
 {
-    public SettingsWindow(AgentSettings settings, string path, IEnumerable<Project> projects, IEnumerable<string> toolNames, OllamaClient ollama)
+    public SettingsWindow(AgentSettings settings, string path, IEnumerable<Project> projects, IEnumerable<string> toolNames, IOllamaClient ollama)
     {
         Title = "Настройки";
         Width = 560;
@@ -62,6 +62,20 @@ public sealed class SettingsWindow : Window
             TextWrapping = Avalonia.Media.TextWrapping.Wrap,
             Foreground = Avalonia.Media.Brushes.OrangeRed
         });
+        var allowNetwork = new CheckBox
+        {
+            Content = "Разрешить сетевой доступ (web search)",
+            IsChecked = settings.ToolPolicy.AllowNetwork
+        };
+        panel.Children.Add(allowNetwork);
+        var commandPrefixes = Field("Разрешённые команды (через запятую)", string.Join(", ", settings.ToolPolicy.AllowedCommandPrefixes));
+        panel.Children.Add(new TextBlock
+        {
+            Text = "По умолчанию список команд пуст: command и terminal не смогут запускать произвольные исполняемые файлы.",
+            TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+            FontSize = 11,
+            Foreground = Avalonia.Media.Brushes.Gray
+        });
         panel.Children.Add(new TextBlock { Text = "Доступные инструменты" });
         var tools = toolNames.Select(name => new CheckBox
         {
@@ -97,10 +111,15 @@ public sealed class SettingsWindow : Window
                     CommandTimeoutSeconds = seconds,
                     MaxHistoryMessages = maximum,
                     DefaultProjectId = selectedProject.Id,
-                     ToolPolicy = settings.ToolPolicy with
-                     {
-                         UnrestrictedTools = unrestricted.IsChecked == true,
-                         EnabledTools = tools.Where(tool => tool.IsChecked == true).Select(tool => (string)tool.Tag!).ToArray()
+                    ToolPolicy = settings.ToolPolicy with
+                    {
+                        UnrestrictedTools = unrestricted.IsChecked == true,
+                        AllowNetwork = allowNetwork.IsChecked == true,
+                        AllowedCommandPrefixes = (commandPrefixes.Text ?? "")
+                             .Split([',', ';', ' ', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                             .Distinct(StringComparer.OrdinalIgnoreCase)
+                             .ToArray(),
+                        EnabledTools = tools.Where(tool => tool.IsChecked == true).Select(tool => (string)tool.Tag!).ToArray()
                     }
                 };
                 await updated.SaveAsync(path);

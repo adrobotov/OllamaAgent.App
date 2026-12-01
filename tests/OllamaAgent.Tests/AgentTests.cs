@@ -9,9 +9,9 @@ namespace OllamaAgent.Tests;
 public sealed class AgentTests
 {
     [Fact]
-    public void ProductInfo_ExposesAssemblyInformationalVersion()
+    public void ProductInfo_ExposesAssemblyVersion()
     {
-        Assert.Equal("0.3.0", ProductInfo.Version);
+        Assert.Matches(@"^\d+\.\d+\.\d+$", ProductInfo.Version);
     }
 
     [Theory]
@@ -378,7 +378,7 @@ public sealed class AgentTests
     [Fact]
     public async Task AgentTools_BuildRunsToolResolvedFromPath()
     {
-        var result = await new AgentTools().ExecuteAsync("build", "{\"tool\":\"dotnet\",\"arguments\":\"--version\"}");
+        var result = await new AgentTools(approval: new RecordingApproval(true)).ExecuteAsync("build", "{\"tool\":\"dotnet\",\"arguments\":\"--version\"}");
 
         Assert.True(result.Success, result.Output);
         Assert.Matches(@"\d+\.\d+", result.Output);
@@ -413,7 +413,7 @@ public sealed class AgentTests
         {
             new(MessageRole.User, "list files", DateTimeOffset.UtcNow),
             new(MessageRole.Assistant, "", DateTimeOffset.UtcNow, ToolCalls: [new ChatToolCall("call-1", "list_files", "{\"path\":\".\"}")]),
-            new(MessageRole.Tool, "README.md", DateTimeOffset.UtcNow, "list_files")
+            new(MessageRole.Tool, "README.md", DateTimeOffset.UtcNow, "list_files", ToolCallId: "call-1")
         };
 
         await ConversationStore.SaveAsync(path, messages);
@@ -422,6 +422,7 @@ public sealed class AgentTests
         Assert.Equal(messages.Select(message => message.Role), loaded.Select(message => message.Role));
         Assert.Equal(messages.Select(message => message.Content), loaded.Select(message => message.Content));
         Assert.Equal(messages.Select(message => message.ToolName), loaded.Select(message => message.ToolName));
+        Assert.Equal(messages.Select(message => message.ToolCallId), loaded.Select(message => message.ToolCallId));
         Assert.Equal(messages.Select(message => message.CreatedAt), loaded.Select(message => message.CreatedAt));
         Assert.Equal("list_files", loaded[1].ToolCalls![0].Name);
         Assert.Equal(messages[1].ToolCalls, loaded[1].ToolCalls);
@@ -683,7 +684,7 @@ public sealed class AgentTests
     {
         var settings = new AgentSettings(CommandTimeoutSeconds: 1);
         var command = OperatingSystem.IsWindows() ? "ping -n 10 127.0.0.1" : "sleep 2";
-        var tool = new AgentTools(commandTimeout: TimeSpan.FromSeconds(settings.CommandTimeoutSeconds), policy: new ToolPolicy(AllowedCommandPrefixes: [command.Split(' ')[0]], UnrestrictedTools: false));
+        var tool = new AgentTools(commandTimeout: TimeSpan.FromSeconds(settings.CommandTimeoutSeconds), policy: new ToolPolicy(AllowedCommandPrefixes: [command.Split(' ')[0]], UnrestrictedTools: false), approval: new RecordingApproval(true));
 
         var result = await tool.ExecuteAsync("command", command);
 
@@ -695,7 +696,7 @@ public sealed class AgentTests
     public async Task AgentTools_TimesOutLongRunningCommand()
     {
         var command = OperatingSystem.IsWindows() ? "ping -n 10 127.0.0.1" : "sleep 2";
-        var tool = new AgentTools(commandTimeout: TimeSpan.FromMilliseconds(100), policy: new ToolPolicy(AllowedCommandPrefixes: [command.Split(' ')[0]], UnrestrictedTools: false));
+        var tool = new AgentTools(commandTimeout: TimeSpan.FromMilliseconds(100), policy: new ToolPolicy(AllowedCommandPrefixes: [command.Split(' ')[0]], UnrestrictedTools: false), approval: new RecordingApproval(true));
 
         var result = await tool.ExecuteAsync("command", command);
 
@@ -708,7 +709,7 @@ public sealed class AgentTests
     {
         using var cancellation = new CancellationTokenSource();
         var command = OperatingSystem.IsWindows() ? "ping -n 10 127.0.0.1" : "sleep 2";
-        var tool = new AgentTools(commandTimeout: TimeSpan.FromSeconds(10), policy: new ToolPolicy(AllowedCommandPrefixes: [command.Split(' ')[0]], UnrestrictedTools: false));
+        var tool = new AgentTools(commandTimeout: TimeSpan.FromSeconds(10), policy: new ToolPolicy(AllowedCommandPrefixes: [command.Split(' ')[0]], UnrestrictedTools: false), approval: new RecordingApproval(true));
         var execution = tool.ExecuteAsync("command", command, cancellation.Token);
 
         await Task.Delay(100);
@@ -722,7 +723,7 @@ public sealed class AgentTests
     [Fact]
     public async Task AgentTools_DeniesCommandsWhenRestrictedModeIsExplicitlyEnabled()
     {
-        var result = await new AgentTools(policy: new ToolPolicy(UnrestrictedTools: false)).ExecuteAsync("command", "echo safe");
+        var result = await new AgentTools(policy: new ToolPolicy(UnrestrictedTools: false), approval: new RecordingApproval(true)).ExecuteAsync("command", "echo safe");
 
         Assert.False(result.Success);
         Assert.Contains("not allowed", result.Output, StringComparison.OrdinalIgnoreCase);
@@ -731,7 +732,7 @@ public sealed class AgentTests
     [Fact]
     public async Task AgentTools_RunsAllowedCommandWithoutShell()
     {
-        var tool = new AgentTools(policy: new ToolPolicy(AllowedCommandPrefixes: ["dotnet"], UnrestrictedTools: false));
+        var tool = new AgentTools(policy: new ToolPolicy(AllowedCommandPrefixes: ["dotnet"], UnrestrictedTools: false), approval: new RecordingApproval(true));
 
         var result = await tool.ExecuteAsync("command", "dotnet --version & whoami");
 
@@ -743,7 +744,7 @@ public sealed class AgentTests
     [Fact]
     public async Task AgentTools_PassesArgumentsWithoutShellExpansion()
     {
-        var tool = new AgentTools(policy: new ToolPolicy(AllowedCommandPrefixes: ["dotnet"], UnrestrictedTools: false));
+        var tool = new AgentTools(policy: new ToolPolicy(AllowedCommandPrefixes: ["dotnet"], UnrestrictedTools: false), approval: new RecordingApproval(true));
 
         var result = await tool.ExecuteAsync("command", "dotnet --version");
 
@@ -771,7 +772,7 @@ public sealed class AgentTests
         var directory = Directory.CreateTempSubdirectory("ollama-agent-write-");
         try
         {
-            var tool = new AgentTools(policy: new ToolPolicy(AllowedDirectories: [directory.FullName]));
+            var tool = new AgentTools(policy: new ToolPolicy(AllowedDirectories: [directory.FullName]), approval: new RecordingApproval(true));
             var child = Path.Combine(directory.FullName, "hello-world");
             var makeDirectory = await tool.ExecuteAsync("filesystem_mkdir", JsonSerializer.Serialize(new { path = child }));
             var file = Path.Combine(child, "main.go");
@@ -791,7 +792,7 @@ public sealed class AgentTests
         var file = Path.Combine(root, "nested", "sample.txt");
         try
         {
-            var tools = new AgentTools(policy: new ToolPolicy(AllowedDirectories: [root], UnrestrictedTools: false));
+            var tools = new AgentTools(policy: new ToolPolicy(AllowedDirectories: [root], UnrestrictedTools: false), approval: new RecordingApproval(true));
             var write = await tools.ExecuteAsync("file_write", JsonSerializer.Serialize(new { path = file, content = "hello from file tools" }));
             var read = await tools.ExecuteAsync("file_read", JsonSerializer.Serialize(new { path = file }));
 
@@ -833,7 +834,7 @@ public sealed class AgentTests
         try
         {
             var outside = Path.Combine(Path.GetTempPath(), $"ollama-agent-outside-{Guid.NewGuid():N}.txt");
-            var result = await new AgentTools(policy: new ToolPolicy(AllowedDirectories: [directory.FullName], UnrestrictedTools: false))
+            var result = await new AgentTools(policy: new ToolPolicy(AllowedDirectories: [directory.FullName], UnrestrictedTools: false), approval: new RecordingApproval(true))
                 .ExecuteAsync("filesystem_write", JsonSerializer.Serialize(new { path = outside, content = "blocked" }));
 
             Assert.False(result.Success);
@@ -844,27 +845,27 @@ public sealed class AgentTests
     }
 
     [Fact]
-    public void AgentTools_AllowsGoByDefaultForSingleCommandExecution()
+    public void AgentTools_DefaultPolicyDoesNotAllowCommands()
     {
-        Assert.Contains("go", new ToolPolicy().AllowedCommandPrefixes);
+        Assert.Empty(new ToolPolicy().AllowedCommandPrefixes);
     }
 
     [Fact]
     public async Task AgentTools_RejectsShellCommandsByDefault()
     {
-        var result = await new AgentTools().ExecuteAsync("command", "echo unrestricted");
+        var result = await new AgentTools(approval: new RecordingApproval(true)).ExecuteAsync("command", "echo unrestricted");
 
         Assert.False(result.Success);
         Assert.Contains("not allowed", result.Output, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
-    public async Task AgentTools_AllowsShellCommandsOnlyWithExplicitUnrestrictedPolicy()
+    public async Task AgentTools_AllowsCommandsOnlyWithExplicitUnrestrictedPolicy()
     {
-        var result = await new AgentTools(policy: new ToolPolicy(UnrestrictedTools: true)).ExecuteAsync("command", "echo unrestricted");
+        var result = await new AgentTools(policy: new ToolPolicy(UnrestrictedTools: true), approval: new RecordingApproval(true)).ExecuteAsync("command", "dotnet --version");
 
         Assert.True(result.Success, result.Output);
-        Assert.Contains("unrestricted", result.Output, StringComparison.OrdinalIgnoreCase);
+        Assert.Matches(@"\d+\.\d+", result.Output);
     }
 
     [Fact]
@@ -872,7 +873,7 @@ public sealed class AgentTests
     {
         if (!OperatingSystem.IsWindows()) return;
 
-        var result = await new AgentTools(policy: new ToolPolicy(UnrestrictedTools: true)).ExecuteAsync(
+        var result = await new AgentTools(policy: new ToolPolicy(UnrestrictedTools: true), approval: new RecordingApproval(true)).ExecuteAsync(
             "command",
             "powershell -NoProfile -Command \"Write-Output \\\"quoted\\\"\"");
 
@@ -883,7 +884,7 @@ public sealed class AgentTests
     [Fact]
     public async Task AgentTools_RejectsUnclosedArgumentQuote()
     {
-        var tool = new AgentTools(policy: new ToolPolicy(AllowedCommandPrefixes: ["dotnet"], UnrestrictedTools: false));
+        var tool = new AgentTools(policy: new ToolPolicy(AllowedCommandPrefixes: ["dotnet"], UnrestrictedTools: false), approval: new RecordingApproval(true));
 
         var result = await tool.ExecuteAsync("command", "dotnet \"--version");
 
@@ -898,10 +899,7 @@ public sealed class AgentTests
         var tool = new AgentTools(http, webSearchTimeout: TimeSpan.FromSeconds(10), policy: new ToolPolicy(AllowNetwork: true));
         using var cancellation = new CancellationTokenSource(50);
 
-        var result = await tool.ExecuteAsync("web_search", "test", cancellation.Token);
-
-        Assert.False(result.Success);
-        Assert.Contains("cancel", result.Output, StringComparison.OrdinalIgnoreCase);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await tool.ExecuteAsync("web_search", "test", cancellation.Token));
     }
 
     [Fact]
@@ -949,7 +947,7 @@ public sealed class AgentTests
     [InlineData("echo safe\nwhoami")]
     public async Task AgentTools_RejectsShellComposition(string command)
     {
-        var tool = new AgentTools(policy: new ToolPolicy(AllowedCommandPrefixes: ["echo"], UnrestrictedTools: false));
+        var tool = new AgentTools(policy: new ToolPolicy(AllowedCommandPrefixes: ["echo"], UnrestrictedTools: false), approval: new RecordingApproval(true));
 
         var result = await tool.ExecuteAsync("command", command);
 
@@ -1071,7 +1069,7 @@ public sealed class AgentTests
             catch (PlatformNotSupportedException) { return; }
 
             var file = Path.Combine(link, "sample.txt");
-            var tools = new AgentTools(policy: new ToolPolicy(AllowedDirectories: [link], UnrestrictedTools: false));
+            var tools = new AgentTools(policy: new ToolPolicy(AllowedDirectories: [link], UnrestrictedTools: false), approval: new RecordingApproval(true));
             var write = await tools.ExecuteAsync("file_write", JsonSerializer.Serialize(new { path = file, content = "through symlink" }));
             var read = await tools.ExecuteAsync("file_read", JsonSerializer.Serialize(new { path = file }));
 
@@ -1089,7 +1087,7 @@ public sealed class AgentTests
     [Fact]
     public async Task AgentTools_RejectsCommandOutsideAllowlist()
     {
-        var tool = new AgentTools(policy: new ToolPolicy(AllowedCommandPrefixes: ["echo"], UnrestrictedTools: false));
+        var tool = new AgentTools(policy: new ToolPolicy(AllowedCommandPrefixes: ["echo"], UnrestrictedTools: false), approval: new RecordingApproval(true));
 
         var result = await tool.ExecuteAsync("command", "whoami");
 
@@ -1122,13 +1120,13 @@ public sealed class AgentTests
     }
 
     [Fact]
-    public async Task ToolApprovalPolicy_RemembersAlwaysAllowByTool()
+    public async Task ToolApprovalPolicy_RemembersAlwaysAllowForExactCommand()
     {
         var prompt = new QueueApproval(ToolApprovalDecision.AlwaysAllow);
         var approval = new ToolApprovalPolicy(prompt);
 
-        Assert.True(await approval.ConfirmAsync("command", "echo one", CancellationToken.None));
-        Assert.True(await approval.ConfirmAsync("command", "echo two", CancellationToken.None));
+        Assert.True(await approval.ConfirmAsync("command", "echo safe", CancellationToken.None));
+        Assert.True(await approval.ConfirmAsync("command", "echo safe", CancellationToken.None));
         Assert.Equal(1, prompt.Calls);
     }
 
@@ -1146,9 +1144,9 @@ public sealed class AgentTests
     [Fact]
     public async Task AgentTools_LimitsCommandOutputWithoutBlockingProcess()
     {
-        var tool = new AgentTools(policy: new ToolPolicy(AllowedCommandPrefixes: ["echo"], MaxOutputLength: 8));
+        var tool = new AgentTools(policy: new ToolPolicy(AllowedCommandPrefixes: ["dotnet"], MaxOutputLength: 8), approval: new RecordingApproval(true));
 
-        var result = await tool.ExecuteAsync("command", "echo 12345678901234567890");
+        var result = await tool.ExecuteAsync("command", "dotnet --list-runtimes");
 
         Assert.True(result.Success);
         Assert.Contains("output truncated", result.Output, StringComparison.OrdinalIgnoreCase);
@@ -1222,7 +1220,7 @@ public sealed class AgentTests
     }
 
     [Fact]
-    public async Task AgentOrchestrator_TrimsOldHistoryBeforeSendingRequest()
+    public async Task AgentOrchestrator_SendsBoundedRequestWindowAndPreservesHistory()
     {
         var responses = new Queue<string>(["{\"message\":{\"content\":\"Done.\"},\"done\":true}\n"]);
         var handler = new QueueHandler(responses);
@@ -1236,8 +1234,33 @@ public sealed class AgentTests
 
         await new AgentOrchestrator(new OllamaClient(client), new AgentTools(), 2).RunAsync("test", history);
 
-        Assert.DoesNotContain("old", handler.RequestBodies[0]);
+        Assert.Contains("Ранее в диалоге: old", handler.RequestBodies[0]);
         Assert.Contains("latest", handler.RequestBodies[0]);
+        Assert.DoesNotContain("\"content\":\"old\"", handler.RequestBodies[0]);
+        Assert.Equal(3, history.Count);
+        Assert.Contains(history, message => message.Content == "old");
+    }
+
+    [Fact]
+    public async Task AgentOrchestrator_SummarizesOnlyDroppedUserMessages()
+    {
+        var responses = new Queue<string>(["{\"message\":{\"content\":\"Done.\"},\"done\":true}\n"]);
+        var handler = new QueueHandler(responses);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://ollama/") };
+        var history = new List<ChatMessage>
+        {
+            new(MessageRole.User, "first question", DateTimeOffset.Now),
+            new(MessageRole.Assistant, "first answer", DateTimeOffset.Now),
+            new(MessageRole.User, "second question", DateTimeOffset.Now),
+            new(MessageRole.Assistant, "second answer", DateTimeOffset.Now)
+        };
+
+        await new AgentOrchestrator(new OllamaClient(client), new AgentTools(), 2).RunAsync("test", history);
+
+        Assert.Contains("Ранее в диалоге: first question", handler.RequestBodies[0]);
+        Assert.Contains("second answer", handler.RequestBodies[0]);
+        Assert.DoesNotContain("first answer", handler.RequestBodies[0]);
+        Assert.Equal(4, history.Count);
     }
 
     [Fact]
@@ -1445,8 +1468,7 @@ public sealed class AgentTests
         await started.Task.WaitAsync(TimeSpan.FromSeconds(2));
         Assert.True(orchestrator.CancelStep("cancel-1"));
 
-        var result = await execution;
-        Assert.False(result.Success);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await execution);
         lock (events) Assert.Contains(events, item => item.Status == ToolExecutionStatus.Cancelled);
     }
 
@@ -1490,6 +1512,639 @@ public sealed class AgentTests
 
         Assert.Equal("Recovered", answer);
         Assert.Equal(2, handler.Calls);
+    }
+
+    [Theory]
+    [InlineData("file_write")]
+    [InlineData("filesystem_write")]
+    [InlineData("build")]
+    [InlineData("command")]
+    [InlineData("terminal")]
+    public async Task AgentTools_DangerousToolsRequireApprovalByDefault(string toolName)
+    {
+        var result = await new AgentTools().ExecuteAsync(toolName, "{}");
+
+        Assert.False(result.Success);
+        Assert.Contains("requires approval", result.Output, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData("-C repo push")]
+    [InlineData("-c user.name=x commit")]
+    [InlineData("--git-dir=.git reset --hard")]
+    [InlineData("branch -D main")]
+    [InlineData("tag v1.0")]
+    [InlineData("remote add origin https://example.com/repo.git")]
+    public void AgentTools_GitAliasDetectsWriteOperations(string argument)
+    {
+        Assert.True(new AgentTools().RequiresApproval("git", argument));
+    }
+
+    [Theory]
+    [InlineData("status --short")]
+    [InlineData("log --oneline -5")]
+    [InlineData("diff")]
+    [InlineData("branch")]
+    [InlineData("branch -a")]
+    [InlineData("tag -l v*")]
+    [InlineData("remote -v")]
+    [InlineData("config user.name")]
+    [InlineData("--version")]
+    public void AgentTools_GitAliasAllowsReadOperations(string argument)
+    {
+        Assert.False(new AgentTools().RequiresApproval("git", argument));
+    }
+
+    [Fact]
+    public void AgentTools_GitBranchWriteRequiresApproval()
+    {
+        Assert.True(new AgentTools().RequiresApproval("git_branch", "-D main"));
+        Assert.True(new AgentTools().RequiresApproval("git_branch", "feature"));
+        Assert.False(new AgentTools().RequiresApproval("git_branch", "-a"));
+    }
+
+    [Fact]
+    public void AgentTools_GitOutputOptionRequiresApproval()
+    {
+        Assert.True(new AgentTools().RequiresApproval("git_diff", "--output=patch.txt"));
+        Assert.True(new AgentTools().RequiresApproval("git_log", "--output patch.txt"));
+    }
+
+    [Fact]
+    public async Task ToolApprovalPolicy_AlwaysAllowDoesNotCoverDifferentCommands()
+    {
+        var prompt = new QueueApproval(ToolApprovalDecision.AlwaysAllow, ToolApprovalDecision.Reject);
+        var approval = new ToolApprovalPolicy(prompt);
+
+        Assert.True(await approval.ConfirmAsync("command", "dotnet build", CancellationToken.None));
+        Assert.False(await approval.ConfirmAsync("command", "dotnet test", CancellationToken.None));
+        Assert.Equal(2, prompt.Calls);
+    }
+
+    [Fact]
+    public async Task ToolApprovalPolicy_AlwaysAllowIsScopedToGitSubcommand()
+    {
+        var prompt = new QueueApproval(ToolApprovalDecision.AlwaysAllow, ToolApprovalDecision.Reject);
+        var approval = new ToolApprovalPolicy(prompt);
+
+        Assert.True(await approval.ConfirmAsync("git", "push origin master", CancellationToken.None));
+        Assert.False(await approval.ConfirmAsync("git", "reset --hard", CancellationToken.None));
+        Assert.Equal(2, prompt.Calls);
+    }
+
+    [Fact]
+    public async Task AgentTools_RejectsGitConfigOverride()
+    {
+        var result = await new AgentTools(approval: new RecordingApproval(true)).ExecuteAsync("git", "-c core.pager=calc log");
+
+        Assert.False(result.Success);
+        Assert.Contains("not allowed", result.Output, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task AgentTools_RejectsGitPathOutsidePolicy()
+    {
+        var allowed = Directory.CreateTempSubdirectory("ollama-agent-git-allowed-");
+        var outside = Directory.CreateTempSubdirectory("ollama-agent-git-outside-");
+        try
+        {
+            var tool = new AgentTools(policy: new ToolPolicy(AllowedDirectories: [allowed.FullName], UnrestrictedTools: false));
+            var result = await tool.ExecuteAsync("git", $"-C \"{outside.FullName}\" status");
+
+            Assert.False(result.Success);
+            Assert.Contains("outside allowed directories", result.Output, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            allowed.Delete(true);
+            outside.Delete(true);
+        }
+    }
+
+    [Fact]
+    public async Task AgentTools_RejectsGitOutputOutsidePolicy()
+    {
+        var allowed = Directory.CreateTempSubdirectory("ollama-agent-git-output-allowed-");
+        var outside = Directory.CreateTempSubdirectory("ollama-agent-git-output-outside-");
+        try
+        {
+            var tool = new AgentTools(policy: new ToolPolicy(AllowedDirectories: [allowed.FullName], UnrestrictedTools: false), approval: new RecordingApproval(true));
+            var output = Path.Combine(outside.FullName, "patch.txt");
+            var result = await tool.ExecuteAsync("git_diff", $"--output=\"{output}\"");
+
+            Assert.False(result.Success);
+            Assert.Contains("outside allowed directories", result.Output, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            allowed.Delete(true);
+            outside.Delete(true);
+        }
+    }
+
+    [Fact]
+    public void AgentTools_ParseArgumentsPreservesWindowsPaths()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        var arguments = AgentTools.ParseArguments("dotnet build C:\\src\\app.csproj \"C:\\Program Files\\app\"");
+
+        Assert.Equal(["dotnet", "build", "C:\\src\\app.csproj", "C:\\Program Files\\app"], arguments);
+    }
+
+    [Fact]
+    public void AgentTools_ParseArgumentsRejectsUnclosedQuote()
+    {
+        Assert.Throws<FormatException>(() => AgentTools.ParseArguments("dotnet \"--version"));
+    }
+
+    [Fact]
+    public void AgentTools_PathComparisonMatchesPlatformSemantics()
+    {
+        var allowed = Path.Combine(Path.GetTempPath(), "ollama-agent-case") + Path.DirectorySeparatorChar;
+        var otherCase = Path.Combine(Path.GetTempPath(), "OLLAMA-AGENT-CASE", "file.txt");
+
+        Assert.Equal(OperatingSystem.IsWindows(), AgentTools.IsWithinFullPath(otherCase, allowed));
+    }
+
+    [Fact]
+    public async Task ConversationStore_PreservesDocumentMetadata()
+    {
+        var root = Directory.CreateTempSubdirectory("ollama-agent-meta-");
+        var path = Path.Combine(root.FullName, "dialog.json");
+        try
+        {
+            var created = DateTimeOffset.UtcNow.AddDays(-2);
+            var updated = DateTimeOffset.UtcNow.AddHours(-1);
+            var document = new ConversationDocument("project-1", "Заголовок", created, updated,
+                [new ChatMessage(MessageRole.User, "hello", created)], ConversationStore.CurrentSchemaVersion);
+
+            await ConversationStore.SaveDocumentAsync(path, document);
+            var loaded = await ConversationStore.LoadDocumentAsync(path);
+
+            Assert.NotNull(loaded);
+            Assert.Equal("project-1", loaded!.ProjectId);
+            Assert.Equal("Заголовок", loaded.Title);
+            Assert.Equal(created, loaded.CreatedAt);
+            Assert.Equal(updated, loaded.UpdatedAt);
+            Assert.Equal(ConversationStore.CurrentSchemaVersion, loaded.SchemaVersion);
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
+    public async Task ConversationStore_PrefersDocumentTitleForDisplayName()
+    {
+        var root = Directory.CreateTempSubdirectory("ollama-agent-title-");
+        var path = Path.Combine(root.FullName, "dialog.json");
+        try
+        {
+            var now = DateTimeOffset.UtcNow;
+            await ConversationStore.SaveDocumentAsync(path, new(null, "Мой заголовок", now, now,
+                [new ChatMessage(MessageRole.User, "first message", now)]));
+
+            Assert.Equal("Мой заголовок", await ConversationStore.GetDisplayNameAsync(path));
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
+    public void ConversationStore_NewConversationPathsAreUnique()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "ollama-agent-tests");
+
+        var first = ConversationStore.NewConversationPath(directory);
+        var second = ConversationStore.NewConversationPath(directory);
+
+        Assert.NotEqual(first, second);
+        Assert.StartsWith(Path.Combine(directory, "dialog-"), first, StringComparison.Ordinal);
+        Assert.EndsWith(".json", first, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ConversationStore_ExportPreservesDocumentMetadata()
+    {
+        var root = Directory.CreateTempSubdirectory("ollama-agent-export-");
+        var source = Path.Combine(root.FullName, "source.json");
+        var destination = Path.Combine(root.FullName, "export.json");
+        try
+        {
+            var created = DateTimeOffset.UtcNow.AddDays(-1);
+            await ConversationStore.SaveDocumentAsync(source, new("project-1", "Экспорт", created, created,
+                [new ChatMessage(MessageRole.User, "hello", created)]));
+
+            await ConversationStore.ExportAsync(source, destination);
+            var document = await ConversationStore.LoadDocumentAsync(destination);
+
+            Assert.NotNull(document);
+            Assert.Equal("project-1", document!.ProjectId);
+            Assert.Equal("Экспорт", document.Title);
+            Assert.Equal(created, document.CreatedAt);
+            Assert.Equal(ConversationStore.CurrentSchemaVersion, document.SchemaVersion);
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
+    public async Task ConversationStore_ImportPreservesMetadataAndSetsProject()
+    {
+        var root = Directory.CreateTempSubdirectory("ollama-agent-import-");
+        var source = Path.Combine(root.FullName, "source.json");
+        var target = Path.Combine(root.FullName, "target");
+        try
+        {
+            var created = DateTimeOffset.UtcNow.AddDays(-3);
+            await ConversationStore.SaveDocumentAsync(source, new("old-project", "Импорт", created, created,
+                [new ChatMessage(MessageRole.User, "hello", created)]));
+
+            var imported = await ConversationStore.ImportAsync(source, target, "new-project");
+            var document = await ConversationStore.LoadDocumentAsync(imported);
+
+            Assert.NotNull(document);
+            Assert.Equal("new-project", document!.ProjectId);
+            Assert.Equal("Импорт", document.Title);
+            Assert.Equal(created, document.CreatedAt);
+            Assert.Equal(ConversationStore.CurrentSchemaVersion, document.SchemaVersion);
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
+    public async Task ConversationStore_RejectsOversizedFile()
+    {
+        var root = Directory.CreateTempSubdirectory("ollama-agent-large-");
+        var path = Path.Combine(root.FullName, "large.json");
+        try
+        {
+            using (var stream = File.Create(path))
+                stream.SetLength(ConversationStore.MaxConversationFileBytes + 1);
+
+            await Assert.ThrowsAsync<InvalidDataException>(() => ConversationStore.LoadDocumentAsync(path));
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
+    public async Task ConversationStore_ConcurrentSavesProduceValidDocument()
+    {
+        var root = Directory.CreateTempSubdirectory("ollama-agent-concurrent-");
+        var path = Path.Combine(root.FullName, "dialog.json");
+        try
+        {
+            var now = DateTimeOffset.UtcNow;
+            var saves = Enumerable.Range(0, 20).Select(index => ConversationStore.SaveDocumentAsync(path,
+                new ConversationDocument("project", $"title-{index}", now, now,
+                    [new ChatMessage(MessageRole.User, $"message-{index}", now)], ConversationStore.CurrentSchemaVersion)));
+
+            await Task.WhenAll(saves);
+            var document = await ConversationStore.LoadDocumentAsync(path);
+
+            Assert.NotNull(document);
+            Assert.Single(document!.Messages);
+            Assert.StartsWith("title-", document.Title);
+            Assert.Empty(Directory.GetFiles(root.FullName, "*.tmp"));
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
+    public async Task ConversationStore_LoadsLegacyArrayWithFileTimestamps()
+    {
+        var root = Directory.CreateTempSubdirectory("ollama-agent-legacy-");
+        var path = Path.Combine(root.FullName, "legacy.json");
+        try
+        {
+            await File.WriteAllTextAsync(path, "[{\"role\":0,\"content\":\"legacy\",\"createdAt\":\"2026-01-01T00:00:00Z\"}]");
+
+            var document = await ConversationStore.LoadDocumentAsync(path);
+
+            Assert.NotNull(document);
+            Assert.Equal(1, document!.SchemaVersion);
+            Assert.Null(document.Title);
+            Assert.Equal("legacy", document.Messages[0].Content);
+            Assert.True(document.CreatedAt > DateTimeOffset.MinValue);
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
+    public async Task ConversationStore_MigratesLegacyConversationToCurrentSchema()
+    {
+        var root = Directory.CreateTempSubdirectory("ollama-agent-migrate-");
+        var legacy = Path.Combine(root.FullName, "legacy.json");
+        var destination = Path.Combine(root.FullName, "dialog.json");
+        try
+        {
+            await ConversationStore.SaveAsync(legacy, [new ChatMessage(MessageRole.User, "legacy", DateTimeOffset.UtcNow)]);
+
+            Assert.True(await ConversationStore.MigrateLegacyAsync(legacy, destination, "project-1"));
+            var document = await ConversationStore.LoadDocumentAsync(destination);
+
+            Assert.NotNull(document);
+            Assert.Equal("project-1", document!.ProjectId);
+            Assert.Equal(ConversationStore.CurrentSchemaVersion, document.SchemaVersion);
+            Assert.False(File.Exists(legacy));
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
+    public void AgentTools_DefinitionsExposeTypedSchemas()
+    {
+        var tools = new AgentTools();
+
+        var fileWrite = tools.GetDefinitions(["file_write"]).Single().Function.Parameters;
+        Assert.Equal(["path", "content"], fileWrite.Required);
+        Assert.Contains("path", fileWrite.Properties.Keys);
+        Assert.Contains("content", fileWrite.Properties.Keys);
+        Assert.DoesNotContain("argument", fileWrite.Properties.Keys);
+
+        var webSearch = tools.GetDefinitions(["web_search"]).Single().Function.Parameters;
+        Assert.Equal(["query"], webSearch.Required);
+        Assert.Contains("query", webSearch.Properties.Keys);
+    }
+
+    [Fact]
+    public void AgentTools_GitApprovalHandlesTypedArguments()
+    {
+        var tools = new AgentTools();
+
+        Assert.True(tools.RequiresApproval("git", "{\"arguments\":\"push origin master\"}"));
+        Assert.False(tools.RequiresApproval("git", "{\"arguments\":\"status --short\"}"));
+        Assert.True(tools.RequiresApproval("git_branch", "{\"arguments\":\"-D main\"}"));
+        Assert.Equal("git push", AgentTools.BuildApprovalKey("git", "{\"arguments\":\"push origin master\"}"));
+    }
+
+    [Fact]
+    public async Task AgentOrchestrator_ExecutesTypedToolArguments()
+    {
+        var responses = new Queue<string>([
+            "{\"message\":{\"tool_calls\":[{\"id\":\"call-typed\",\"function\":{\"name\":\"filesystem\",\"arguments\":{\"path\":\".\"}}}]},\"done\":true}\n",
+            "{\"message\":{\"content\":\"Done.\"},\"done\":true}\n"]);
+        var handler = new QueueHandler(responses);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://ollama/") };
+        var history = new List<ChatMessage> { new(MessageRole.User, "List this directory", DateTimeOffset.Now) };
+
+        var answer = await new AgentOrchestrator(new OllamaClient(client), new AgentTools()).RunAsync("test", history);
+
+        Assert.Equal("Done.", answer);
+        Assert.Contains(history, message => message.Role == MessageRole.Tool && message.ToolName == "filesystem" && message.Content.Contains("OllamaAgent.Tests"));
+        Assert.Contains(history, message => message.Role == MessageRole.Tool && message.ToolCallId == "call-typed");
+    }
+
+    [Fact]
+    public async Task AgentOrchestrator_ToolArgumentParseErrorIsReportedAndRunContinues()
+    {
+        var responses = new Queue<string>([
+            "{\"message\":{\"tool_calls\":[{\"id\":\"bad-call\",\"function\":{\"name\":\"filesystem\",\"arguments\":\"not-json\"}}]},\"done\":true}\n",
+            "{\"message\":{\"content\":\"Recovered.\"},\"done\":true}\n"]);
+        var handler = new QueueHandler(responses);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://ollama/") };
+        var history = new List<ChatMessage> { new(MessageRole.User, "List", DateTimeOffset.Now) };
+
+        var answer = await new AgentOrchestrator(new OllamaClient(client), new AgentTools()).RunAsync("test", history);
+
+        Assert.Equal("Recovered.", answer);
+        Assert.Contains(history, message => message.Role == MessageRole.Tool && message.ToolCallId == "bad-call" && message.Content.Contains("Invalid tool arguments"));
+        Assert.Equal(2, handler.RequestBodies.Count);
+    }
+
+    [Fact]
+    public async Task AgentOrchestrator_RetryToolAndContinueUpdatesHistoryAndAsksModel()
+    {
+        var responses = new Queue<string>(["{\"message\":{\"content\":\"After retry\"},\"done\":true}\n"]);
+        var handler = new QueueHandler(responses);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://ollama/") };
+        var history = new List<ChatMessage>
+        {
+            new(MessageRole.User, "List", DateTimeOffset.Now),
+            new(MessageRole.Assistant, "", DateTimeOffset.Now, ToolCalls: [new ChatToolCall("retry-1", "filesystem", "{\"path\":\".\"}")]),
+            new(MessageRole.Tool, "old output", DateTimeOffset.Now, "filesystem", ToolCallId: "retry-1")
+        };
+        var orchestrator = new AgentOrchestrator(new OllamaClient(client), new AgentTools());
+
+        var answer = await orchestrator.RetryToolAndContinueAsync("test", history, new ChatToolCall("retry-1", "filesystem", "{\"path\":\".\"}"));
+
+        Assert.Equal("After retry", answer);
+        Assert.Equal(3, history.Count);
+        Assert.Contains(history, message => message.Role == MessageRole.Tool && message.ToolCallId == "retry-1" && message.Content.Contains("OllamaAgent.Tests"));
+        Assert.Single(handler.RequestBodies);
+    }
+
+    [Fact]
+    public async Task OllamaStreamingParser_ReportsDeltasAndMetrics()
+    {
+        await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(
+            "{\"message\":{\"content\":\"part 1 \"},\"done\":false}\n" +
+            "{\"message\":{\"content\":\"part 2\"},\"done\":false}\n" +
+            "{\"done\":true,\"prompt_eval_count\":10,\"eval_count\":20,\"eval_duration\":1000000000}\n"));
+        var deltas = new List<string>();
+
+        var turn = await OllamaStreamingParser.ParseAsync(stream, deltas.Add);
+
+        Assert.Equal(["part 1 ", "part 2"], deltas);
+        Assert.Equal("part 1 part 2", turn.Content);
+        Assert.Equal(10, turn.PromptEvalCount);
+        Assert.Equal(20, turn.EvalCount);
+        Assert.Equal(TimeSpan.FromSeconds(1), turn.EvalDuration);
+    }
+
+    [Fact]
+    public async Task OllamaClient_StreamsContentDeltas()
+    {
+        const string stream = "{\"message\":{\"content\":\"a\"},\"done\":false}\n{\"message\":{\"content\":\"b\"},\"done\":true}\n";
+        using var http = new HttpClient(new StubHandler(stream)) { BaseAddress = new Uri("http://ollama/") };
+        var deltas = new List<string>();
+
+        var turn = await new OllamaClient(http).ChatTurnAsync("test", [], [], onContent: deltas.Add);
+
+        Assert.Equal(["a", "b"], deltas);
+        Assert.Equal("ab", turn.Content);
+    }
+
+    [Fact]
+    public async Task AgentOrchestrator_PublishesContentDeltasAndMetrics()
+    {
+        var turn = new ChatTurn("answer", [], 10, 20, TimeSpan.FromSeconds(2));
+        var orchestrator = new AgentOrchestrator(new FakeOllamaClient("answer", turn), new AgentTools());
+        var deltas = new List<string>();
+        var metrics = new List<AgentMetrics>();
+        orchestrator.ContentDelta += (_, delta) => deltas.Add(delta);
+        orchestrator.MetricsChanged += (_, value) => metrics.Add(value);
+
+        var answer = await orchestrator.RunAsync("test", [new ChatMessage(MessageRole.User, "hi", DateTimeOffset.Now)]);
+
+        Assert.Equal("answer", answer);
+        Assert.Equal(["answer"], deltas);
+        var metric = Assert.Single(metrics);
+        Assert.Equal(10, metric.PromptTokens);
+        Assert.Equal(20, metric.CompletionTokens);
+        Assert.Equal(TimeSpan.FromSeconds(2), metric.Duration);
+    }
+
+    [Fact]
+    public void WorkflowJournal_IgnoresNonTerminalEntries()
+    {
+        var journal = new WorkflowJournal();
+        var started = new ToolExecutionEvent("call-1", "process", "{}", ToolExecutionStatus.Started, DateTimeOffset.UtcNow);
+
+        journal.Record(started);
+        journal.Record(started with { Status = ToolExecutionStatus.AwaitingApproval });
+
+        Assert.Empty(journal.Entries);
+    }
+
+    [Fact]
+    public void WorkflowJournal_LoadsPersistedTerminalEntries()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"ollama-workflow-{Guid.NewGuid():N}.ndjson");
+        try
+        {
+            var first = new WorkflowJournal(path);
+            first.Record(new ToolExecutionEvent("call-1", "process", "{}", ToolExecutionStatus.Completed,
+                DateTimeOffset.UtcNow.AddSeconds(-1), DateTimeOffset.UtcNow, "ok"));
+
+            var second = new WorkflowJournal(path);
+
+            Assert.Single(second.Entries);
+            Assert.Equal("call-1", second.Entries[0].CallId);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void FileAppLogger_WritesNdjsonEntries()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"ollama-log-{Guid.NewGuid():N}.ndjson");
+        try
+        {
+            var logger = new FileAppLogger(path);
+            logger.Info("hello", "test");
+            logger.Error("boom", new InvalidOperationException("bad"), "test");
+
+            var lines = File.ReadAllLines(path);
+            Assert.Equal(2, lines.Length);
+
+            using var first = JsonDocument.Parse(lines[0]);
+            Assert.Equal("info", first.RootElement.GetProperty("level").GetString());
+            Assert.Equal("hello", first.RootElement.GetProperty("message").GetString());
+            Assert.Equal("test", first.RootElement.GetProperty("category").GetString());
+
+            using var second = JsonDocument.Parse(lines[1]);
+            Assert.Equal("error", second.RootElement.GetProperty("level").GetString());
+            Assert.Contains("InvalidOperationException", second.RootElement.GetProperty("exception").GetString());
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void FileAppLogger_DoesNotThrowOnInvalidPath()
+    {
+        var logger = new FileAppLogger(string.Empty);
+
+        var exception = Record.Exception(() => logger.Info("message"));
+
+        Assert.Null(exception);
+    }
+
+    [Fact]
+    public void AppPaths_WorkflowPathUsesProjectConversationDirectory()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"ollama-project-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        try
+        {
+            var project = Project.Create("Demo", root);
+
+            var expected = Path.Combine(project.ConversationDirectory(AppPaths.ApplicationDirectory), "workflow.ndjson");
+
+            Assert.Equal(expected, AppPaths.WorkflowPath(project));
+            Assert.Equal(Path.Combine(AppPaths.ApplicationDirectory, "settings.json"), AppPaths.SettingsPath);
+            Assert.Equal(Path.Combine(AppPaths.ApplicationDirectory, "projects.json"), AppPaths.ProjectsPath);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task AgentRuntimeFactory_CreatesRuntimeWithProjectPolicy()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"ollama-project-{Guid.NewGuid():N}");
+        var outside = Path.Combine(Path.GetTempPath(), $"ollama-outside-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        Directory.CreateDirectory(outside);
+        try
+        {
+            var project = Project.Create("Demo", root);
+            var provider = new RecordingHttpClientProvider();
+            var factory = new AgentRuntimeFactory(provider, NullAppLogger.Instance);
+
+            using var runtime = factory.Create(new AgentSettings(), project, new RecordingApproval(true), new RecordingPlanApproval(true));
+
+            Assert.IsType<OllamaClient>(runtime.Ollama);
+            Assert.NotNull(runtime.Tools);
+            Assert.NotNull(runtime.Agent);
+            Assert.Equal(new Uri("http://localhost:11434/"), provider.BaseAddress);
+            Assert.Equal(Timeout.InfiniteTimeSpan, provider.Timeout);
+
+            var result = await runtime.Tools.ExecuteAsync("filesystem", JsonSerializer.Serialize(new { path = outside }));
+            Assert.False(result.Success);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+            Directory.Delete(outside, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task AgentRuntime_DisposeDisposesHttpClient()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"ollama-project-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        try
+        {
+            var project = Project.Create("Demo", root);
+            var provider = new RecordingHttpClientProvider();
+            var factory = new AgentRuntimeFactory(provider, NullAppLogger.Instance);
+            var runtime = factory.Create(new AgentSettings(), project, new RecordingApproval(true), new RecordingPlanApproval(true));
+            var client = provider.LastClient!;
+
+            runtime.Dispose();
+
+            await Assert.ThrowsAsync<ObjectDisposedException>(() => client.GetAsync("http://localhost/"));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private sealed class RecordingHttpClientProvider : IHttpClientProvider
+    {
+        public Uri? BaseAddress { get; private set; }
+        public TimeSpan? Timeout { get; private set; }
+        public HttpClient? LastClient { get; private set; }
+
+        public HttpClient CreateClient(Uri? baseAddress = null, TimeSpan? timeout = null)
+        {
+            BaseAddress = baseAddress;
+            Timeout = timeout;
+            LastClient = new HttpClient(new StubHandler("{}"))
+            {
+                BaseAddress = baseAddress,
+                Timeout = timeout ?? System.Threading.Timeout.InfiniteTimeSpan
+            };
+            return LastClient;
+        }
     }
 
     private sealed class StubHandler(string body) : HttpMessageHandler
@@ -1561,11 +2216,15 @@ public sealed class AgentTests
         }
     }
 
-    private sealed class FakeOllamaClient(string answer) : IOllamaClient
+    private sealed class FakeOllamaClient(string answer, ChatTurn? turn = null) : IOllamaClient
     {
         public Task<IReadOnlyList<string>> GetModelsAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<string>>([]);
-        public Task<ChatTurn> ChatTurnAsync(string model, IReadOnlyList<ChatMessage> messages, IReadOnlyList<ToolDefinition> tools, CancellationToken cancellationToken = default)
-            => Task.FromResult(new ChatTurn(answer, []));
+
+        public Task<ChatTurn> ChatTurnAsync(string model, IReadOnlyList<ChatMessage> messages, IReadOnlyList<ToolDefinition> tools, CancellationToken cancellationToken = default, Action<string>? onContent = null)
+        {
+            onContent?.Invoke(answer);
+            return Task.FromResult(turn ?? new ChatTurn(answer, []));
+        }
     }
 
     private sealed class QueueApproval(params ToolApprovalDecision[] decisions) : IToolApprovalPrompt
