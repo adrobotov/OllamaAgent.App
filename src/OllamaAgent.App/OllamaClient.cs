@@ -1,15 +1,23 @@
 using System.Net.Http.Json;
 using System.Net;
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using OllamaAgent.App.Infrastructure;
 
 namespace OllamaAgent.App;
 
-public sealed class OllamaClient(HttpClient httpClient, IAppLogger? logger = null) : IOllamaClient
+/// <param name="readIdleTimeout">Maximum gap between bytes of a response body; defaults to <see cref="Constants.HttpReadDataTimeout"/>.</param>
+/// <param name="headersReadTimeout">Maximum time to wait for response headers; defaults to <see cref="Constants.HttpResponseHeadersReadTimeout"/>.</param>
+public sealed class OllamaClient(HttpClient httpClient, IAppLogger? logger = null, TimeSpan? readIdleTimeout = null, TimeSpan? headersReadTimeout = null) : IOllamaClient
 {
     private static readonly JsonSerializerOptions RequestJsonOptions = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    private static readonly JsonSerializerOptions ResponseJsonOptions = new(JsonSerializerDefaults.Web);
     private const int MaxAttempts = 3;
+    private const int MaxErrorBodyCharacters = 4096;
+    private readonly TimeSpan idleReadTimeout = readIdleTimeout ?? Constants.HttpReadDataTimeout;
+    private readonly TimeSpan headersTimeout = headersReadTimeout ?? Constants.HttpResponseHeadersReadTimeout;
 
     public async Task<IReadOnlyList<string>> GetModelsAsync(CancellationToken cancellationToken = default)
     {
@@ -17,9 +25,11 @@ public sealed class OllamaClient(HttpClient httpClient, IAppLogger? logger = nul
         {
             var models = await SendWithRetryAsync(async () =>
             {
-                using var response = await httpClient.GetAsync("api/tags", cancellationToken);
+                using var request = new HttpRequestMessage(HttpMethod.Get, "api/tags");
+                using var response = await SendAsync(request, HttpCompletionOption.ResponseContentRead, cancellationToken);
                 await EnsureSuccessAsync(response, cancellationToken);
-                var result = await response.Content.ReadFromJsonAsync<ModelTagsResponse>(cancellationToken: cancellationToken);
+                await using var stream = await ReadBodyStreamAsync(response.Content, cancellationToken);
+                var result = await JsonSerializer.DeserializeAsync<ModelTagsResponse>(stream, ResponseJsonOptions, cancellationToken);
                 return (IReadOnlyList<string>)(result?.Models?.Select(x => x.Name).Where(x => !string.IsNullOrWhiteSpace(x)).ToArray() ?? []);
             }, cancellationToken);
             logger?.Info($"Loaded {models.Count} Ollama models", "ollama");
@@ -44,9 +54,9 @@ public sealed class OllamaClient(HttpClient httpClient, IAppLogger? logger = nul
             {
                 var request = new ChatRequest(model, messages.Select(ToOllamaMessage).ToArray(), true, tools.Count == 0 ? null : tools.ToArray());
                 using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "api/chat") { Content = JsonContent.Create(request, options: RequestJsonOptions) };
-                using var response = await httpClient.SendAsync(httpRequest, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+                using var response = await SendAsync(httpRequest, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
                 await EnsureSuccessAsync(response, cancellationToken);
-                await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+                await using var stream = await ReadBodyStreamAsync(response.Content, cancellationToken);
                 return await OllamaStreamingParser.ParseAsync(stream, onContent, cancellationToken);
             }, cancellationToken);
         }
@@ -57,11 +67,62 @@ public sealed class OllamaClient(HttpClient httpClient, IAppLogger? logger = nul
         }
     }
 
-    private static async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    /// <summary>
+    /// Sends a request bounded by <see cref="Constants.HttpResponseHeadersReadTimeout"/>. Ollama can accept
+    /// a connection and then go silent while loading a model, so waiting for headers gets its own limit
+    /// instead of relying on the much larger overall <see cref="System.Net.Http.HttpClient.Timeout"/>.
+    /// </summary>
+    private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, HttpCompletionOption completionOption, CancellationToken cancellationToken)
+    {
+        if (headersTimeout <= TimeSpan.Zero || headersTimeout == Timeout.InfiniteTimeSpan)
+            return await httpClient.SendAsync(request, completionOption, cancellationToken);
+
+        using var headersCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        headersCts.CancelAfter(headersTimeout);
+        try
+        {
+            return await httpClient.SendAsync(request, completionOption, headersCts.Token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException($"Ollama did not return response headers within {(int)headersTimeout.TotalSeconds} s.");
+        }
+    }
+
+    /// <summary>
+    /// Opens the response body with a per-read idle limit so a stalled stream fails fast instead of holding
+    /// the request open for the whole <see cref="System.Net.Http.HttpClient.Timeout"/>.
+    /// </summary>
+    private async Task<Stream> ReadBodyStreamAsync(HttpContent content, CancellationToken cancellationToken)
+        => IdleTimeoutStream.Wrap(await content.ReadAsStreamAsync(cancellationToken), idleReadTimeout);
+
+    private async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
         if (response.IsSuccessStatusCode) return;
-        var body = await response.Content.ReadAsStringAsync(cancellationToken);
+        var body = await ReadLimitedAsStringAsync(response.Content, cancellationToken);
         throw new HttpRequestException($"Ollama returned {(int)response.StatusCode} ({response.ReasonPhrase}): {body}", null, response.StatusCode);
+    }
+
+    /// <summary>
+    /// Reads at most <see cref="MaxErrorBodyCharacters"/> characters of an error body so a broken
+    /// or hostile server cannot force an out-of-memory through an unbounded error response.
+    /// </summary>
+    private async Task<string> ReadLimitedAsStringAsync(HttpContent content, CancellationToken cancellationToken)
+    {
+        await using var stream = await ReadBodyStreamAsync(content, cancellationToken);
+        using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: false);
+        var builder = new StringBuilder();
+        var buffer = new char[4096];
+        while (builder.Length <= MaxErrorBodyCharacters)
+        {
+            var read = await reader.ReadAsync(buffer, cancellationToken);
+            if (read == 0) break;
+            builder.Append(buffer, 0, read);
+        }
+
+        return builder.Length > MaxErrorBodyCharacters
+            ? builder.ToString(0, MaxErrorBodyCharacters) + "…[truncated]"
+            : builder.ToString();
     }
 
     private async Task<T> SendWithRetryAsync<T>(Func<Task<T>> operation, CancellationToken cancellationToken)

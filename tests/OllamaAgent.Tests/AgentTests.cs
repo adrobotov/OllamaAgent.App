@@ -1,8 +1,10 @@
 using OllamaAgent.App;
 using Avalonia.Input;
+using System.Diagnostics;
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using OllamaAgent.App.Infrastructure;
 
 namespace OllamaAgent.Tests;
 
@@ -2219,7 +2221,8 @@ public sealed class AgentTests
             Assert.NotNull(runtime.Tools);
             Assert.NotNull(runtime.Agent);
             Assert.Equal(new Uri("http://localhost:11434/"), provider.BaseAddress);
-            Assert.Equal(Timeout.InfiniteTimeSpan, provider.Timeout);
+            Assert.Equal(new Uri("http://localhost:11434/"), provider.BaseAddress);
+            Assert.Equal(Constants.ChatRequestTimeout, provider.Timeout);
 
             var result = await runtime.Tools.ExecuteAsync("filesystem", JsonSerializer.Serialize(new { path = outside }));
             Assert.False(result.Success);
@@ -2252,6 +2255,91 @@ public sealed class AgentTests
         {
             Directory.Delete(root, recursive: true);
         }
+    }
+
+    [Fact]
+    public void HttpClientProvider_LimitsConnectTimeoutSoUnreachableHostsFailFast()
+    {
+        using var handler = HttpClientProvider.CreateHandler();
+
+        Assert.Equal(Constants.HttpConnectTimeout, handler.ConnectTimeout);
+    }
+
+    [Fact]
+    public async Task OllamaClient_TimesOutWhenResponseHeadersNeverArrive()
+    {
+        using var http = new HttpClient(new DelayedHandler(TimeSpan.FromSeconds(30))) { BaseAddress = new Uri("http://ollama/") };
+        var client = new OllamaClient(http, headersReadTimeout: TimeSpan.FromMilliseconds(50));
+        var watch = Stopwatch.StartNew();
+
+        await Assert.ThrowsAsync<TimeoutException>(() => client.GetModelsAsync());
+
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"Waited {watch.ElapsedMilliseconds} ms for headers.");
+    }
+
+    [Fact]
+    public async Task OllamaClient_TimesOutWhenStreamedBodyStopsProducingBytes()
+    {
+        using var http = new HttpClient(new StallBodyHandler()) { BaseAddress = new Uri("http://ollama/") };
+        var client = new OllamaClient(http, readIdleTimeout: TimeSpan.FromMilliseconds(50));
+        var watch = Stopwatch.StartNew();
+
+        await Assert.ThrowsAsync<TimeoutException>(async () => await client.ChatAsync("test", [new ChatMessage(MessageRole.User, "hi", DateTimeOffset.Now)]));
+
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"Waited {watch.ElapsedMilliseconds} ms for streamed bytes.");
+    }
+
+    [Fact]
+    public async Task IdleTimeoutStream_TimesOutWhenReadMakesNoProgress()
+    {
+        using var stalled = new StallStream();
+        using var guarded = new IdleTimeoutStream(stalled, TimeSpan.FromMilliseconds(50));
+        var watch = Stopwatch.StartNew();
+
+        await Assert.ThrowsAsync<TimeoutException>(async () =>
+        {
+            var buffer = new byte[16];
+            Assert.Equal(0, await guarded.ReadAsync(buffer.AsMemory()));
+        });
+
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"Read waited {watch.ElapsedMilliseconds} ms.");
+    }
+
+    [Fact]
+    public async Task IdleTimeoutStream_LeavesProgressingAndCompletedReadsAlone()
+    {
+        using var source = new MemoryStream(Encoding.UTF8.GetBytes("abc"));
+        using var guarded = new IdleTimeoutStream(source, TimeSpan.FromSeconds(30));
+        var buffer = new byte[3];
+
+        Assert.Equal(3, await guarded.ReadAsync(buffer.AsMemory()));
+        Assert.Equal("abc", Encoding.UTF8.GetString(buffer));
+        Assert.Equal(0, await guarded.ReadAsync(buffer.AsMemory()));
+    }
+
+    [Fact]
+    public async Task IdleTimeoutStream_KeepsCallerCancellationAsCancellation()
+    {
+        using var stalled = new StallStream();
+        using var guarded = new IdleTimeoutStream(stalled, TimeSpan.FromSeconds(30));
+        using var cancellation = new CancellationTokenSource(20);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+        {
+            var buffer = new byte[16];
+            Assert.Equal(0, await guarded.ReadAsync(buffer.AsMemory(), cancellation.Token));
+        });
+    }
+
+    [Fact]
+    public void IdleTimeoutStream_WrapSkipsTheGuardWhenTimeoutIsDisabled()
+    {
+        using var source = new MemoryStream();
+
+        Assert.Same(source, IdleTimeoutStream.Wrap(source, TimeSpan.Zero));
+        Assert.Same(source, IdleTimeoutStream.Wrap(source, System.Threading.Timeout.InfiniteTimeSpan));
+        using (var guarded = IdleTimeoutStream.Wrap(source, TimeSpan.FromSeconds(1)))
+            Assert.NotSame(source, guarded);
     }
 
     private sealed class RecordingHttpClientProvider : IHttpClientProvider
@@ -2303,6 +2391,29 @@ public sealed class AgentTests
         {
             await Task.Delay(delay, cancellationToken);
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) };
+        }
+    }
+
+    /// <summary>Serves 200 OK with a body that accepts a read and then never returns any byte.</summary>
+    private sealed class StallBodyHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new StallStream()) });
+    }
+
+    /// <summary>A readable stream whose reads wait far longer than any timeout used in these tests.</summary>
+    private sealed class StallStream : MemoryStream
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+            => new(StallAsync(cancellationToken));
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+            => ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        private static async Task<int> StallAsync(CancellationToken cancellationToken)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(30), cancellationToken);
+            return 0;
         }
     }
 

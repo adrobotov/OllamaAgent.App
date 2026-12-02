@@ -9,7 +9,9 @@ public sealed class AgentRuntimeFactory(IHttpClientProvider httpClientProvider, 
 {
     public AgentRuntime Create(AgentSettings settings, Project project, IToolApproval approval, IPlanApproval planApproval)
     {
-        var http = httpClientProvider.CreateClient(new Uri(settings.OllamaEndpoint), Timeout.InfiniteTimeSpan);
+        // Bounded wall-clock limit replaces the previous infinite timeout; hung connections are
+        // also caught earlier by the per-stage transport timeouts in HttpClientProvider.
+        var http = httpClientProvider.CreateClient(new Uri(settings.OllamaEndpoint), Constants.ChatRequestTimeout);
         var ollama = new OllamaClient(http, logger);
         var policy = settings.CreateToolPolicy() with
         {

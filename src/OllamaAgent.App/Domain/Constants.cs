@@ -30,6 +30,13 @@ public static class Constants
     // OllamaStreamingParser
     public const int MaxPendingBufferCharacters = 1024 * 1024;
 
+    // HttpClientProvider transport bounds. ResponseHeadersReadTimeout must stay generous: Ollama
+    // keeps the connection waiting while it loads a model before the first byte of the response.
+    public static readonly TimeSpan HttpConnectTimeout = TimeSpan.FromSeconds(10);
+    public static readonly TimeSpan HttpResponseHeadersReadTimeout = TimeSpan.FromMinutes(5);
+    public static readonly TimeSpan HttpReadDataTimeout = TimeSpan.FromMinutes(2);
+    public static readonly TimeSpan ChatRequestTimeout = TimeSpan.FromMinutes(60);
+
     // WorkflowJournal
     public const int MaxWorkflowEntries = 200;
     public const int MaxWorkflowSummaryLength = 240;
