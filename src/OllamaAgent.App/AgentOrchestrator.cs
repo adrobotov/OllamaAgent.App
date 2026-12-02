@@ -57,16 +57,26 @@ public sealed class AgentOrchestrator(IOllamaClient ollama, AgentTools tools, in
     }
 
     public async Task<ToolResult> RetryToolAsync(ChatToolCall call, CancellationToken cancellationToken = default)
+        => (await ExecuteStepAsync(call, cancellationToken)).Result;
+
+    /// <summary>
+    /// Runs a single tool call through its full lifecycle: argument validation, approval notice, the
+    /// cancellable execution itself and the matching completion, cancellation or failure report.
+    /// </summary>
+    /// <param name="completedCalls">
+    /// When supplied, identical calls already made during this run are answered from the cache instead of
+    /// being executed again; this is what stops the model from looping on the same tool call.
+    /// </param>
+    private async Task<ToolStepOutcome> ExecuteStepAsync(ChatToolCall call, CancellationToken cancellationToken, Dictionary<string, string>? completedCalls = null)
     {
-        var displayArgument = ToolArgumentParser.GetDisplayArgument(call.Arguments);
         var startedAt = DateTimeOffset.UtcNow;
+        var displayArgument = ToolArgumentParser.GetDisplayArgument(call.Arguments);
         Report(new(call.Id, call.Name, displayArgument, ToolExecutionStatus.Started, startedAt));
 
         if (!ToolArgumentParser.TryGetArgument(call.Arguments, out var argument, out var argumentError))
         {
-            Report(new(call.Id, call.Name, displayArgument, ToolExecutionStatus.Failed,
-                startedAt, DateTimeOffset.UtcNow, Error: argumentError));
-            return new ToolResult(false, argumentError!);
+            Report(new(call.Id, call.Name, displayArgument, ToolExecutionStatus.Failed, startedAt, DateTimeOffset.UtcNow, Error: argumentError));
+            return new ToolStepOutcome(new ToolResult(false, argumentError!), false, false);
         }
 
         if (tools.RequiresApproval(call.Name, argument))
@@ -75,28 +85,39 @@ public sealed class AgentOrchestrator(IOllamaClient ollama, AgentTools tools, in
         var step = BeginStep(call.Id, cancellationToken);
         try
         {
-            var result = await tools.ExecuteAsync(call.Name, argument, step.Token);
+            var repeated = false;
+            ToolResult result;
+            var signature = $"{call.Name}\n{argument}";
+            if (completedCalls is not null && completedCalls.TryGetValue(signature, out var cachedOutput))
+            {
+                result = new ToolResult(true, cachedOutput);
+                repeated = true;
+            }
+            else
+            {
+                result = await tools.ExecuteAsync(call.Name, argument, step.Token);
+                if (completedCalls is not null) completedCalls[signature] = result.Output;
+            }
+
             if (step.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
             {
-                Report(new(call.Id, call.Name, argument, ToolExecutionStatus.Cancelled,
-                    startedAt, DateTimeOffset.UtcNow, result.Output));
-                return result;
+                Report(new(call.Id, call.Name, argument, ToolExecutionStatus.Cancelled, startedAt, DateTimeOffset.UtcNow,
+                    string.IsNullOrWhiteSpace(result.Output) ? "Шаг отменён пользователем." : result.Output));
+                return new ToolStepOutcome(result, true, repeated);
             }
-            Report(new(call.Id, call.Name, argument,
-                result.Success ? ToolExecutionStatus.Completed : ToolExecutionStatus.Failed,
+
+            Report(new(call.Id, call.Name, argument, result.Success ? ToolExecutionStatus.Completed : ToolExecutionStatus.Failed,
                 startedAt, DateTimeOffset.UtcNow, result.Output, result.Success ? null : result.Output));
-            return result;
+            return new ToolStepOutcome(result, false, repeated);
         }
         catch (OperationCanceledException) when (step.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
-            Report(new(call.Id, call.Name, argument, ToolExecutionStatus.Cancelled,
-                startedAt, DateTimeOffset.UtcNow, "Шаг отменён пользователем."));
+            Report(new(call.Id, call.Name, argument, ToolExecutionStatus.Cancelled, startedAt, DateTimeOffset.UtcNow, "Шаг отменён пользователем."));
             throw;
         }
         catch (Exception ex)
         {
-            Report(new(call.Id, call.Name, argument, ToolExecutionStatus.Failed,
-                startedAt, DateTimeOffset.UtcNow, Error: ex.Message));
+            Report(new(call.Id, call.Name, argument, ToolExecutionStatus.Failed, startedAt, DateTimeOffset.UtcNow, Error: ex.Message));
             throw;
         }
         finally
@@ -104,6 +125,10 @@ public sealed class AgentOrchestrator(IOllamaClient ollama, AgentTools tools, in
             EndStep(call.Id, step);
         }
     }
+
+    /// <param name="Cancelled">The step was cancelled on its own while the run itself kept going.</param>
+    /// <param name="Repeated">The tool was not executed again because the same call already ran in this run.</param>
+    private sealed record ToolStepOutcome(ToolResult Result, bool Cancelled, bool Repeated);
 
     public async Task<string> RetryToolAndContinueAsync(string model, IList<ChatMessage> history, ChatToolCall call, CancellationToken cancellationToken = default)
     {
@@ -188,58 +213,12 @@ public sealed class AgentOrchestrator(IOllamaClient ollama, AgentTools tools, in
                 foreach (var call in response.ToolCalls)
                 {
                     SetState(AgentRunState.ExecutingTool);
-                    var startedAt = DateTimeOffset.UtcNow;
-                    var displayArgument = ToolArgumentParser.GetDisplayArgument(call.Arguments);
-                    Report(new(call.Id, call.Name, displayArgument, ToolExecutionStatus.Started, startedAt));
+                    var step = await ExecuteStepAsync(call, cancellationToken, executedCalls);
+                    if (step.Cancelled) throw new OperationCanceledException("Tool step cancelled.", cancellationToken);
+                    repeated |= step.Repeated;
+                    lastOutput = step.Result.Output;
 
-                    if (!ToolArgumentParser.TryGetArgument(call.Arguments, out var argument, out var argumentError))
-                    {
-                        Report(new(call.Id, call.Name, displayArgument, ToolExecutionStatus.Failed,
-                            startedAt, DateTimeOffset.UtcNow, Error: argumentError));
-                        var errorMessage = new ChatMessage(MessageRole.Tool, argumentError!, DateTimeOffset.Now, call.Name, ToolCallId: call.Id);
-                        history.Add(errorMessage);
-                        MessageAdded?.Invoke(this, errorMessage);
-                        lastOutput = argumentError!;
-                        continue;
-                    }
-
-                    var signature = $"{call.Name}\n{argument}";
-                    if (tools.RequiresApproval(call.Name, argument))
-                        Report(new(call.Id, call.Name, argument, ToolExecutionStatus.AwaitingApproval, startedAt));
-                    var step = BeginStep(call.Id, cancellationToken);
-                    ToolResult result;
-                    try
-                    {
-                        if (executedCalls.TryGetValue(signature, out var previousOutput))
-                        {
-                            result = new ToolResult(true, previousOutput);
-                            repeated = true;
-                        }
-                        else
-                        {
-                            result = await tools.ExecuteAsync(call.Name, argument, step.Token);
-                            executedCalls[signature] = result.Output;
-                        }
-                        if (step.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
-                            throw new OperationCanceledException("Tool step cancelled.", step.Token);
-                        Report(new(call.Id, call.Name, argument, result.Success ? ToolExecutionStatus.Completed : ToolExecutionStatus.Failed, startedAt, DateTimeOffset.UtcNow, result.Output, result.Success ? null : result.Output));
-                    }
-                    catch (OperationCanceledException) when (step.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
-                    {
-                        Report(new(call.Id, call.Name, argument, ToolExecutionStatus.Cancelled, startedAt, DateTimeOffset.UtcNow, "Шаг отменён пользователем."));
-                        throw;
-                    }
-                    catch (Exception ex)
-                    {
-                        Report(new(call.Id, call.Name, argument, ToolExecutionStatus.Failed, startedAt, DateTimeOffset.UtcNow, Error: ex.Message));
-                        throw;
-                    }
-                    finally
-                    {
-                        EndStep(call.Id, step);
-                    }
-                    lastOutput = result.Output;
-                    var toolMessage = new ChatMessage(MessageRole.Tool, result.Output, DateTimeOffset.Now, call.Name, ToolCallId: call.Id);
+                    var toolMessage = new ChatMessage(MessageRole.Tool, step.Result.Output, DateTimeOffset.Now, call.Name, ToolCallId: call.Id);
                     history.Add(toolMessage);
                     MessageAdded?.Invoke(this, toolMessage);
                 }
