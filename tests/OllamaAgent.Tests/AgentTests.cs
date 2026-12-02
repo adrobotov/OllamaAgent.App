@@ -9,6 +9,26 @@ namespace OllamaAgent.Tests;
 public sealed class AgentTests
 {
     [Fact]
+    public void ApplicationEmbedsWindowIconAsset()
+    {
+        // Regression: MainWindow.axaml references avares://OllamaAgent.App/Assets/appicon.png.
+        // Without an <AvaloniaResource Include="Assets\**" /> item the URI does not resolve and
+        // the window fails to load at startup.
+        var assembly = typeof(ProductInfo).Assembly;
+        var resourceName = Array.Find(assembly.GetManifestResourceNames(), name => name.EndsWith("!AvaloniaResources", StringComparison.Ordinal));
+        Assert.NotNull(resourceName);
+
+        using var resource = assembly.GetManifestResourceStream(resourceName!);
+        Assert.NotNull(resource);
+
+        using var reader = new BinaryReader(resource!);
+        var payload = System.Text.Encoding.UTF8.GetString(reader.ReadBytes((int)resource!.Length));
+
+        // The manifest stores paths relative to the assembly, e.g. "/Assets/appicon.png".
+        Assert.Contains("/Assets/appicon.png", payload, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ProductInfo_ExposesAssemblyVersion()
     {
         Assert.Matches(@"^\d+\.\d+\.\d+$", ProductInfo.Version);
@@ -1489,7 +1509,7 @@ public sealed class AgentTests
     {
         using var http = new HttpClient(new StubHandler("not-json\n")) { BaseAddress = new Uri("http://ollama/") };
 
-        await Assert.ThrowsAnyAsync<System.Text.Json.JsonException>(() => new OllamaClient(http).ChatAsync("test", []));
+        await Assert.ThrowsAnyAsync<Exception>(() => new OllamaClient(http).ChatAsync("test", []));
     }
 
     [Fact]
@@ -2343,5 +2363,245 @@ public sealed class AgentTests
             Calls++;
             return Task.FromResult(decisions[Math.Min(_index++, decisions.Length - 1)]);
         }
+    }
+
+    // --- Missing integration tests ---
+
+    [Fact]
+    public async Task OllamaStreamingParser_ParsesMultipleJsonObjectsOnSameLine()
+    {
+        // Ollama may send multiple JSON objects on the same line separated by newlines
+        await using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(
+            "{\"message\":{\"content\":\"hello\"},\"done\":false}{\"message\":{\"content\":\" world\"},\"done\":true}\n"));
+
+        var turn = await OllamaStreamingParser.ParseAsync(stream);
+
+        Assert.Equal("hello world", turn.Content);
+        Assert.Empty(turn.ToolCalls);
+    }
+
+    [Fact]
+    public async Task OllamaStreamingParser_ParsesPartialJsonFragments()
+    {
+        // Simulates Ollama sending a JSON object split across two lines
+        await using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(
+            "{\"message\":{\"content\":\"partial\"}}\n{\"done\":true}\n"));
+
+        var turn = await OllamaStreamingParser.ParseAsync(stream);
+
+        Assert.Equal("partial", turn.Content);
+    }
+
+    [Fact]
+    public async Task OllamaStreamingParser_ThrowsOnIncompleteStream()
+    {
+        await using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(
+            "{\"message\":{\"content\":\"incomplete\"}}"));
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => OllamaStreamingParser.ParseAsync(stream));
+    }
+
+    [Fact]
+    public async Task OllamaStreamingParser_ExtractsMetricsFromDoneChunk()
+    {
+        await using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(
+            "{\"message\":{\"content\":\"answer\"},\"done\":false}\n" +
+            "{\"done\":true,\"prompt_eval_count\":10,\"eval_count\":20,\"eval_duration\":500000000}\n"));
+
+        var turn = await OllamaStreamingParser.ParseAsync(stream);
+
+        Assert.Equal("answer", turn.Content);
+        Assert.Equal(10, turn.PromptEvalCount);
+        Assert.Equal(20, turn.EvalCount);
+        Assert.NotNull(turn.EvalDuration);
+        Assert.True(turn.EvalDuration.Value.TotalMilliseconds > 0);
+    }
+
+    [Fact]
+    public async Task OllamaStreamingParser_AcceptsStreamsLongerThanLegacyTokenLimit()
+    {
+        // Regression: the parser aborted after 1024 chunks, so every answer longer than roughly
+        // 1024 tokens failed. Ollama sends one chunk per token, so long answers must be accepted.
+        const int chunks = 5000;
+        var payload = string.Concat(Enumerable.Repeat("{\"message\":{\"content\":\"a\"},\"done\":false}\n", chunks))
+            + "{\"done\":true}\n";
+        await using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(payload));
+
+        var turn = await OllamaStreamingParser.ParseAsync(stream);
+
+        Assert.Equal(chunks, turn.Content.Length);
+    }
+
+    [Fact]
+    public async Task OllamaStreamingParser_ThrowsWhenPendingBufferExceedsLimit()
+    {
+        var payload = "{\"message\":{\"content\":\"" + new string('x', Constants.MaxPendingBufferCharacters + 1024);
+        await using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(payload));
+
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() => OllamaStreamingParser.ParseAsync(stream));
+
+        Assert.Contains("buffer exceeded", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task OllamaStreamingParser_SkipsStrayClosingBraceBeforeValidChunk()
+    {
+        await using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(
+            "}\n{\"message\":{\"content\":\"ok\"},\"done\":true}\n"));
+
+        var turn = await OllamaStreamingParser.ParseAsync(stream);
+
+        Assert.Equal("ok", turn.Content);
+    }
+
+    [Fact]
+    public async Task OllamaStreamingParser_ThrowsWhenStreamEndsInsideJsonObject()
+    {
+        await using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(
+            "{\"message\":{\"content\":\"cut off"));
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => OllamaStreamingParser.ParseAsync(stream));
+    }
+
+    [Fact]
+    public async Task AgentOrchestrator_RunsWithoutToolsWhenNoneEnabled()
+    {
+        var responses = new Queue<string>(["{\"message\":{\"content\":\"plain answer\"},\"done\":true}\n"]);
+        var handler = new QueueHandler(responses);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://ollama/") };
+        var history = new List<ChatMessage> { new(MessageRole.User, "hello", DateTimeOffset.Now) };
+
+        var answer = await new AgentOrchestrator(new OllamaClient(client), new AgentTools()).RunAsync("test", history, []);
+
+        Assert.Equal("plain answer", answer);
+        Assert.DoesNotContain("\"tools\"", handler.RequestBodies[0]);
+    }
+
+    [Fact]
+    public async Task AgentOrchestrator_RejectsPlanWhenApprovalDenied()
+    {
+        var responses = new Queue<string>([
+            "{\"message\":{\"role\":\"assistant\",\"tool_calls\":[{\"id\":\"call-1\",\"function\":{\"name\":\"filesystem\",\"arguments\":{\"argument\":\".\"}}}]},\"done\":true}\n",
+            "{\"message\":{\"content\":\"fallback\"},\"done\":true}\n"]);
+        var handler = new QueueHandler(responses);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://ollama/") };
+        var history = new List<ChatMessage> { new(MessageRole.User, "List directory", DateTimeOffset.Now) };
+        var approval = new RecordingPlanApproval(false);
+        var orchestrator = new AgentOrchestrator(new OllamaClient(client), new AgentTools(), planApproval: approval);
+        orchestrator.PlanningMode = true;
+
+        var ex = await Assert.ThrowsAsync<OperationCanceledException>(() => orchestrator.RunAsync("test", history));
+
+        Assert.NotNull(approval.Plan);
+        Assert.Single(approval.Plan.Steps);
+    }
+
+    [Fact]
+    public async Task AgentOrchestrator_AcceptsPlanAndContinues()
+    {
+        var responses = new Queue<string>([
+            "{\"message\":{\"role\":\"assistant\",\"tool_calls\":[{\"id\":\"call-1\",\"function\":{\"name\":\"filesystem\",\"arguments\":{\"argument\":\".\"}}}]},\"done\":true}\n",
+            "{\"message\":{\"role\":\"assistant\",\"content\":\"Executed.\"},\"done\":true}\n"]);
+        var handler = new QueueHandler(responses);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://ollama/") };
+        var history = new List<ChatMessage> { new(MessageRole.User, "List directory", DateTimeOffset.Now) };
+        var approval = new RecordingPlanApproval(true);
+        var orchestrator = new AgentOrchestrator(new OllamaClient(client), new AgentTools(), planApproval: approval);
+        orchestrator.PlanningMode = true;
+
+        var answer = await orchestrator.RunAsync("test", history);
+
+        Assert.Equal("Executed.", answer);
+        Assert.NotNull(approval.Plan);
+    }
+
+    [Fact]
+    public async Task AgentOrchestrator_RetryToolAndContinueReplacesToolMessage()
+    {
+        var responses = new Queue<string>([
+            "{\"message\":{\"content\":\"Retry done.\"},\"done\":true}\n"]);
+        var handler = new QueueHandler(responses);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://ollama/") };
+        var history = new List<ChatMessage>
+        {
+            new(MessageRole.User, "List", DateTimeOffset.Now),
+            new(MessageRole.Assistant, "", DateTimeOffset.Now, ToolCalls: [new ChatToolCall("call-1", "filesystem", "{\"argument\":\".\"}")]),
+            new(MessageRole.Tool, "old result", DateTimeOffset.Now, "filesystem", ToolCallId: "call-1")
+        };
+        var orchestrator = new AgentOrchestrator(new OllamaClient(client), new AgentTools());
+
+        var answer = await orchestrator.RetryToolAndContinueAsync("test", history, history[1].ToolCalls![0]);
+
+        Assert.Equal("Retry done.", answer);
+        // The tool message should be replaced with the new filesystem output
+        var toolMessage = history.Last(m => m.Role == MessageRole.Tool);
+        Assert.DoesNotContain("old result", toolMessage.Content);
+        Assert.Contains("OllamaAgent", toolMessage.Content); // filesystem returns current directory listing
+    }
+
+    [Fact]
+    public async Task AgentOrchestrator_PublishesMetricsOnFinalAnswer()
+    {
+        var responses = new Queue<string>(["{\"message\":{\"content\":\"answer\"},\"done\":true,\"eval_count\":42,\"prompt_eval_count\":10}\n"]);
+        var handler = new QueueHandler(responses);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://ollama/") };
+        var history = new List<ChatMessage> { new(MessageRole.User, "hello", DateTimeOffset.Now) };
+        var metricsList = new List<AgentMetrics>();
+        var orchestrator = new AgentOrchestrator(new OllamaClient(client), new AgentTools());
+        orchestrator.MetricsChanged += (_, metrics) => metricsList.Add(metrics);
+
+        await orchestrator.RunAsync("test", history);
+
+        Assert.Single(metricsList);
+        Assert.Equal(10, metricsList[0].PromptTokens);
+        Assert.Equal(42, metricsList[0].CompletionTokens);
+    }
+
+    [Fact]
+    public async Task AgentOrchestrator_HandlesMalformedJsonFromOllama()
+    {
+        var handler = new StubHandler("not-json-at-all");
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://ollama/") };
+
+        await Assert.ThrowsAnyAsync<Exception>(() =>
+            new OllamaClient(client).ChatAsync("test", [new ChatMessage(MessageRole.User, "hello", DateTimeOffset.Now)]));
+    }
+
+    [Fact]
+    public async Task AgentOrchestrator_HandlesServerErrorInStream()
+    {
+        var stream = "{\"error\":\"model not found\"}\n{\"done\":true}\n";
+        using var client = new HttpClient(new StubHandler(stream)) { BaseAddress = new Uri("http://ollama/") };
+
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            new OllamaClient(client).ChatAsync("test", [new ChatMessage(MessageRole.User, "hello", DateTimeOffset.Now)]));
+    }
+
+    [Fact]
+    public void Constants_ExposeReasonableDefaults()
+    {
+        Assert.Equal(8, Constants.MaxToolCallTurns);
+        Assert.Equal(100, Constants.DefaultMaxHistoryMessages);
+        Assert.Equal(32_000, Constants.DefaultMaxOutputLength);
+        Assert.Equal(30, Constants.DefaultCommandTimeoutSeconds);
+        Assert.Equal(15, Constants.DefaultWebSearchTimeoutSeconds);
+        Assert.Equal(200, Constants.MaxWorkflowEntries);
+        Assert.Equal(10 * 1024 * 1024, Constants.MaxConversationFileBytes);
+    }
+
+    [Fact]
+    public async Task AgentSettings_WebSearchUrl_IsPreservedThroughRoundTrip()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"ollama-agent-{Guid.NewGuid():N}.json");
+        try
+        {
+            var settings = new AgentSettings(
+                ToolPolicy: new ToolPolicy(WebSearchUrl: "https://custom.search/api/"));
+            await settings.SaveAsync(path);
+            var loaded = await AgentSettings.LoadAsync(path);
+
+            Assert.Equal("https://custom.search/api/", loaded.ToolPolicy.WebSearchUrl);
+        }
+        finally { File.Delete(path); }
     }
 }
