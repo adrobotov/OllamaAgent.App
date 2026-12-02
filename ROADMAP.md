@@ -30,7 +30,7 @@
 | 2 | ~~**Обрыв стриминга** на ~1024 токенах — `MaxTokenCount = 1024` не сбрасывается; любой ответ длиннее падал с `InvalidDataException`~~ | `OllamaStreamingParser.cs` | ✅ Заменено на лимит буфера 1 МБ; тест на 5 000 чанков проходит. |
 | 3 | ~~**Иконка не резолвится** — `Icon="avares://..."` в XAML, но `Assets/` не были включены в `AvaloniaResource`~~ | `MainWindow.axaml`, `OllamaAgent.App.csproj` | ✅ `AvaloniaResource` + `ApplicationIcon` добавлены; регрессия покрыта `ApplicationEmbedsWindowIconAsset`. |
 | 4 | ~~**Синхронный `await using` в `SaveValueAsync`** — `DisposeAsync()` без `ConfigureAwait(false)` постит continuation в SyncContext, убивая тестовый хост на Windows~~ | `ConversationStore.cs`, `Project.cs`, `AgentSettings.cs`, `AgentTools.cs` | ✅ Заменено на синхронный `using var` для локальных файлов. |
-| 5 | **Незакоммиченный рефакторинг** — изменённые/удалённые файлы, неотслеживаемые директории (`Domain/`, `UI/`, `Assets/`). Риск потери работы. | Рабочая копия | ⚠️ Требует коммита (см. «Следующий шаг»). |
+| 5 | ~~**Незакоммиченный рефакторинг** — изменённые/удалённые файлы, неотслеживаемые директории (`Domain/`, `UI/`, `Assets/`)~~ | Рабочая копия | ✅ Закоммичено и отправлено в `mos-hub` и `origin` (этап 0). |
 
 ---
 
@@ -59,14 +59,33 @@
 
 ---
 
-### Этап 1. Надёжность протокола (0,5–1 день)
+### Этап 1. Надёжность протокола (0,5–1 день) — ✅ ВЫПОЛНЕН
 
-| # | Задача | Файлы |
+| # | Задача | Файлы | Статус |
+|---|---|---|---|
+| 1.1 | Ограничить таймауты транспорта вместо `Timeout.InfiniteTimeSpan` | `Constants.cs`, `HttpClientProvider.cs`, `AgentRuntimeFactory.cs`, `IdleTimeoutStream.cs` | ✅ См. примечание ниже. |
+| 1.2 | Ограничить чтение тела HTTP-ошибки в `EnsureSuccessAsync` (защита от OOM) | `OllamaClient.cs` | ✅ Лимит 4096 символов + суффикс `…[truncated]`. |
+| 1.3 | Вынести `ExecuteStepAsync` из `AgentOrchestrator.RunAsync` и `RetryToolAsync` в один метод | `AgentOrchestrator.cs` | ✅ Убрано 46 строк дублей, поведение сохранено. |
+| 1.4 | Закрыть пустой пункт интеграционных тестов: «запрос без tools» | `AgentTests.cs` | ✅ Уже покрыт (`RunsWithoutToolsWhenNoneEnabled`, `StopsRepeatedToolCallsWithFinalAnswer`); добавлено 7 тестов на таймауты. |
+
+**Примечание к 1.1.** Свойств `SocketsHttpHandler.ResponseHeadersReadTimeout` и `ReadDataTimeout` в .NET 10 **нет** — задача в исходной формулировке невыполнима (dotnet/runtime#36268 не закрыт). Реализовано доступными средствами, все четыре границы конечны:
+
+| Граница | Значение | Механизм |
 |---|---|---|
-| 1.1 | Добавить `SocketsHttpHandler.ResponseHeadersReadTimeout` / `ReadDataTimeout` вместо `Timeout.InfiniteTimeSpan` в `AgentRuntimeFactory` | `AgentRuntimeFactory.cs` |
-| 1.2 | Ограничить чтение тела HTTP-ошибки в `EnsureSuccessAsync` (защита от OOM) | `OllamaClient.cs` |
-| 1.3 | Вынести `ExecuteStepAsync` из `AgentOrchestrator.RunAsync` и `RetryToolAsync` в один метод (убрать дубль ~50 строк) | `AgentOrchestrator.cs` |
-| 1.4 | Закрыть пустой пункт интеграционных тестов: «запрос без tools» | `AgentTests.cs` |
+| Установка соединения | 10 с | `SocketsHttpHandler.ConnectTimeout` |
+| Ожидание HTTP-заголовков | 5 мин | связанный `CancellationTokenSource.CancelAfter` в `OllamaClient.SendAsync` (Ollama молчит, пока грузит модель) |
+| Пауза между байтами тела | 2 мин | `IdleTimeoutStream` — лимит на одно чтение, не на весь стрим |
+| Общее время запроса | 60 мин | `HttpClient.Timeout` вместо `InfiniteTimeSpan` |
+
+Превышение паузы чтения/ожидания заголовков даёт `TimeoutException` (повтор не выполняется), отмена пользователем остаётся `OperationCanceledException`.
+
+**Готово — проверено:**
+- `dotnet build OllamaAgent.slnx --configuration Release` → 0 ошибок, 0 предупреждений
+- `dotnet test OllamaAgent.slnx --configuration Release` → 206 зелёных
+- `dotnet format OllamaAgent.slnx --verify-no-changes` → exit 0
+- Тесты проверяются мутацией: с отключённым `IdleTimeoutStream.Wrap` падают 2 теста.
+
+**Следующий шаг:** этап 3 — вынести `ViewModel` из `MainWindow` (декомпозиция UI).
 
 ---
 
@@ -74,8 +93,8 @@
 
 | # | Задача | Файлы |
 |---|---|---|
-| 2.1 | Интеграционный тест: один и несколько tool calls | `AgentTests.cs` |
-| 2.2 | Интеграционный тест: выбранный набор tools | `AgentTests.cs` |
+| 2.1 | ~~Интеграционный тест: один и несколько tool calls~~ — закрыто на этапе 1 (`ExecutesModelToolCallBeforeFinalAnswer`, `ExecutesAllToolCallsFromSingleResponse`) | `AgentTests.cs` |
+| 2.2 | ~~Интеграционный тест: выбранный набор tools~~ — закрыто на этапе 1 (`SendsOnlyEnabledTools`) | `AgentTests.cs` |
 | 2.3 | Разбить `AgentTests.cs` по зонам (ToolPolicy, Orchestrator, Streaming, ConversationStore, …) | `tests/` |
 | 2.4 | Coverage gate в CI (старт — 60% lines) | `.github/workflows/test.yml` |
 | 2.5 | Заменить глухие `catch { }` в UI-обработчиках на логирование (`ModelManager`/`ConversationManager` удалены на этапе 0; остались `catch` в `MainWindow.axaml.cs`) | `UI/MainWindow.axaml.cs` |
@@ -124,23 +143,26 @@
 
 ## Тестовая стратегия
 
-### Unit-тесты (199 тестов, `AgentTests.cs`)
+### Unit-тесты (206 запусков из 171 метода, `AgentTests.cs` и др.)
 
-| Область | Кол-во | Статус |
+Числа в таблице — методы; `[Theory]` разворачиваются в несколько запусков.
+
+| Область | Методов | Статус |
 |---|---|---|
-| AgentTools | 67 | ✅ |
+| AgentTools | 63 | ✅ |
 | AgentOrchestrator | 27 | ✅ |
 | ConversationStore | 20 | ✅ |
+| OllamaStreamingParser | 10 | ✅ (включая длинный поток в 5 000 чанков) |
 | AgentSettings | 9 | ✅ |
+| OllamaClient | 9 | ✅ (+2 на таймауты заголовков и тела) |
 | ToolApprovalPolicy | 7 | ✅ |
-| OllamaClient | 7 | ✅ |
-| OllamaStreamingParser | 6 | ✅ (но не покрывает длинный поток) |
+| IdleTimeoutStream | 4 | ✅ |
 | WorkflowJournal | 3 | ✅ |
 | ProjectStore | 3 | ✅ |
 | ChatHistoryActions | 2 | ✅ |
 | FileAppLogger | 2 | ✅ |
 | MarkdownRenderer | 2 | ✅ |
-| Прочее | 12 | ✅ |
+| Прочее (runtime, factory, provider, assets, constants) | 10 | ✅ |
 
 ### Integration-тесты
 
@@ -150,8 +172,9 @@
 | Серверная ошибка и malformed JSON | ✅ |
 | Отмена запроса | ✅ |
 | Retry временных сетевых ошибок | ✅ |
-| Один и несколько tool calls | ❌ |
-| Запрос без tools и с выбранным набором tools | ❌ |
+| Один и несколько tool calls | ✅ (`ExecutesModelToolCallBeforeFinalAnswer`, `ExecutesAllToolCallsFromSingleResponse`) |
+| Запрос без tools и с выбранным набором tools | ✅ (`RunsWithoutToolsWhenNoneEnabled`, `SendsOnlyEnabledTools`) |
+| Зависший сервер: без заголовков / без байтов тела | ✅ (`OllamaClient_TimesOut*`) |
 
 ### Acceptance-сценарий
 
