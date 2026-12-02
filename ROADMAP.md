@@ -1,292 +1,323 @@
 # Roadmap
 
-План развития Ollama Agent. Текущая версия: `v0.4.1`.
+План развития Ollama Agent — кроссплатформенного desktop-агента на C#/.NET 10 и Avalonia для локальных моделей Ollama.
+
+Текущая версия: **v0.4.1**
+Текущий статус: **сборка зелёная** (199 тестов, 0 ошибок, 0 предупреждений).
+
+---
 
 ## Текущее состояние
 
-Проект является рабочим MVP desktop-агента на C#/.NET и Avalonia для локальных моделей Ollama.
+### Что работает на HEAD (`95c6ba7`)
 
-Уже реализовано:
-
-- чат с Ollama через streaming API;
-- tool-calling с обработкой нескольких вызовов инструментов;
-- инструменты файловой системы, процессов, shell-команд, Git/GitHub и web search;
-- Markdown и LaTeX-рендеринг;
-- timeout, отмена и ограничение выполнения внешних процессов;
-- выбор доступных tools в UI;
-- базовые unit/integration-тесты;
-- GitHub Actions для build, test и release;
-- self-contained релизы для Windows x64, Linux x64 и macOS ARM64.
-
-Основное ограничение MVP: инструменты выполняются с правами текущего пользователя. До расширения автоматизации необходимо реализовать подтверждение опасных операций, allowlist и ограничения файловой системы.
-
-## Приоритеты
-
-### Начатый этап: основа политики инструментов
-
-- Добавлены `ToolPolicy` и контракт `IToolApproval`; настроенные ограничения проверяются через `AgentTools.ExecuteAsync`.
-- Добавлены проверки разрешённых каталогов, reparse points, имени команды и ограничения возвращаемого вывода.
-- Исправлена передача идентификатора `web_search` из UI через `CheckBox.Tag`.
-- Добавлена модель `AgentSettings` с JSON load/save и тестом round-trip.
-- Полный прогон предыдущего этапа `dotnet test OllamaAgent.slnx`: 18 тестов прошли.
-
-В продолжении этапа добавлены безопасные defaults для filesystem, запрет shell-композиции и чтение файлов потоково с ограничением результата. `MainWindow` теперь загружает `AgentSettings`, передаёт policy и показывает диалог подтверждения для tools, включённых в `ConfirmationRequiredTools`. `UnrestrictedTools` по умолчанию отключён; unrestricted/developer mode включается явно в настройках.
-
-Этап безопасности пока не завершён: approval policy и UI поддерживают `Allow once`, `Always allow` и `Reject`; описания и обработчики tools собраны в едином registry. Команды запускаются напрямую через `ProcessStartInfo.ArgumentList`; shell-композиция и незакрытые кавычки отклоняются. Проверка путей не является изолированной sandbox и требует дополнительных тестов, включая платформенные особенности и гонки замены ссылок.
-
-Фаза 0 (v0.3.1): shell полностью исключён из `command`/`terminal` и git-инструментов; `Always allow` привязан к операции (подкоманда git, исполняемый файл или точная команда); запись файлов и запуск `command`/`terminal`/`build`/`project_test` требуют подтверждения по умолчанию; allowlist команд по умолчанию пуст; git-глобалы `-c`, `--config-env`, `--exec-path`, `--upload-pack`, `--receive-pack` запрещены, а `-C`, `--git-dir`, `--work-tree` и `--output` проверяются на выход за разрешённые каталоги; аргументы разбираются по правилам Windows/Unix, сравнение путей платформенное. Полный прогон: `dotnet test OllamaAgent.slnx`, 142 теста.
-
-Фаза 1 (v0.3.2): полная история сообщений больше не обрезается; для запроса к модели строится ограниченное окно с экстрактивной суммаризацией выпавших пользовательских сообщений; `ConversationDocument` хранит `ProjectId`, `Title`, `CreatedAt`, `UpdatedAt` и `SchemaVersion = 2` с миграцией legacy-массивов; имена новых диалогов уникальны за счёт GUID; загрузка ограничена 10 МБ; запись сериализована и атомарна; экспорт и импорт сохраняют метаданные; переключение проекта ожидает отмены активного запуска, а выбор диалога защищён от гонок. Полный прогон: `dotnet test OllamaAgent.slnx`, 152 теста.
-
-Фаза 2 (план v0.4.0): инструменты получили типизированные JSON-схемы вместо строки `argument`; ошибки аргументов возвращаются модели как tool-результат и не прерывают запуск; tool-сообщения хранят `ToolCallId`, а карточки вызовов восстанавливаются из истории; ответ Ollama стримится в UI с индикатором токенов и скорости; повтор шага обновляет историю и продолжает ход модели; workflow-журнал пишет только терминальные записи, загружается при старте и синхронизирует запись. Полный прогон: `dotnet test OllamaAgent.slnx`, 162 теста.
-
-Фаза 3 (релиз v0.4.0): добавлен composition root `AgentRuntimeFactory` и `AgentRuntime`, которые создают `HttpClient`, `OllamaClient`, `AgentTools` и `AgentOrchestrator` под текущий проект и освобождают ресурсы при переключении проекта и закрытии окна; пути приложения вынесены в `AppPaths`; введено структурное NDJSON-логирование `IAppLogger`/`FileAppLogger` без записи аргументов и вывода инструментов; версия продукта централизована в `Directory.Build.props`; включены анализаторы и `TreatWarningsAsErrors`, проверка `dotnet format --verify-no-changes`, покрытие в CI, контрольные суммы релизов и сверка тега с версией. Полный прогон: `dotnet test OllamaAgent.slnx`, 167 тестов.
-
-Фаза 4 (v0.4.1): git-подкоманды ограничены allowlist; hooks отключены через `core.hooksPath`; запрещены `-c`, `--config-env`, `--exec-path`, `--upload-pack`, `--receive-pack`, `--exec`, `--ext-diff` и `--textconv`; `diff`/`show`/`log` выполняются с `--no-ext-diff --no-textconv`; `project_analyzer` и `project_docs_search` не переходят по символическим ссылкам; `toolchain` и `build` принимают только известные инструменты; `Always allow` не сохраняется для `command`, `terminal`, `build`, `project_test` и write-подкоманд git. Полный прогон: `dotnet test OllamaAgent.slnx`, 181 тест.
-
-Полный прогон после этого этапа: `dotnet test OllamaAgent.slnx`, 33 теста.
-
-Следующий шаг: полноценное подключение сохранения настроек приложения в OS-specific каталоге и обработка ошибок Ollama.
-
-Обработка Ollama-протокола усилена: HTTP-ошибки включают тело ответа в `HttpRequestException`, server-level `error` и незавершённые streaming-ответы отклоняются, malformed JSON пробрасывается как `JsonException`.
-
-Сохранение настроек теперь устойчиво к повреждённому JSON, `WorkingDirectory` преобразуется в filesystem policy, а `MainWindow` использует эти настройки при создании tools.
-
-Оркестратор публикует состояния `Connecting`, `Generating`, `ExecutingTool`, `Completed` и `Failed`; UI отображает их через `ConnectionStatus`. Регрессии покрыты тестами.
-
-`AgentSettings` теперь валидирует endpoint, timeout и размер истории. Оркестратор ограничивает число сообщений перед каждым запросом к Ollama, сохраняя только хвост истории.
-
-Web search теперь поддерживает cancellation и внутренний timeout, очищает HTML, ограничивает размер результата и маркирует ответ как `[Untrusted external content]`.
-
-Добавлено окно настроек, подключённое к существующей кнопке UI: endpoint, model, timeout, рабочая директория, размер истории и enabled tools проходят валидацию и сохраняются через `AgentSettings.SaveAsync` в OS-specific каталоге.
-
-Добавлена кнопка Stop: UI передаёт cancellation token в orchestrator, отменяет активный запрос и показывает отдельное сообщение об остановке.
-
-Добавлена одноразовая миграция старого глобального `conversation.json` в каталог Default-проекта без перезаписи существующего диалога.
-
-Добавлен поиск по диалогам текущего проекта: по отображаемому имени и содержимому сообщений, с фильтром в sidebar.
-
-Разговоры теперь сохраняются в OS-specific каталоге через атомарный JSON round-trip, восстанавливаются при старте и включают tool-call metadata. UI показывает карточки вызовов и результатов инструментов, а orchestrator публикует добавленные сообщения через `MessageAdded`.
-
-Sidebar теперь перечисляет сохранённые разговоры, новый диалог получает отдельный файл, а выбор разговора восстанавливает его историю. Tool-карточки визуально отделяют имя/аргументы вызова от результата.
-
-Для разговоров добавлены переименование, удаление и экспорт JSON через системный Save dialog; операции доступны из sidebar и используют общий `ConversationStore`.
-
-Добавлен импорт внешнего JSON через системный Open dialog; каждый импорт получает уникальный файл и не перезаписывает существующие разговоры.
-
-Добавлен первый срез проектов: рабочая директория оформлена как `Project`, создан `ProjectStore` с автоматическим `Default`-проектом, разговоры размещаются в каталоге проекта и сохраняют `ProjectId`. Tool policy и working directory процессов ограничиваются корнем текущего проекта; старые JSON-массивы сообщений продолжают загружаться.
-
-Добавлен UI выбора и создания проектов: sidebar загружает проекты из `ProjectStore`, новый проект выбирает существующую рабочую папку, а переключение меняет каталог разговоров и ограничения инструментов.
-
-Список разговоров теперь показывает первый пользовательский запрос как display name, нормализует переносы строк, ограничивает длину и пропускает повреждённые JSON-файлы.
-
-Файловые JSON-операции используют `ConfigureAwait(false)`, поэтому синхронная загрузка стартовых данных из конструктора окна больше не блокирует UI continuation и не вызывает deadlock.
-
-Следующий шаг: улучшить метаданные диалогов и tool UX.
-
-1. Безопасность выполнения инструментов.
-2. Надёжность Ollama-протокола и отмена запросов.
-3. Тестируемая архитектура и разделение слоёв.
-4. Настройки и сохранение разговоров.
-5. Улучшение пользовательского интерфейса.
-6. Расширение tools и workflow.
-7. Наблюдаемость, качество CI/CD и выпуск релизов.
-
-## Версия `v0.2.0` — безопасный и управляемый агент
-
-### Безопасность инструментов
-
-- [x] Ввести `ToolPolicy` с настройками `Enabled`, `RequiresConfirmation`, allowlist команд, разрешённых директорий, сетевого доступа, timeout и максимального размера вывода.
-- [x] Ввести единый registry описаний и обработчиков tools.
-- [x] Добавить подтверждение опасных операций перед выполнением.
-- [x] Реализовать режимы `Allow once`, `Always allow` и `Reject`.
-- [x] Добавить allowlist команд; произвольный shell не должен быть разрешён по умолчанию.
-- [x] Нормализовать пути и запретить выход из разрешённых директорий через `..` и symbolic links.
-- [x] Ограничить размер читаемых файлов и stdout/stderr.
-- [x] Добавить безопасное поведение для неизвестных tools и некорректных аргументов.
-
-### Надёжность Ollama
-
-- [x] Выделить интерфейс `IOllamaClient`.
-- [x] Отделить streaming parser от HTTP-транспорта.
-- [x] Обработать ошибки: Ollama недоступна, модель отсутствует, HTTP timeout, отмена, malformed JSON и серверная ошибка.
-- [x] Добавить кнопку Stop и корректную отмену активной генерации.
-- [x] Показывать состояния `Connecting`, `Generating`, `Executing tool`, `Completed` и `Failed`.
-- [x] Ограничить размер истории и добавить стратегию сворачивания старых сообщений.
-
-### Настройки
-
-- [x] Вынести endpoint Ollama, модель, timeout и рабочую директорию в `AgentSettings`.
-- [x] Добавить настройки включённых tools и политики подтверждения.
-- [x] Сохранять настройки в OS-specific каталоге приложения.
-
-### Критерии готовности `v0.2.0`
-
-- Опасная команда не выполняется без подтверждения.
-- Инструмент не может выйти за пределы разрешённой директории.
-- Timeout и отмена не оставляют работающих процессов.
-- Пользователь может остановить генерацию.
-- Сетевые и streaming-ошибки не приводят к падению UI.
-- Критические политики безопасности покрыты тестами.
-
-## Версия `v0.3.0` — удобный ежедневный клиент
-
-### Сохранение данных
-
-- [x] Добавить список разговоров.
-- [x] Сохранять историю сообщений, заголовки, модель и время создания.
-- [x] Реализовать новый чат, переименование, удаление и восстановление разговора.
-- [x] Выбрать хранилище: JSON для простого MVP или SQLite при необходимости поиска и тегов.
-- [x] Добавить миграции формата сохранённых данных.
-
-### Chat UX
-
-- [x] Добавить поиск по истории.
-- [x] Добавить повторную генерацию и редактирование последнего сообщения.
-- [x] Показывать длительность ответа и текущий статус.
-- [x] Добавить копирование отдельных блоков кода.
-- [x] Улучшить подсветку синтаксиса и обработку длинных строк.
-- [ ] Добавить fallback для неподдерживаемого LaTeX и безопасную обработку HTML.
-
-### Tool UX
-
-- [x] Отображать карточку каждого tool-вызова.
-- [x] Показывать входные параметры, статус, длительность, результат и ошибку.
-- [x] Отображать понятное состояние ожидания подтверждения.
-
-## Версия `v0.4.0` — расширенные агентские возможности
-
-### Workflow и планирование
-
-- [x] Добавить режим: модель сначала формирует план, пользователь его подтверждает.
-- [x] Выполнять шаги плана последовательно.
-- [x] Запрашивать подтверждение перед каждым опасным шагом.
-- [x] Поддержать отмену и повтор отдельного шага.
-- [x] Сохранять журнал выполнения workflow.
-
-### Новые инструменты
-
-- [x] Проектный анализатор: bounded read-only структура проекта, поиск `.csproj`/`.sln`/`.slnx` и безопасный анализ `.csproj` без запуска процессов.
-- [x] Запускать `dotnet test` для выбранного project/solution только после approval, с ограничением пути и без произвольных аргументов.
-- [x] Git-инструменты разделены на read-only (`status`, `diff`, `log`, `branch`, `show`) и write-операции; `add`, `commit`, `push`, `reset` и `checkout` требуют подтверждения с preview команды.
-- [ ] Поиск и индексирование локальной документации.
-- [x] Выполнить bounded read-only поиск по текстовой документации и исходникам в пределах policy.
-- [x] Улучшить web search: timeout, отмена, ограничение результата, очистка HTML и маркировка внешнего контента как недоверенного.
-- [ ] Определить стабильный API расширений tools.
-
-## Версия `v1.0.0` — стабильный публичный релиз
-
-К выпуску 1.0 должны быть готовы:
-
-- [x] политика безопасности включена по умолчанию;
-- [ ] стабильная схема настроек и миграции данных;
-- [ ] восстановление сессий после перезапуска;
-- [ ] полная обработка отмены, timeout и сетевых ошибок;
-- [ ] тесты критической бизнес-логики и acceptance-сценарии;
-- [ ] проверенная матрица публикации для поддерживаемых платформ;
-- [ ] подписанные артефакты, checksums и SBOM;
-- [ ] пользовательская и developer-документация;
-- [ ] отсутствие известных критических проблем безопасности.
-
-## Архитектурный план
-
-Постепенно разделить приложение на слои:
-
-```text
-src/
-  OllamaAgent.App/
-    UI/
-      MainWindow.axaml
-      MainWindow.axaml.cs
-      ViewModels/
-    Application/
-      AgentSession.cs
-      AgentOrchestrator.cs
-      ToolPolicyService.cs
-    Infrastructure/
-      OllamaClient.cs
-      ProcessRunner.cs
-      FileSystemService.cs
-      WebSearchClient.cs
-      GitService.cs
-    Domain/
-      ChatMessage.cs
-      ToolCall.cs
-      ToolDefinition.cs
-      AgentSettings.cs
-```
-
-Рекомендуемые интерфейсы:
-
-- `IOllamaClient`;
-- `IProcessRunner`;
-- `IFileSystemService`;
-- `IWebSearchClient`;
-- `IToolRegistry`;
-- `IToolApprovalService`;
-- `ISettingsStore`;
-- `IConversationStore`.
-
-UI не должен создавать бизнес-сервисы напрямую. Orchestrator не должен знать детали shell-команд, файловой системы и HTTP.
+- Чат с Ollama через streaming API с индикатором токенов и скорости.
+- 24 инструмента: файловая система, процессы, shell/терминал (через allowlist), Git/GitHub (read-only + write с approval), компиляторы, web search, анализатор проекта.
+- Расширенная политика безопасности: разрешённые каталоги, запрет shell-композиции, allowlist команд, `Always allow` по операции, запрет опасных git-флагов, отключение hooks.
+- Типизированные JSON-схемы аргументов инструментов.
+- Проекты и диалоги: `ConversationStore` с JSON round-trip, переименование, удаление, экспорт/импорт, поиск.
+- Workflow-журнал и подтверждение плана.
+- Окно настроек с валидацией; `AgentSettings` + `ToolPolicy`.
+- NDJSON-логирование.
+- CI: GitHub Actions (build, test, release), GitLab CI/CD (сверка тега, coverage, checksums, publish).
+- Self-contained релизы для Windows x64, Linux x64/ARM64, macOS ARM64/x64.
+
+### Что сломано в рабочей копии
+
+| # | Проблема | Файлы | Статус |
+|---|---|---|---|
+| 1 | ~~**25 ошибок компиляции** — мёртвые классы менеджеров (`MessageManager`, `ConversationManager`, `ProjectManager`, `ModelManager`, `RunManager`) не подключены; `ListBox.Children` не существует в Avalonia~~ | `src/OllamaAgent.App/UI/*.cs` | ✅ Менеджеры удалены, сборка зелёная. |
+| 2 | ~~**Обрыв стриминга** на ~1024 токенах — `MaxTokenCount = 1024` не сбрасывается; любой ответ длиннее падал с `InvalidDataException`~~ | `OllamaStreamingParser.cs` | ✅ Заменено на лимит буфера 1 МБ; тест на 5 000 чанков проходит. |
+| 3 | ~~**Иконка не резолвится** — `Icon="avares://..."` в XAML, но `Assets/` не были включены в `AvaloniaResource`~~ | `MainWindow.axaml`, `OllamaAgent.App.csproj` | ✅ `AvaloniaResource` + `ApplicationIcon` добавлены; регрессия покрыта `ApplicationEmbedsWindowIconAsset`. |
+| 4 | ~~**Синхронный `await using` в `SaveValueAsync`** — `DisposeAsync()` без `ConfigureAwait(false)` постит continuation в SyncContext, убивая тестовый хост на Windows~~ | `ConversationStore.cs`, `Project.cs`, `AgentSettings.cs`, `AgentTools.cs` | ✅ Заменено на синхронный `using var` для локальных файлов. |
+| 5 | **Незакоммиченный рефакторинг** — изменённые/удалённые файлы, неотслеживаемые директории (`Domain/`, `UI/`, `Assets/`). Риск потери работы. | Рабочая копия | ⚠️ Требует коммита (см. «Следующий шаг»). |
+
+---
+
+## Бэклог
+
+### Этап 0. Вернуть зелёную сборку (блокирует всё) — ✅ ВЫПОЛНЕН
+
+**Приоритет:** критический.
+
+| # | Задача | Файлы | Статус |
+|---|---|---|---|
+| 0.1 | Удалить 5 неиспользуемых менеджеров (`MessageManager`, `ConversationManager`, `ProjectManager`, `ModelManager`, `RunManager`) | `src/OllamaAgent.App/UI/*.cs` | ✅ |
+| 0.2 | Исправить `OllamaStreamingParser`: заменить `MaxTokenCount` на лимит размера буфера (1 MiB) | `OllamaStreamingParser.cs`, `Constants.cs` | ✅ |
+| 0.3 | Добавить тесты на регрессию парсера: 5 000 чанков, переполнение буфера, `depth < 0`, обрыв в середине JSON | `AgentTests.cs` | ✅ 4 теста |
+| 0.4 | Иконка: `<AvaloniaResource Include="Assets\**" />` + `<ApplicationIcon>` в csproj; регрессия на embedded-манифест | `OllamaAgent.App.csproj` | ✅ |
+| 0.5 | Очистить `artifacts/` (1.8 ГБ) и добавить `artifacts/` в `.gitignore` | `.gitignore` | ✅ |
+| 0.6 | Починить `await using` без `ConfigureAwait(false)` в файловых операциях (крэш тестового хоста на Windows) | `ConversationStore.cs`, `Project.cs`, `AgentSettings.cs`, `AgentTools.cs` | ✅ |
+
+**Готово — проверено:**
+- `dotnet build OllamaAgent.slnx --configuration Release` → 0 ошибок, 0 предупреждений
+- `dotnet test OllamaAgent.slnx --configuration Release` → 199 зелёных
+- `dotnet format OllamaAgent.slnx --verify-no-changes` → exit 0
+- `git diff --check` → exit 0
+
+**Следующий шаг:** закоммитить рефакторинг (`Domain/`, `UI/`, `Constants.cs`, `Assets/`, правки парсера и тесты) атомарными коммитами и удалить легаси-дубли в корне `src/OllamaAgent.App/`.
+
+---
+
+### Этап 1. Надёжность протокола (0,5–1 день)
+
+| # | Задача | Файлы |
+|---|---|---|
+| 1.1 | Добавить `SocketsHttpHandler.ResponseHeadersReadTimeout` / `ReadDataTimeout` вместо `Timeout.InfiniteTimeSpan` в `AgentRuntimeFactory` | `AgentRuntimeFactory.cs` |
+| 1.2 | Ограничить чтение тела HTTP-ошибки в `EnsureSuccessAsync` (защита от OOM) | `OllamaClient.cs` |
+| 1.3 | Вынести `ExecuteStepAsync` из `AgentOrchestrator.RunAsync` и `RetryToolAsync` в один метод (убрать дубль ~50 строк) | `AgentOrchestrator.cs` |
+| 1.4 | Закрыть пустой пункт интеграционных тестов: «запрос без tools» | `AgentTests.cs` |
+
+---
+
+### Этап 2. Тесты и покрытие (2 дня)
+
+| # | Задача | Файлы |
+|---|---|---|
+| 2.1 | Интеграционный тест: один и несколько tool calls | `AgentTests.cs` |
+| 2.2 | Интеграционный тест: выбранный набор tools | `AgentTests.cs` |
+| 2.3 | Разбить `AgentTests.cs` по зонам (ToolPolicy, Orchestrator, Streaming, ConversationStore, …) | `tests/` |
+| 2.4 | Coverage gate в CI (старт — 60% lines) | `.github/workflows/test.yml` |
+| 2.5 | Заменить глухие `catch { }` в UI-обработчиках на логирование (`ModelManager`/`ConversationManager` удалены на этапе 0; остались `catch` в `MainWindow.axaml.cs`) | `UI/MainWindow.axaml.cs` |
+
+---
+
+### Этап 3. Декомпозиция без изменения поведения (3–5 дней)
+
+| # | Задача | Файлы |
+|---|---|---|
+| 3.1 | `CommunityToolkit.Mvvm` + `MainViewModel` / `ConversationViewModel` / `ProjectViewModel` / `SettingsViewModel`; `MainWindow` → тонкий слой над VM | `UI/ViewModels/`, `MainWindow.axaml.cs` |
+| 3.2 | DI через `Microsoft.Extensions.DependencyInjection` вместо ручного `new` в конструкторе окна | `Program.cs`, `App.axaml.cs` |
+| 3.3 | Разделить `AgentTools` на `Tools/FileSystem*`, `Tools/Git*`, `Tools/Web*`, `Tools/Build*` + отдельный `GitCommandPolicy`; реестр — `IToolRegistry` | `Domain/AgentTools.cs` → `Tools/*.cs` |
+| 3.4 | Убрать легаси-поле `argument` из `ToolArgumentParser` (или задокументировать срок жизни) | `Domain/Models.cs` |
+| 3.5 | Зафиксировать рефакторинг: `Domain/`, `UI/`, `Constants.cs`, новые тесты | — |
+
+**Критерий:** ни одного файла > 400 строк; поведение не менялось (все тесты зелёные).
+
+---
+
+### Этап 4. Функциональность (2–3 недели)
+
+| # | Задача | Статус |
+|---|---|---|
+| 4.1 | Fallback LaTeX + безопасная обработка HTML (хвост v0.3.0) | ❌ |
+| 4.2 | Индекс локальной документации (SQLite FTS) вместо линейного скана `project_docs_search` | ❌ |
+| 4.3 | Стабильный API расширений: `IToolPlugin` + регистрация схем | ❌ |
+| 4.4 | Восстановление сессии: активный проект/диалог/позиция скролла | ❌ |
+| 4.5 | `SchemaVersion` + миграции для `AgentSettings` | ❌ |
+
+---
+
+### Этап 5. Путь к v1.0 (1–2 недели)
+
+| # | Задача | CI-задача |
+|---|---|---|
+| 5.1 | Acceptance-проект на `Avalonia.Headless` по 7-шаговому сценарию | — |
+| 5.2 | Dependency-vulnerability scan (`dotnet audit`) | ❌ |
+| 5.3 | Smoke test опубликованных архивов | ❌ |
+| 5.4 | SBOM (`CycloneDX`) | ❌ |
+| 5.5 | Подпись артефактов | ❌ |
+| 5.6 | Авто-changelog из conventional commits | ❌ |
+| 5.7 | Пользовательская документация (README, SECURITY.md, CONTRIBUTING.md) | — |
+
+---
 
 ## Тестовая стратегия
 
-### Unit-тесты
+### Unit-тесты (199 тестов, `AgentTests.cs`)
 
-- [x] streaming JSON parser;
-- [x] tool registry и definitions;
-- [x] tool policy;
-- [x] проверка путей;
-- [x] allowlist команд;
-- [x] ограничение вывода;
-- [x] timeout и cancellation;
-- [x] state machine orchestrator;
-- [x] сворачивание истории;
-- [x] сериализация настроек.
+| Область | Кол-во | Статус |
+|---|---|---|
+| AgentTools | 67 | ✅ |
+| AgentOrchestrator | 27 | ✅ |
+| ConversationStore | 20 | ✅ |
+| AgentSettings | 9 | ✅ |
+| ToolApprovalPolicy | 7 | ✅ |
+| OllamaClient | 7 | ✅ |
+| OllamaStreamingParser | 6 | ✅ (но не покрывает длинный поток) |
+| WorkflowJournal | 3 | ✅ |
+| ProjectStore | 3 | ✅ |
+| ChatHistoryActions | 2 | ✅ |
+| FileAppLogger | 2 | ✅ |
+| MarkdownRenderer | 2 | ✅ |
+| Прочее | 12 | ✅ |
 
 ### Integration-тесты
 
-- [x] успешный streaming через fake HTTP server;
-- [ ] один и несколько tool calls;
-- [x] серверная ошибка и malformed JSON;
-- [x] отмена запроса;
-- [x] retry временных сетевых ошибок;
-- [ ] запрос без tools и с выбранным набором tools.
+| Сценарий | Статус |
+|---|---|
+| Успешный streaming через fake HTTP | ✅ |
+| Серверная ошибка и malformed JSON | ✅ |
+| Отмена запроса | ✅ |
+| Retry временных сетевых ошибок | ✅ |
+| Один и несколько tool calls | ❌ |
+| Запрос без tools и с выбранным набором tools | ❌ |
 
 ### Acceptance-сценарий
 
-1. Запустить приложение.
-2. Подключиться к Ollama.
-3. Отправить сообщение и получить streaming-ответ.
-4. Выполнить безопасный tool.
-5. Запросить опасный tool и отказать в выполнении.
-6. Остановить генерацию.
-7. Перезапустить приложение и восстановить историю.
+1. Запустить приложение → окно открывается, иконка видна.
+2. Подключиться к Ollama → `ConnectionStatus` показывает модели.
+3. Отправить сообщение → streaming-ответ, токены, скорость.
+4. Выполнить безопасный tool → карточка статуса, результат.
+5. Запросить опасный tool → диалог подтверждения, отказ.
+6. Остановить генерацию → `OperationCanceledException` обработан.
+7. Перезапустить → история и проекты восстановлены.
 
-## CI/CD и релизы
+---
 
-- [ ] Добавить `dotnet format --verify-no-changes`.
-- [ ] Включить .NET analyzers и dependency vulnerability scan.
-- [ ] Проверять `git diff --check`.
-- [ ] Публиковать coverage report.
-- [ ] Добавить smoke test опубликованных архивов.
-- [ ] Добавить Linux ARM64 и macOS x64, если они входят в целевую матрицу платформ.
-- [ ] Генерировать SHA-256 checksums.
-- [ ] Синхронизировать версию тега и версию приложения.
-- [ ] Добавить подпись артефактов и SBOM.
-- [ ] Автоматически формировать changelog.
+## CI/CD
 
-## Рекомендуемый порядок первых задач
+### GitHub Actions
 
-1. Вынести registry tools.
-2. Реализовать `IToolApprovalService`.
-3. Добавить проверку разрешённых директорий.
-4. Реализовать allowlist команд.
-5. Ограничить stdout/stderr и размер файлов.
-6. Добавить кнопку отмены генерации.
-7. Переработать обработку ошибок Ollama.
-8. Ввести `AgentSettings`.
-9. Добавить сохранение настроек.
-10. Написать integration-тесты отмены, malformed stream и серверных ошибок.
+| Задача | Статус |
+|---|---|
+| Build (restore, format, whitespace) | ✅ |
+| Test (xUnit + coverage) | ✅ |
+| Release (версия↔тег, 5 платформ, checksums) | ✅ |
+| `dotnet format --verify-no-changes` | ✅ |
+| `git diff --check` | ✅ |
+| Coverage report upload | ✅ |
+| .NET analyzers (дополнительные) | ❌ |
+| Dependency vulnerability scan | ❌ |
+| Smoke test архивов | ❌ |
+| Linux ARM64 + macOS x64 | ✅ |
+| SBOM и подпись артефактов | ❌ |
+| Авто-changelog | ❌ |
 
-Новые инструменты и автоматические действия не следует расширять до завершения этапа безопасности: иначе функциональность будет расти быстрее, чем контролируемость риска.
+### GitLab CI/CD
+
+| Задача | Статус |
+|---|---|
+| Build + test + coverage | ✅ |
+| `dotnet format --verify-no-changes` | ✅ |
+| `git diff --check` | ✅ |
+| Сверка тега с версией | ✅ |
+| Publish (tar.gz, zip, sha256, release) | ✅ |
+
+---
+
+## Архитектурный план
+
+### Текущая структура
+
+```
+```
+src/OllamaAgent.App/
+  Program.cs                       ← 21 строка
+  App.axaml(.cs)                   ← 26 + 23 строки
+  AgentOrchestrator.cs             ← 299 строк, дублирование шага с RetryToolAsync
+  OllamaClient.cs                  ← 103 строки
+  OllamaStreamingParser.cs         ← 164 строки
+  MarkdownRenderer.cs              ← 12 строк
+  Domain/
+    AgentTools.cs                  ← 1 168 строк, 24 инструмента
+    ConversationStore.cs           ← 210 строк
+    AgentSettings.cs               ← 63 строки
+    Project.cs                     ← 83 строки
+    WorkflowJournal.cs             ← 83 строки
+    Models.cs                      ← 48 строк
+    Constants.cs                   ← 39 строк
+    ChatHistoryActions.cs          ← 26 строк
+    AppPaths.cs                    ← 11 строк
+    PlanApproval.cs                ← 9 строк
+    ProductInfo.cs, KeyboardShortcuts.cs, IOllamaClient.cs
+  Application/
+    AgentRuntimeFactory.cs         ← 30 строк
+    AgentRuntime.cs                ← 25 строк
+  Infrastructure/
+    AppLogger.cs                   ← 45 строк
+    HttpClientProvider.cs          ← 21 строка
+  UI/
+    MainWindow.axaml(.cs)          ← 115 + 858 строк, бог-класс
+    SettingsWindow.cs              ← 145 строк
+    ProjectWindow.cs               ← 48 строк
+    MarkdownMessageControl.cs      ← 37 строк
+```
+
+> Менеджеры `MessageManager`, `ConversationManager`, `ProjectManager`, `ModelManager`,
+> `RunManager` удалены на этапе 0 как неиспользуемые дубли логики `MainWindow`.
+> Легаси-копии `icon.ico` / `icon.png` в корне проекта не используются (иконка берётся из `Assets/`).
+```
+
+### Целевая структура
+
+```
+src/OllamaAgent.App/
+  Program.cs
+  App.axaml(.cs)
+  MainWindow.axaml(.cs)          ← ~100 строк, только навигация и привязки
+  UI/
+    ViewModels/
+      MainViewModel.cs
+      ConversationViewModel.cs
+      ProjectViewModel.cs
+      SettingsViewModel.cs
+    Controls/
+      MarkdownMessageControl.cs
+  Application/
+    AgentRuntimeFactory.cs
+    AgentRuntime.cs
+  Domain/
+    ChatMessage.cs, Models.cs, Constants.cs, AppPaths.cs, PlanApproval.cs, ChatHistoryActions.cs
+    AgentSettings.cs
+    ConversationStore.cs
+    WorkflowJournal.cs
+    Project.cs
+    ToolPolicy.cs
+  Tools/
+    IToolRegistry.cs
+    FileSystemTools.cs
+    ProcessTools.cs
+    GitTools.cs
+    WebSearchTools.cs
+    BuildTools.cs
+  Infrastructure/
+    HttpClientProvider.cs
+    AppLogger.cs
+    OllamaClient.cs
+    OllamaStreamingParser.cs
+```
+
+### Рекомендуемые интерфейсы
+
+- `IOllamaClient` — ✅ (уже есть)
+- `IProcessRunner` — ❌ (нет, вызов `Process.Start` в `AgentTools`)
+- `IFileSystemService` — ❌ (нет, `AgentTools`)
+- `IWebSearchClient` — ❌ (нет, `AgentTools`)
+- `IToolRegistry` — ❌ (нет, статический словарь)
+- `IToolApprovalPrompt` — ❌ (нет, `UiToolApproval` в `MainWindow`)
+- `ISettingsStore` — ❌ (нет, `AgentSettings` + `File`)
+- `IConversationStore` — ❌ (нет, `ConversationStore` — статика)
+
+### Рекомендуемые пакеты
+
+- `CommunityToolkit.Mvvm` — MVVM-макро для `INotifyPropertyChanged`, `ObservableObject`, `RelayCommand`.
+- `Microsoft.Extensions.DependencyInjection` — DI-контейнер.
+- `Avalonia.Headless.XUnit` — headless-рендеринг для acceptance-тестов.
+
+---
+
+## История релизов
+
+| Версия | Дата | Ключевые изменения |
+|---|---|---|
+| v0.1.x | — | MVP: чат, streaming, базовые tools |
+| v0.2.0 | — | ToolPolicy, ToolApproval, политика безопасности |
+| v0.3.0 | — | Проекты, диалоги (CRUD), экспорт/импорт, workflow-журнал |
+| v0.3.1 | — | Shell исключён из command/terminal/git; Always allow по операции |
+| v0.3.2 | — | Ограниченное окно истории с суммаризацией, ConversationDocument v2 |
+| v0.4.0 | — | Типизированные схемы инструментов, AgentRuntime, NDJSON-логи, CI-вордгаты |
+| v0.4.1 | — | Git-allowlist, запрет опасных флагов, toolchain/build allowlist |
+
+---
+
+## Связанные файлы
+
+- `README.md` — документация пользователя.
+- `src/OllamaAgent.App/Directory.Build.props` — единый источник версии.
+- `.github/workflows/` — GitHub Actions (build, test, release).
+- `.gitlab-ci.yml` — GitLab CI/CD.
+
+---
+
+*Новые инструменты не следует добавлять до завершения Этапа 0: функциональность растёт быстрее, чем контролируемость риска.*
