@@ -53,7 +53,7 @@ public static class ProjectStore
     public static async Task<IReadOnlyList<Project>> LoadAsync(string path, CancellationToken cancellationToken = default)
     {
         if (!File.Exists(path)) return [];
-        await using var stream = File.OpenRead(path);
+        using var stream = File.OpenRead(path);
         var projects = await JsonSerializer.DeserializeAsync<List<Project>>(stream, Options, cancellationToken).ConfigureAwait(false) ?? [];
         return projects.Where(project => !string.IsNullOrWhiteSpace(project.Id)).ToArray();
     }
@@ -71,7 +71,7 @@ public static class ProjectStore
         var temporaryPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            await using (var stream = File.Create(temporaryPath))
+            using (var stream = File.Create(temporaryPath))
                 await JsonSerializer.SerializeAsync(stream, values, Options, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             File.Move(temporaryPath, path, overwrite: true);

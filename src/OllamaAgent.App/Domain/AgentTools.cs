@@ -741,7 +741,7 @@ public sealed class AgentTools : IDisposable
         if (Directory.Exists(path)) return new(true, string.Join(Environment.NewLine, Directory.EnumerateFileSystemEntries(path).Take(100)));
         if (File.Exists(path))
         {
-            await using var stream = File.OpenRead(path);
+            using var stream = File.OpenRead(path);
             using var reader = new StreamReader(stream);
             return new(true, await ReadLimitedAsync(reader, cancellationToken));
         }
@@ -756,7 +756,7 @@ public sealed class AgentTools : IDisposable
         if (path.Error is not null) return new(false, path.Error);
         if (!File.Exists(path.FullPath)) return new(false, $"File not found: {path.FullPath}");
         if (Directory.Exists(path.FullPath)) return new(false, $"Path is a directory, not a file: {path.FullPath}");
-        await using var stream = File.OpenRead(path.FullPath);
+        using var stream = File.OpenRead(path.FullPath);
         using var reader = new StreamReader(stream);
         return new(true, await ReadLimitedAsync(reader, cancellationToken));
     }
@@ -1260,7 +1260,8 @@ public sealed class AgentTools : IDisposable
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(_webSearchTimeout);
-        var json = await _http.GetStringAsync("https://api.duckduckgo.com/?q=" + Uri.EscapeDataString(query) + "&format=json&no_html=1", timeout.Token);
+        var baseUrl = _policy.WebSearchUrl ?? "https://api.duckduckgo.com/";
+        var json = await _http.GetStringAsync(baseUrl + "?q=" + Uri.EscapeDataString(query) + "&format=json&no_html=1", timeout.Token);
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
         if (root.TryGetProperty("RelatedTopics", out var relatedTopics))
@@ -1288,7 +1289,8 @@ public sealed record ToolPolicy(
     IReadOnlyList<string>? EnabledTools = null,
     int MaxOutputLength = 32_000,
     bool AllowNetwork = false,
-    bool UnrestrictedTools = false)
+    bool UnrestrictedTools = false,
+    string? WebSearchUrl = null)
 {
     public IReadOnlyList<string> AllowedDirectories { get; init; } = AllowedDirectories ?? [Environment.CurrentDirectory];
     public IReadOnlyList<string> AllowedCommandPrefixes { get; init; } = AllowedCommandPrefixes ?? [];

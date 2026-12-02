@@ -6,7 +6,7 @@ public sealed record WorkflowEntry(string CallId, string Name, ToolExecutionStat
 
 public sealed class WorkflowJournal
 {
-    private const int MaxEntries = 200;
+    private const int MaxEntries = Constants.MaxWorkflowEntries;
     private readonly string? _filePath;
     private readonly List<WorkflowEntry> _entries = [];
     private readonly object _sync = new();
@@ -77,7 +77,7 @@ public sealed class WorkflowJournal
         var body = execution.Status == ToolExecutionStatus.Failed ? execution.Error : execution.Output;
         if (string.IsNullOrWhiteSpace(body)) return execution.Status.ToString();
         body = body.Replace('\r', ' ').Replace('\n', ' ').Trim();
-        return body.Length > 240 ? body[..240] + "…" : body;
+        return body.Length > Constants.MaxWorkflowSummaryLength ? body[..Constants.MaxWorkflowSummaryLength] + "…" : body;
     }
 
     private void Persist(WorkflowEntry entry)

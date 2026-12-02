@@ -18,7 +18,7 @@ public sealed record ConversationDocument(
 public static class ConversationStore
 {
     public const int CurrentSchemaVersion = 2;
-    public const int MaxConversationFileBytes = 10 * 1024 * 1024;
+    public const int MaxConversationFileBytes = Constants.MaxConversationFileBytes;
 
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web) { WriteIndented = true };
     private static readonly SemaphoreSlim WriteLock = new(1, 1);
@@ -91,7 +91,7 @@ public static class ConversationStore
         var text = document.Messages.FirstOrDefault(message => message.Role == MessageRole.User)?.Content;
         if (string.IsNullOrWhiteSpace(text)) return Path.GetFileNameWithoutExtension(path);
         var normalized = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-        return normalized.Length <= 60 ? normalized : normalized[..57] + "...";
+        return normalized.Length <= Constants.MaxDisplayNameLength ? normalized : normalized[..Constants.MaxDisplayNameTruncatedLength] + "...";
     }
 
     public static async Task<IReadOnlyList<ConversationSummary>> ListSummariesAsync(string directory, CancellationToken cancellationToken = default)
@@ -163,23 +163,24 @@ public static class ConversationStore
         var temporaryPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            var stream = File.Create(temporaryPath);
-            try
+            // Synchronous Dispose: FileStream.DisposeAsync posts its continuation to the current
+            // SynchronizationContext, which deadlocks callers that block on these file operations.
+            using (var stream = File.Create(temporaryPath))
             {
                 await JsonSerializer.SerializeAsync(stream, value, Options, cancellationToken).ConfigureAwait(false);
-            }
-            finally
-            {
-                await stream.DisposeAsync().ConfigureAwait(false);
             }
             cancellationToken.ThrowIfCancellationRequested();
             File.Move(temporaryPath, path, overwrite: true);
         }
-        finally
+        catch
         {
             try { File.Delete(temporaryPath); }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
+            throw;
+        }
+        finally
+        {
             WriteLock.Release();
         }
     }

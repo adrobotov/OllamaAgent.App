@@ -4,7 +4,7 @@ namespace OllamaAgent.App;
 
 public enum AgentRunState { Connecting, Generating, ExecutingTool, Completed, Failed }
 
-public sealed class AgentOrchestrator(IOllamaClient ollama, AgentTools tools, int maxHistoryMessages = 100, IPlanApproval? planApproval = null, IAppLogger? logger = null)
+public sealed class AgentOrchestrator(IOllamaClient ollama, AgentTools tools, int maxHistoryMessages = Constants.DefaultMaxHistoryMessages, IPlanApproval? planApproval = null, IAppLogger? logger = null)
 {
     public event EventHandler<AgentRunState>? StateChanged;
     public event EventHandler<ChatMessage>? MessageAdded;
@@ -158,7 +158,7 @@ public sealed class AgentOrchestrator(IOllamaClient ollama, AgentTools tools, in
         try
         {
             var executedCalls = new Dictionary<string, string>();
-            for (var turn = 0; turn < 8; turn++)
+            for (var turn = 0; turn < Constants.MaxToolCallTurns; turn++)
             {
                 SetState(AgentRunState.Generating);
                 var response = await ollama.ChatTurnAsync(
@@ -274,7 +274,7 @@ public sealed class AgentOrchestrator(IOllamaClient ollama, AgentTools tools, in
 
     private IReadOnlyList<ChatMessage> BuildRequestWindow(IList<ChatMessage> history)
     {
-        var maximum = Math.Max(2, maxHistoryMessages);
+        var maximum = Math.Max(Constants.MinimumHistoryMessages, maxHistoryMessages);
         if (history.Count <= maximum) return history.ToArray();
 
         var start = history.Count - maximum;
@@ -297,8 +297,8 @@ public sealed class AgentOrchestrator(IOllamaClient ollama, AgentTools tools, in
             .Where(message => message.Role == MessageRole.User)
             .Select(message => message.Content.Replace('\r', ' ').Replace('\n', ' ').Trim())
             .Where(content => content.Length > 0)
-            .TakeLast(5)
-            .Select(content => content.Length <= 200 ? content : content[..200] + "…")
+            .TakeLast(Constants.MaxSummaryUserMessages)
+            .Select(content => content.Length <= Constants.MaxSummaryLength ? content : content[..Constants.MaxSummaryLength] + "…")
             .ToArray();
         return parts.Length == 0 ? "" : "Ранее в диалоге: " + string.Join(" | ", parts);
     }

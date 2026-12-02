@@ -44,7 +44,7 @@ public partial class MainWindow : Window
         ProductVersion.Text = $"Версия {ProductInfo.Version}";
         AddHandler(InputElement.KeyDownEvent, PromptKeyDown, RoutingStrategies.Tunnel);
         Opened += InitializeAsync;
-        Closed += (_, _) => _runtime?.Dispose();
+        Closing += (_, e) => { if (_runtime is not null) _runtime.Dispose(); };
     }
 
     private async void InitializeAsync(object? sender, EventArgs e)
@@ -197,17 +197,18 @@ public partial class MainWindow : Window
         if (string.IsNullOrEmpty(delta)) return;
         if (_streamingCard is null)
         {
-            _streamingText = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Brush("#E1E8F3"), FontFamily = new FontFamily("Consolas") };
+            _streamingText = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Brush("#C8D6E5"), FontFamily = new FontFamily("Consolas") };
             _streamingCard = new Border
             {
-                Background = Brush("#172333"),
-                BorderBrush = Brush("#2C3D52"),
+                Background = Brush("#101D27"),
+                BorderBrush = Brush("#3A594F"),
                 BorderThickness = new Avalonia.Thickness(1),
-                CornerRadius = new Avalonia.CornerRadius(12),
-                Padding = new Avalonia.Thickness(18),
+                CornerRadius = new Avalonia.CornerRadius(6),
+                Padding = new Avalonia.Thickness(10),
+                Margin = new Avalonia.Thickness(0, 4),
                 Child = new StackPanel
                 {
-                    Spacing = 6,
+                    Spacing = 4,
                     Children =
                     {
                         new TextBlock { Text = "OLLAMA · поток", Foreground = Brush("#83E0BF"), FontWeight = FontWeight.Bold },
@@ -276,38 +277,9 @@ public partial class MainWindow : Window
             return;
         }
 
-        var card = new Border { Background = Brush(message.Role switch { MessageRole.User => "#20324B", MessageRole.Tool => "#192B30", MessageRole.System => "#211D33", _ => "#172333" }), BorderBrush = Brush(message.Role switch { MessageRole.User => "#354D6B", MessageRole.Tool => "#2B4A45", MessageRole.System => "#4A3F6B", _ => "#2C3D52" }), BorderThickness = new Avalonia.Thickness(1), CornerRadius = new Avalonia.CornerRadius(12), Padding = new Avalonia.Thickness(18), HorizontalAlignment = HorizontalAlignment.Stretch, MaxWidth = 1000 };
-        var panel = new StackPanel { Spacing = 8 };
-        var header = new DockPanel(); header.Children.Add(new TextBlock
-        {
-            Text = message.Role switch { MessageRole.User => "ВЫ", MessageRole.Tool => "ИНСТРУМЕНТ", MessageRole.System => "СИСТЕМА", _ => "OLLAMA" },
-            Foreground = Brush(message.Role switch { MessageRole.User => "#A9C5FF", MessageRole.Tool => "#F0C477", MessageRole.System => "#C7B3F5", _ => "#83E0BF" }),
-            FontWeight = FontWeight.Bold
-        });
-        if (message.Role == MessageRole.User && ReferenceEquals(message, _history.LastOrDefault(x => x.Role == MessageRole.User)))
-        {
-            var edit = new Button { Content = "Изменить", FontSize = 11, Padding = new Avalonia.Thickness(8, 3) };
-            edit.Click += async (_, _) =>
-            {
-                ChatHistoryActions.EditLastUserMessage(_history, message.Content);
-                await RefreshMessagesAsync();
-                PromptBox.Text = message.Content;
-                PromptBox.Focus();
-            };
-            DockPanel.SetDock(edit, Dock.Right); header.Children.Add(edit);
-        }
-        if (message.Role == MessageRole.Assistant && ReferenceEquals(message, _history.LastOrDefault(x => x.Role == MessageRole.Assistant)))
-        {
-            var regenerate = new Button { Content = "Повторить", FontSize = 11, Padding = new Avalonia.Thickness(8, 3) };
-            regenerate.Click += async (_, _) => await RegenerateAsync();
-            DockPanel.SetDock(regenerate, Dock.Right); header.Children.Add(regenerate);
-        }
-        var copy = new Button { Content = "Копировать", FontSize = 11, Padding = new Avalonia.Thickness(8, 3), HorizontalAlignment = HorizontalAlignment.Right, Background = Brush("#24354A"), Foreground = Brush("#D4DEEF") }; copy.Click += async (_, _) => { var clipboard = TopLevel.GetTopLevel(this)?.Clipboard; if (clipboard is not null) { var transfer = new DataTransfer(); transfer.Add(DataTransferItem.CreateText(message.Content)); await clipboard.SetDataAsync(transfer); } };
-        DockPanel.SetDock(copy, Dock.Right); header.Children.Add(copy); panel.Children.Add(header);
-        if (message.Role == MessageRole.Tool && !string.IsNullOrWhiteSpace(message.ToolName))
-            panel.Children.Add(new TextBlock { Text = $"РЕЗУЛЬТАТ: {message.ToolName}", Foreground = Brush("#F0C477"), FontSize = 12, FontWeight = FontWeight.Bold });
-        panel.Children.Add(new MarkdownMessageControl(message.Content, CopyTextAsync));
-        card.Child = panel; Messages.Children.Add(card);
+        var card = CreateMessageCard(message);
+        card.Margin = new Avalonia.Thickness(0, 4);
+        Messages.Children.Add(card);
         if (persist) await SaveConversationAsync();
         Dispatcher.UIThread.Post(() => MessagesScroll.ScrollToEnd());
     }
@@ -767,6 +739,67 @@ public partial class MainWindow : Window
     }
 
     private static SolidColorBrush Brush(string value) => new(Color.Parse(value));
+
+    private Border CreateMessageCard(ChatMessage message)
+    {
+        var role = message.Role;
+        var card = new Border
+        {
+            Background = Brush(role switch { MessageRole.User => "#1A2A40", MessageRole.Tool => "#101D27", MessageRole.System => "#1A1530", _ => "#101D27" }),
+            BorderBrush = Brush(role switch { MessageRole.User => "#2B4A6B", MessageRole.Tool => "#3A594F", MessageRole.System => "#3A3060", _ => "#3A594F" }),
+            BorderThickness = new Avalonia.Thickness(1),
+            CornerRadius = new Avalonia.CornerRadius(6),
+            Padding = new Avalonia.Thickness(10),
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+
+        var panel = new StackPanel { Spacing = 4 };
+        var header = new DockPanel();
+
+        var roleLabel = role switch { MessageRole.User => "ВЫ", MessageRole.Tool => "ИНСТРУМЕНТ", MessageRole.System => "СИСТЕМА", _ => "OLLAMA" };
+        var roleColor = role switch { MessageRole.User => "#A9C5FF", MessageRole.Tool => "#F0C477", MessageRole.System => "#C7B3F5", _ => "#83E0BF" };
+        header.Children.Add(new TextBlock
+        {
+            Text = roleLabel,
+            Foreground = Brush(roleColor),
+            FontWeight = FontWeight.Bold
+        });
+
+        if (role == MessageRole.User && ReferenceEquals(message, _history.LastOrDefault(x => x.Role == MessageRole.User)))
+        {
+            var edit = new Button { Content = "Изменить", FontSize = 11, Padding = new Avalonia.Thickness(8, 3) };
+            edit.Click += async (_, _) =>
+            {
+                ChatHistoryActions.EditLastUserMessage(_history, message.Content);
+                await RefreshMessagesAsync();
+                PromptBox.Text = message.Content;
+                PromptBox.Focus();
+            };
+            DockPanel.SetDock(edit, Dock.Right);
+            header.Children.Add(edit);
+        }
+
+        if (role == MessageRole.Assistant && ReferenceEquals(message, _history.LastOrDefault(x => x.Role == MessageRole.Assistant)))
+        {
+            var regenerate = new Button { Content = "Повторить", FontSize = 11, Padding = new Avalonia.Thickness(8, 3) };
+            regenerate.Click += async (_, _) => await RegenerateAsync();
+            DockPanel.SetDock(regenerate, Dock.Right);
+            header.Children.Add(regenerate);
+        }
+
+        var copy = new Button { Content = "Копировать", FontSize = 11, Padding = new Avalonia.Thickness(8, 3), HorizontalAlignment = HorizontalAlignment.Right, Background = Brush("#24354A"), Foreground = Brush("#D4DEEF") };
+        copy.Click += async (_, _) => { var clipboard = TopLevel.GetTopLevel(this)?.Clipboard; if (clipboard is not null) { var transfer = new DataTransfer(); transfer.Add(DataTransferItem.CreateText(message.Content)); await clipboard.SetDataAsync(transfer); } };
+        DockPanel.SetDock(copy, Dock.Right);
+        header.Children.Add(copy);
+        panel.Children.Add(header);
+
+        if (role == MessageRole.Tool && !string.IsNullOrWhiteSpace(message.ToolName))
+            panel.Children.Add(new TextBlock { Text = $"РЕЗУЛЬТАТ: {message.ToolName}", Foreground = Brush("#F0C477"), FontSize = 12, FontWeight = FontWeight.Bold });
+
+        panel.Children.Add(new MarkdownMessageControl(message.Content, CopyTextAsync));
+        card.Child = panel;
+        return card;
+    }
 
     private void UpdateAgentState(AgentRunState state)
     {

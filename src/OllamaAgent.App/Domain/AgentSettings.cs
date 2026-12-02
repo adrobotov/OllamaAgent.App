@@ -18,7 +18,7 @@ public sealed record AgentSettings(
         if (!File.Exists(path)) return new();
         try
         {
-            await using var stream = File.OpenRead(path);
+            using var stream = File.OpenRead(path);
             return await JsonSerializer.DeserializeAsync<AgentSettings>(stream, cancellationToken: cancellationToken).ConfigureAwait(false) ?? new();
         }
         catch (JsonException) { return new(); }
@@ -40,9 +40,9 @@ public sealed record AgentSettings(
         return this with
         {
             OllamaEndpoint = endpoint,
-            CommandTimeoutSeconds = Math.Clamp(CommandTimeoutSeconds, 1, 3600),
-            MaxHistoryMessages = Math.Clamp(MaxHistoryMessages, 2, 1000),
-            ToolPolicy = ToolPolicy with { MaxOutputLength = Math.Clamp(ToolPolicy.MaxOutputLength, 1, 1_000_000) }
+            CommandTimeoutSeconds = Math.Clamp(CommandTimeoutSeconds, Constants.MinCommandTimeoutSeconds, Constants.MaxCommandTimeoutSeconds),
+            MaxHistoryMessages = Math.Clamp(MaxHistoryMessages, Constants.MinimumHistoryMessages, Constants.MaxHistoryMessagesForPolicy),
+            ToolPolicy = ToolPolicy with { MaxOutputLength = Math.Clamp(ToolPolicy.MaxOutputLength, Constants.MinMaxOutputLength, Constants.MaxMaxOutputLength) }
         };
     }
 
@@ -60,7 +60,7 @@ public sealed record AgentSettings(
         var temporaryPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            await using (var stream = File.Create(temporaryPath))
+            using (var stream = File.Create(temporaryPath))
                 await JsonSerializer.SerializeAsync(stream, this, new JsonSerializerOptions { WriteIndented = true }, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             File.Move(temporaryPath, path, overwrite: true);
