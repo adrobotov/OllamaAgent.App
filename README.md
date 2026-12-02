@@ -37,7 +37,7 @@
 
 - Готовые релизы: [GitHub Releases](https://github.com/adrobotov/OllamaAgent.App/releases) и [GitLab Releases (hub.mos.ru)](https://hub.mos.ru/avdrobotov/ollamaagent-app/-/releases).
 - `Build` и `Test` запускаются GitHub Actions для push в `master` и pull request.
-- Релиз создаётся автоматически при отправке тега вида `v0.4.0`; CI проверяет, что тег совпадает с версией в `Directory.Build.props`.
+- Релиз создаётся автоматически при отправке тега вида `v0.4.1`; CI проверяет, что тег совпадает с версией в `Directory.Build.props`.
 - Релиз содержит self-contained архивы для Windows x64, Linux x64/ARM64 и macOS ARM64/x64 вместе с файлами `.sha256`.
 - Для GitLab CI/CD на `hub.mos.ru` используется `.gitlab-ci.yml`: push и merge request запускают формат-проверку и тесты с покрытием, а тег `v*` публикует платформенные архивы, контрольные суммы и создаёт GitLab Release.
 
@@ -53,7 +53,12 @@
 - Список разрешённых команд по умолчанию пуст; `command` и `terminal` не смогут запускать произвольные исполняемые файлы, пока allowlist не настроен.
 - Запись файлов (`file_write`, `filesystem_write`) и запуск `command`, `terminal`, `build`, `project_test` требуют подтверждения.
 - `Always allow` привязывается к операции: подкоманде git (`git push`, `git reset`) или исполняемому файлу (`command dotnet`), а не ко всему инструменту.
-- Для git-алиаса запрещены глобальные опции, способные выполнить внешние программы (`-c`, `--config-env`, `--exec-path`, `--upload-pack`, `--receive-pack`), а `-C`, `--git-dir` и `--work-tree` проверяются на выход за разрешённые каталоги.
+- `Always allow` не сохраняется для высокорисковых операций: `command`, `terminal`, `build`, `project_test` и write-подкоманд git — они подтверждаются каждый раз.
+- Git-подкоманды ограничены allowlist; hooks отключены через `core.hooksPath`, алиасы и внешние команды блокируются.
+- Для git запрещены опции, способные выполнить внешние программы (`-c`, `--config-env`, `--exec-path`, `--upload-pack`, `--receive-pack`, `--exec`, `--ext-diff`, `--textconv`), а `-C`, `--git-dir` и `--work-tree` проверяются на выход за разрешённые каталоги.
+- `git diff`, `git show` и `git log` запускаются с `--no-ext-diff` и `--no-textconv`, чтобы не вызывать внешние diff-драйверы.
+- `toolchain` и `build` принимают только известные компиляторы и build-утилиты; произвольные исполняемые файлы и пути отклоняются.
+- `project_analyzer` и `project_docs_search` не переходят по символическим ссылкам, чтобы не читать файлы вне разрешённого каталога.
 - `web_search` работает только при явно включённом сетевом доступе в настройках.
 
 В настройках можно явно включить режим разработчика (`unrestricted tools`), который снимает часть этих ограничений; используйте его только для доверенных локальных сценариев. Инструменты всё равно выполняются с правами текущего пользователя и не являются sandbox.

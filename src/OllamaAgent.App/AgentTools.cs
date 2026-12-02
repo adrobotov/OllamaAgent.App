@@ -69,6 +69,45 @@ public sealed class AgentTools : IDisposable
         "--unset", "--unset-all", "--add", "--replace-all", "--rename-section", "--remove-section", "-e", "--edit"
     };
 
+    private static readonly HashSet<string> GitAllowedSubcommands = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "status", "diff", "log", "show", "branch", "tag", "remote", "config", "add", "commit", "push",
+        "reset", "checkout", "restore", "switch", "merge", "rebase", "cherry-pick", "revert", "rm", "mv",
+        "clone", "fetch", "pull", "init", "apply", "am", "clean", "stash", "worktree", "submodule",
+        "reflog", "rev-parse", "ls-files", "blame", "describe", "shortlog", "show-ref", "for-each-ref",
+        "cat-file", "grep", "gc", "prune"
+    };
+
+    private static readonly HashSet<string> GitForbiddenOptions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "--config-env", "--exec-path", "--upload-pack", "--receive-pack", "--exec", "--ext-diff",
+        "--textconv", "--open-files-in-pager", "--pager", "--editor", "--template", "--separate-git-dir", "--config"
+    };
+
+    private static readonly string[] GitForbiddenOptionPrefixes =
+    [
+        "--config-env=", "--exec-path=", "--upload-pack=", "--receive-pack=", "--exec=",
+        "--open-files-in-pager=", "--pager=", "--editor=", "--template=", "--separate-git-dir=", "--config="
+    ];
+
+    private static readonly HashSet<string> GitDiffLikeSubcommands = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "diff", "show", "log", "format-patch"
+    };
+
+    private static readonly string[] KnownBuildTools =
+    [
+        "dotnet", "msbuild", "cl", "gcc", "clang", "go", "rustc", "cargo", "javac", "node", "npm",
+        "python", "python3", "cmake", "make"
+    ];
+
+    private static readonly Lazy<string> EmptyHooksDirectory = new(() =>
+    {
+        var path = Path.Combine(AppPaths.ApplicationDirectory, "git-hooks-empty");
+        Directory.CreateDirectory(path);
+        return path;
+    });
+
     private static readonly ToolParameters EmptyParameters = new("object", new Dictionary<string, ToolProperty>(), []);
     private static readonly IReadOnlyDictionary<string, ToolParameters> Schemas = BuildSchemas();
 
@@ -188,6 +227,36 @@ public sealed class AgentTools : IDisposable
         }
 
         return name + " " + NormalizeKey(argument);
+    }
+
+    public static bool AllowsAlwaysApproval(string toolName, string argument)
+    {
+        var name = toolName.Trim().ToLowerInvariant();
+        if (name is "command" or "terminal" or "build" or "project_test") return false;
+
+        if (name is "git" or "github")
+        {
+            var tokens = TryParseArguments(GetStructuredArgument(argument, "arguments"));
+            if (tokens is null) return false;
+            var operation = GetGitOperation(tokens);
+            return operation.Subcommand is not null && !IsGitWriteOperation(operation.Subcommand, operation.Arguments);
+        }
+
+        if (name is "git_add" or "git_commit" or "git_push" or "git_reset" or "git_checkout") return false;
+
+        if (name.StartsWith("git_", StringComparison.Ordinal))
+        {
+            var tokens = TryParseArguments(GetStructuredArgument(argument, "arguments"));
+            if (tokens is not null && ContainsOutputOption(tokens)) return false;
+        }
+
+        if (name == "git_branch")
+        {
+            var tokens = TryParseArguments(GetStructuredArgument(argument, "arguments"));
+            return tokens is null || !IsBranchWrite(tokens);
+        }
+
+        return true;
     }
 
     public IReadOnlyList<ToolDefinition> Definitions => GetDefinitions(_policy.EnabledTools);
@@ -471,7 +540,15 @@ public sealed class AgentTools : IDisposable
             foreach (var entry in entries.Order(StringComparer.OrdinalIgnoreCase))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (Directory.Exists(entry))
+                FileAttributes attributes;
+                try { attributes = File.GetAttributes(entry); }
+                catch (IOException) { continue; }
+                catch (UnauthorizedAccessException) { continue; }
+
+                // Reparse points can resolve outside the allowed project root.
+                if (attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
+
+                if (attributes.HasFlag(FileAttributes.Directory))
                 {
                     var name = Path.GetFileName(entry);
                     if (name is ".git" or "bin" or "obj" or "node_modules") continue;
@@ -566,6 +643,7 @@ public sealed class AgentTools : IDisposable
         }
         if (requested.Length > 0)
         {
+            if (!IsKnownBuildTool(requested)) return new(false, $"Tool is not allowed: {requested}");
             var resolved = FindOnPath(requested);
             return resolved is null ? new(false, $"Tool is not available on PATH: {requested}") : await RunExecutableAsync(resolved, ["--version"], cancellationToken);
         }
@@ -585,6 +663,7 @@ public sealed class AgentTools : IDisposable
             var root = document.RootElement;
             var tool = root.GetProperty("tool").GetString()?.Trim();
             if (string.IsNullOrWhiteSpace(tool)) return new(false, "Build tool is required.");
+            if (!IsKnownBuildTool(tool)) return new(false, $"Build tool is not allowed: {tool}");
             var arguments = root.TryGetProperty("arguments", out var value) ? ParseArguments(value.GetString() ?? "") : [];
             var resolved = FindOnPath(tool);
             return resolved is null ? new(false, $"Build tool is not available on PATH: {tool}") : await RunExecutableAsync(resolved, arguments, cancellationToken);
@@ -625,6 +704,11 @@ public sealed class AgentTools : IDisposable
         }
         catch (Exception ex) { return new(false, ex.Message); }
     }
+
+    private static bool IsKnownBuildTool(string tool)
+        => !string.IsNullOrWhiteSpace(tool)
+            && tool.IndexOfAny([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar]) < 0
+            && KnownBuildTools.Contains(tool, StringComparer.OrdinalIgnoreCase);
 
     private static string? FindOnPath(string executable)
     {
@@ -790,11 +874,11 @@ public sealed class AgentTools : IDisposable
     {
         var tokens = TryParseArguments(GetStructuredArgument(argument, "arguments"));
         if (tokens is null) return Task.FromResult(new ToolResult(false, "Git argument contains an unclosed quote."));
-        var outputValidation = ValidateGitOutputOptions(tokens);
-        if (outputValidation is not null) return Task.FromResult(new ToolResult(false, outputValidation));
+        var validation = ValidateGitForbiddenOptions(tokens) ?? ValidateGitOutputOptions(tokens);
+        if (validation is not null) return Task.FromResult(new ToolResult(false, validation));
         var git = FindOnPath("git");
         if (git is null) return Task.FromResult(new ToolResult(false, "git executable is not available on PATH."));
-        return RunExecutableAsync(git, [subcommand, .. tokens], cancellationToken);
+        return RunExecutableAsync(git, BuildGitArguments([subcommand, .. tokens], subcommand), cancellationToken);
     }
 
     private Task<ToolResult> RunGitCommandAsync(string argument, CancellationToken cancellationToken)
@@ -803,12 +887,67 @@ public sealed class AgentTools : IDisposable
         if (tokens is null) return Task.FromResult(new ToolResult(false, "Git command contains an unclosed quote."));
         if (tokens.Count == 0) return Task.FromResult(new ToolResult(false, "Git command is required."));
 
-        var validation = ValidateGitGlobalOptions(tokens) ?? ValidateGitOutputOptions(tokens);
+        var operation = GetGitOperation(tokens);
+        if (operation.Subcommand is null)
+            return Task.FromResult(new ToolResult(false, "Git subcommand is required."));
+        if (!GitAllowedSubcommands.Contains(operation.Subcommand))
+            return Task.FromResult(new ToolResult(false, $"Git subcommand is not allowed: {operation.Subcommand}"));
+
+        var validation = ValidateGitForbiddenOptions(tokens)
+            ?? ValidateGitGlobalOptions(tokens)
+            ?? ValidateGitOutputOptions(tokens);
         if (validation is not null) return Task.FromResult(new ToolResult(false, validation));
 
         var git = FindOnPath("git");
         if (git is null) return Task.FromResult(new ToolResult(false, "git executable is not available on PATH."));
-        return RunExecutableAsync(git, tokens, cancellationToken);
+        return RunExecutableAsync(git, BuildGitArguments(tokens, operation.Subcommand), cancellationToken);
+    }
+
+    private static string? ValidateGitForbiddenOptions(IReadOnlyList<string> tokens)
+    {
+        foreach (var token in tokens)
+        {
+            if (token == "--") break;
+            if (GitForbiddenOptions.Contains(token)
+                || token == "-c"
+                || (token.Length > 1 && token[0] == '-' && token[1] == 'c' && !token.StartsWith("--", StringComparison.Ordinal)))
+                return $"Git option is not allowed: {token}";
+            foreach (var prefix in GitForbiddenOptionPrefixes)
+                if (token.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    return $"Git option is not allowed: {token}";
+        }
+
+        return null;
+    }
+
+    internal static List<string> BuildGitArguments(IReadOnlyList<string> arguments, string? subcommand)
+    {
+        var result = new List<string> { "-c", $"core.hooksPath={EmptyHooksDirectory.Value}" };
+        if (subcommand is null || !GitDiffLikeSubcommands.Contains(subcommand))
+        {
+            result.AddRange(arguments);
+            return result;
+        }
+
+        var separator = -1;
+        for (var index = 0; index < arguments.Count; index++)
+            if (arguments[index] == "--") { separator = index; break; }
+
+        if (separator < 0)
+        {
+            result.AddRange(arguments);
+            result.Add("--no-ext-diff");
+            result.Add("--no-textconv");
+        }
+        else
+        {
+            result.AddRange(arguments.Take(separator));
+            result.Add("--no-ext-diff");
+            result.Add("--no-textconv");
+            result.AddRange(arguments.Skip(separator));
+        }
+
+        return result;
     }
 
     private string? ValidateGitOutputOptions(IReadOnlyList<string> tokens)
@@ -1180,7 +1319,13 @@ public sealed class ToolApprovalPolicy(IToolApprovalPrompt prompt) : IToolApprov
         if (_alwaysAllowed.Contains(key)) return true;
 
         var decision = await prompt.PromptAsync(toolName, argument, cancellationToken);
-        if (decision == ToolApprovalDecision.AlwaysAllow) _alwaysAllowed.Add(key);
+        if (decision == ToolApprovalDecision.AlwaysAllow)
+        {
+            // High-risk operations are approved only for the current invocation.
+            if (!AgentTools.AllowsAlwaysApproval(toolName, argument)) return true;
+            _alwaysAllowed.Add(key);
+        }
+
         return decision != ToolApprovalDecision.Reject;
     }
 }

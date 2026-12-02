@@ -1,6 +1,6 @@
 # Roadmap
 
-План развития Ollama Agent. Текущая версия: `v0.4.0`.
+План развития Ollama Agent. Текущая версия: `v0.4.1`.
 
 ## Текущее состояние
 
@@ -41,6 +41,8 @@
 Фаза 2 (план v0.4.0): инструменты получили типизированные JSON-схемы вместо строки `argument`; ошибки аргументов возвращаются модели как tool-результат и не прерывают запуск; tool-сообщения хранят `ToolCallId`, а карточки вызовов восстанавливаются из истории; ответ Ollama стримится в UI с индикатором токенов и скорости; повтор шага обновляет историю и продолжает ход модели; workflow-журнал пишет только терминальные записи, загружается при старте и синхронизирует запись. Полный прогон: `dotnet test OllamaAgent.slnx`, 162 теста.
 
 Фаза 3 (релиз v0.4.0): добавлен composition root `AgentRuntimeFactory` и `AgentRuntime`, которые создают `HttpClient`, `OllamaClient`, `AgentTools` и `AgentOrchestrator` под текущий проект и освобождают ресурсы при переключении проекта и закрытии окна; пути приложения вынесены в `AppPaths`; введено структурное NDJSON-логирование `IAppLogger`/`FileAppLogger` без записи аргументов и вывода инструментов; версия продукта централизована в `Directory.Build.props`; включены анализаторы и `TreatWarningsAsErrors`, проверка `dotnet format --verify-no-changes`, покрытие в CI, контрольные суммы релизов и сверка тега с версией. Полный прогон: `dotnet test OllamaAgent.slnx`, 167 тестов.
+
+Фаза 4 (v0.4.1): git-подкоманды ограничены allowlist; hooks отключены через `core.hooksPath`; запрещены `-c`, `--config-env`, `--exec-path`, `--upload-pack`, `--receive-pack`, `--exec`, `--ext-diff` и `--textconv`; `diff`/`show`/`log` выполняются с `--no-ext-diff --no-textconv`; `project_analyzer` и `project_docs_search` не переходят по символическим ссылкам; `toolchain` и `build` принимают только известные инструменты; `Always allow` не сохраняется для `command`, `terminal`, `build`, `project_test` и write-подкоманд git. Полный прогон: `dotnet test OllamaAgent.slnx`, 181 тест.
 
 Полный прогон после этого этапа: `dotnet test OllamaAgent.slnx`, 33 теста.
 

@@ -1120,13 +1120,13 @@ public sealed class AgentTests
     }
 
     [Fact]
-    public async Task ToolApprovalPolicy_RemembersAlwaysAllowForExactCommand()
+    public async Task ToolApprovalPolicy_RemembersAlwaysAllowForExactPath()
     {
         var prompt = new QueueApproval(ToolApprovalDecision.AlwaysAllow);
         var approval = new ToolApprovalPolicy(prompt);
 
-        Assert.True(await approval.ConfirmAsync("command", "echo safe", CancellationToken.None));
-        Assert.True(await approval.ConfirmAsync("command", "echo safe", CancellationToken.None));
+        Assert.True(await approval.ConfirmAsync("filesystem", "{\"path\":\".\"}", CancellationToken.None));
+        Assert.True(await approval.ConfirmAsync("filesystem", "{\"path\":\".\"}", CancellationToken.None));
         Assert.Equal(1, prompt.Calls);
     }
 
@@ -1640,6 +1640,112 @@ public sealed class AgentTests
             allowed.Delete(true);
             outside.Delete(true);
         }
+    }
+
+    [Theory]
+    [InlineData("push --exec=calc")]
+    [InlineData("fetch --upload-pack=calc")]
+    [InlineData("diff --ext-diff")]
+    [InlineData("log --textconv")]
+    [InlineData("--exec-path=calc status")]
+    [InlineData("status --config-env=foo=bar")]
+    [InlineData("status -c core.pager=calc")]
+    public async Task AgentTools_RejectsDangerousGitOptionsAnywhere(string argument)
+    {
+        var result = await new AgentTools(approval: new RecordingApproval(true)).ExecuteAsync("git", argument);
+
+        Assert.False(result.Success);
+        Assert.Contains("not allowed", result.Output, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task AgentTools_RejectsUnknownGitSubcommand()
+    {
+        var result = await new AgentTools(approval: new RecordingApproval(true)).ExecuteAsync("git", "malicious-alias");
+
+        Assert.False(result.Success);
+        Assert.Contains("subcommand is not allowed", result.Output, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void AgentTools_BuildGitArgumentsDisablesHooksAndExternalDiff()
+    {
+        var arguments = AgentTools.BuildGitArguments(["diff", "--", "file.txt"], "diff");
+
+        Assert.Equal("-c", arguments[0]);
+        Assert.StartsWith("core.hooksPath=", arguments[1], StringComparison.Ordinal);
+        Assert.Contains("--no-ext-diff", arguments);
+        Assert.Contains("--no-textconv", arguments);
+        Assert.True(arguments.IndexOf("--no-ext-diff") < arguments.IndexOf("--"));
+    }
+
+    [Fact]
+    public async Task AgentTools_RejectsToolchainOutsideAllowlist()
+    {
+        var result = await new AgentTools().ExecuteAsync("toolchain", "{\"tool\":\"sh\"}");
+
+        Assert.False(result.Success);
+        Assert.Contains("not allowed", result.Output, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task AgentTools_RejectsBuildToolOutsideAllowlist()
+    {
+        var result = await new AgentTools(approval: new RecordingApproval(true))
+            .ExecuteAsync("build", "{\"tool\":\"sh\",\"arguments\":\"--version\"}");
+
+        Assert.False(result.Success);
+        Assert.Contains("not allowed", result.Output, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task AgentTools_ProjectDocsSearchDoesNotFollowDirectorySymlinks()
+    {
+        var root = Directory.CreateTempSubdirectory("ollama-agent-docs-root-");
+        var outside = Directory.CreateTempSubdirectory("ollama-agent-docs-outside-");
+        var link = Path.Combine(root.FullName, "linked");
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(outside.FullName, "secret.md"), "topsecret-marker");
+            try { Directory.CreateSymbolicLink(link, outside.FullName); }
+            catch (UnauthorizedAccessException) { return; }
+            catch (PlatformNotSupportedException) { return; }
+
+            var tools = new AgentTools(policy: new ToolPolicy(AllowedDirectories: [root.FullName]) { WorkingDirectory = root.FullName });
+            var result = await tools.ExecuteAsync("project_docs_search", "{\"query\":\"topsecret-marker\"}");
+
+            Assert.True(result.Success, result.Output);
+            Assert.DoesNotContain("topsecret-marker", result.Output);
+        }
+        finally
+        {
+            root.Delete(true);
+            outside.Delete(true);
+        }
+    }
+
+    [Fact]
+    public async Task ToolApprovalPolicy_DoesNotPersistAlwaysAllowForHighRiskOperations()
+    {
+        var prompt = new QueueApproval(ToolApprovalDecision.AlwaysAllow, ToolApprovalDecision.AlwaysAllow);
+        var policy = new ToolApprovalPolicy(prompt);
+
+        Assert.True(await policy.ConfirmAsync("command", "dotnet build", CancellationToken.None));
+        Assert.True(await policy.ConfirmAsync("command", "dotnet build", CancellationToken.None));
+
+        Assert.Equal(2, prompt.Calls);
+    }
+
+    [Fact]
+    public async Task ToolApprovalPolicy_PersistsAlwaysAllowForReadOnlyGit()
+    {
+        var prompt = new QueueApproval(ToolApprovalDecision.AlwaysAllow, ToolApprovalDecision.Reject);
+        var policy = new ToolApprovalPolicy(prompt);
+
+        Assert.True(await policy.ConfirmAsync("git", "status --short", CancellationToken.None));
+        Assert.True(await policy.ConfirmAsync("git", "status --short", CancellationToken.None));
+
+        Assert.Equal(1, prompt.Calls);
     }
 
     [Fact]

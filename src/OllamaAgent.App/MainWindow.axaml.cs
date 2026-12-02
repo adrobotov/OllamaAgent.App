@@ -812,7 +812,7 @@ public partial class MainWindow : Window
         private static Control BuildContent(string toolName, string argument, out Button allowOnce, out Button alwaysAllow, out Button reject)
         {
             allowOnce = new Button { Content = "Разрешить один раз", MinWidth = 130 };
-            alwaysAllow = new Button { Content = "Всегда разрешать", MinWidth = 130 };
+            alwaysAllow = new Button { Content = "Всегда разрешать", MinWidth = 130, IsVisible = AgentTools.AllowsAlwaysApproval(toolName, argument) };
             reject = new Button { Content = "Отклонить", MinWidth = 100 };
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8 };
             buttons.Children.Add(reject); buttons.Children.Add(allowOnce); buttons.Children.Add(alwaysAllow);
