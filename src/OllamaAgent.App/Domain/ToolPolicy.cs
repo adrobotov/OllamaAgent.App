@@ -49,7 +49,7 @@ public interface IToolApprovalPrompt
 /// </summary>
 /// <remarks>
 /// High-risk operations (command, terminal, build, project_test) bypass the cache because
-/// <see cref="AgentTools.AllowsAlwaysApproval"/> returns false for them, so they are approved per invocation.
+/// <see cref="ToolApprovalRules.AllowsAlwaysApproval"/> returns false for them, so they are approved per invocation.
 /// </remarks>
 public sealed class ToolApprovalPolicy(IToolApprovalPrompt prompt) : IToolApproval
 {

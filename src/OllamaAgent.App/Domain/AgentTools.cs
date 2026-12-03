@@ -48,124 +48,16 @@ public sealed class AgentTools : IDisposable
 
     public IReadOnlyList<string> Names => _registry.Keys.ToArray();
 
-    public static string BuildToolPreview(string name, string argument)
-    {
-        var display = name.ToLowerInvariant() switch
-        {
-            "command" or "terminal" => GetStructuredArgument(argument, "command"),
-            "web_search" => GetStructuredArgument(argument, "query"),
-            _ when name.StartsWith("git_", StringComparison.OrdinalIgnoreCase)
-                || name.Equals("git", StringComparison.OrdinalIgnoreCase)
-                || name.Equals("github", StringComparison.OrdinalIgnoreCase) => GetStructuredArgument(argument, "arguments"),
-            _ => argument
-        };
-        var trimmed = display.Trim();
-        var gitCommand = name.ToLowerInvariant() switch
-        {
-            "git_status" => "git status",
-            "git_diff" => "git diff",
-            "git_log" => "git log",
-            "git_branch" => "git branch",
-            "git_show" => "git show",
-            "git_add" => "git add",
-            "git_commit" => "git commit",
-            "git_push" => "git push",
-            "git_reset" => "git reset",
-            "git_checkout" => "git checkout",
-            "git" or "github" => "git",
-            "project_test" => "dotnet test",
-            _ => null
-        };
-        return gitCommand is null
-            ? $"Tool: {name}{Environment.NewLine}Argument: {trimmed}"
-            : $"Command: {gitCommand}{(trimmed.Length == 0 ? "" : " " + trimmed)}";
-    }
+    public static string BuildToolPreview(string name, string argument) => ToolApprovalRules.BuildToolPreview(name, argument);
 
     public bool RequiresApproval(string name) => RequiresApproval(name, "");
 
     public bool RequiresApproval(string name, string argument)
-    {
-        if (_policy.ConfirmationRequiredTools.Contains(name, StringComparer.OrdinalIgnoreCase)) return true;
+        => ToolApprovalRules.RequiresApproval(name, argument, _policy.ConfirmationRequiredTools);
 
-        if (name.Equals("git", StringComparison.OrdinalIgnoreCase) || name.Equals("github", StringComparison.OrdinalIgnoreCase))
-        {
-            var tokens = TryParseArguments(GetStructuredArgument(argument, "arguments"));
-            if (tokens is null) return false;
-            var operation = GitCommandPolicy.GetOperation(tokens);
-            return operation.Subcommand is not null && GitCommandPolicy.IsWriteOperation(operation.Subcommand, operation.Arguments);
-        }
+    public static string BuildApprovalKey(string toolName, string argument) => ToolApprovalRules.BuildApprovalKey(toolName, argument);
 
-        if (name.StartsWith("git_", StringComparison.OrdinalIgnoreCase))
-        {
-            var tokens = TryParseArguments(GetStructuredArgument(argument, "arguments"));
-            if (tokens is null) return false;
-            if (GitCommandPolicy.ContainsOutputOption(tokens)) return true;
-            if (name.Equals("git_branch", StringComparison.OrdinalIgnoreCase)) return GitCommandPolicy.IsBranchWrite(tokens);
-            return false;
-        }
-
-        return false;
-    }
-
-    public static string BuildApprovalKey(string toolName, string argument)
-    {
-        var name = toolName.Trim().ToLowerInvariant();
-        if (name is "git" or "github")
-        {
-            var tokens = TryParseArguments(GetStructuredArgument(argument, "arguments"));
-            var subcommand = tokens is null ? null : GitCommandPolicy.GetOperation(tokens).Subcommand;
-            return subcommand is null ? "git" : "git " + subcommand.ToLowerInvariant();
-        }
-
-        if (name.StartsWith("git_", StringComparison.Ordinal)) return name;
-
-        if (name is "command" or "terminal")
-        {
-            var command = GetStructuredArgument(argument, "command");
-            return name + " " + NormalizeKey(command);
-        }
-
-        if (name is "build")
-            return "build " + (TryGetJsonProperty(argument, "tool")?.ToLowerInvariant() ?? "");
-
-        if (name is "file_write" or "filesystem_write" or "file_read" or "filesystem" or "project_test")
-        {
-            var path = TryGetJsonProperty(argument, "path") ?? GetStructuredArgument(argument, "path");
-            return name + " " + NormalizeKey(path);
-        }
-
-        return name + " " + NormalizeKey(argument);
-    }
-
-    public static bool AllowsAlwaysApproval(string toolName, string argument)
-    {
-        var name = toolName.Trim().ToLowerInvariant();
-        if (name is "command" or "terminal" or "build" or "project_test") return false;
-
-        if (name is "git" or "github")
-        {
-            var tokens = TryParseArguments(GetStructuredArgument(argument, "arguments"));
-            if (tokens is null) return false;
-            var operation = GitCommandPolicy.GetOperation(tokens);
-            return operation.Subcommand is not null && !GitCommandPolicy.IsWriteOperation(operation.Subcommand, operation.Arguments);
-        }
-
-        if (name is "git_add" or "git_commit" or "git_push" or "git_reset" or "git_checkout") return false;
-
-        if (name.StartsWith("git_", StringComparison.Ordinal))
-        {
-            var tokens = TryParseArguments(GetStructuredArgument(argument, "arguments"));
-            if (tokens is not null && GitCommandPolicy.ContainsOutputOption(tokens)) return false;
-        }
-
-        if (name == "git_branch")
-        {
-            var tokens = TryParseArguments(GetStructuredArgument(argument, "arguments"));
-            return tokens is null || !GitCommandPolicy.IsBranchWrite(tokens);
-        }
-
-        return true;
-    }
+    public static bool AllowsAlwaysApproval(string toolName, string argument) => ToolApprovalRules.AllowsAlwaysApproval(toolName, argument);
 
     public IReadOnlyList<ToolDefinition> Definitions => GetDefinitions(_policy.EnabledTools);
 
@@ -472,9 +364,6 @@ public sealed class AgentTools : IDisposable
 
     /// <summary>Path guard handed to <see cref="GitCommandPolicy"/>: the error text, or null when allowed.</summary>
     private string? CheckAllowedPath(string path) => GetAllowedPath(path).Error;
-
-    private static string NormalizeKey(string value)
-        => string.Join(' ', value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).Trim();
 
     private string FormatExternalOutput(string output)
         => "[Untrusted external content]" + Environment.NewLine + _output.Limit(CleanExternalText(output));
