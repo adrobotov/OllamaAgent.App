@@ -3,32 +3,48 @@
 План развития Ollama Agent — кроссплатформенного desktop-агента на C#/.NET 10 и Avalonia для локальных моделей Ollama.
 
 Текущая версия: **v0.4.1**
-Текущий статус: **сборка зелёная** (207 тестов, 0 ошибок, 0 предупреждений). Этапы 0 и 1 закрыты, этап 3 начат (MVVM-слой + декомпозиция `AgentTools`).
+Текущий статус: **сборка зелёная** (208 тестов, 0 ошибок, 0 предупреждений). Этапы 0 и 1 закрыты, этап 3 закрыт кроме UI-слоя (3.1b).
 
 ---
 
 ## План на следующий рабочий день
 
-### Что уже сделано по этапу 3
+### Этап 3.3 завершён: `AgentTools.cs` 1333 → 303 строк
 
 | Шаг | Результат |
 |---|---|
-| 3.1a | ✅ `CommunityToolkit.Mvvm` 8.4.2 подключён; `UI/ViewModels/ConversationViewModel.cs` (45 строк) держит историю, путь, заголовок, `LoadVersion`. Покрытие — `ConversationViewModelTests`. |
-| 3.3 (начало) | ✅ `GitCommandPolicy.cs` (314), `ShellArgumentParser.cs` (187), `PathGuard.cs`, `ToolPolicy.cs`. `AgentTools.cs`: 1333 → 794 строк. |
+| 3.1a | ✅ `CommunityToolkit.Mvvm` 8.4.2; `UI/ViewModels/ConversationViewModel.cs` (45 строк) держит историю, путь, заголовок, `LoadVersion`. |
+| 3.3 | ✅ 10 новых классов в `Domain/`, `AgentTools.cs` — 303 строки, критерий «нет файлов > 400» для `Domain/` выполнен. |
+
+Извлечено из `AgentTools` (каждое — отдельным коммитом, все гейты зелёные перед каждым):
+
+| Класс | Строк | Что держит |
+|---|---|---|
+| `GitCommandPolicy` | 314 | классификация git-операций, allowlist подкоманд, запрет флагов, сборка аргументов |
+| `ShellArgumentParser` | 187 | разбор командной строки, отказ при shell-композиции |
+| `ToolApprovalRules` | 149 | превью вызова, ключ approval, нужен ли approval, можно ли «всегда разрешать» |
+| `ProjectScanner` | 129 | обход дерева, метаданные `.csproj`, поиск по документации |
+| `BuildTools` | 114 | command/terminal, toolchain, build, project_test |
+| `ExecutableLocator` | 74 | поиск в PATH, allowlist билд-тулов, платформенная подсказка |
+| `FileSystemTools` | 73 | list-or-read, read, write, mkdir |
+| `ProcessRunner` | 59 | запуск одного исполняемого файла без shell, таймаут, kill по отмене |
+| `ToolOutputLimiter` | 47 | ограничение вывода строки и потока (были дубли) |
+| `ToolPathPolicy` | 19 | общий вход в `PathGuard` для всех семейств инструментов |
+
+Побочный эффект: `ToolArgumentParser` в `Models.cs` пополнился тремя читателями JSON-аргументов, которые раньше были приватными в `AgentTools`.
+
+### Осталось по этапу 3
+
+1. **3.1b — UI, единственный файл > 400 строк.** `MainWindow.axaml.cs` — 907 строк. См. оговорку ниже: это redesign, не перенос метода.
+2. **3.2 DI** и **3.4** (`ToolArgumentParser.argument`) — отложены намеренно.
 
 ### 3.1b требует пересмотра — не «RelayCommand вместо обработчиков»
 
 `MainWindow.axaml` навешивает 13 `Click=` и 3 `SelectionChanged`/`TextChanged`, и каждый обработчик напрямую трогает контролы: `Messages.Children.Add(...)`, `PromptBox.Text`, `ConnectionStatus.Text`, `ConversationList.ItemsSource`, `ToolsList.ItemsSource`. Карточки сообщений и инструментов строятся императивно в code-behind.
 
-Механическая замена на `RelayCommand` даст гибрид: VM без UI-логики, а view по-прежнему собирает визуальное дерево руками. Чтобы команды имели смысл, сначала нужен настоящий data binding — `ItemsControl`, привязанный к коллекции message-моделей, вместо `Messages.Children`. Это redesign окна, а не перенос метода, и оценена работа в 2–3 дня, не в 1.
+Механическая замена на `RelayCommand` даст гибрид: VM без UI-логики, а view по-прежнему собирает визуальное дерево руками. Чтобы команды имели смысл, сначала нужен настоящий data binding — `ItemsControl`, привязанный к коллекции message-моделей, вместо `Messages.Children`. Это redesign окна, оценён в 2–3 дня.
 
-**Решение:** либо делать 3.1b целиком (binding + VM + команды) отдельной веткой, либо оставить code-behind как есть и добить сначала 3.3 — у него тестовая опора сильнее.
-
-### Осталось по этапу 3
-
-1. **3.3 (продолжить, риск: низкий, есть 63 теста `AgentTools`).** Оставшиеся блоки `AgentTools.cs` (794 строки): project-анализаторы (~150), toolchain/build/execute (~110), filesystem (~110), прочее (~80). Критерий — ни одного файла > 400 строк.
-2. **3.1b** — см. оговорку выше, решения пока нет.
-3. **3.2 DI** и **3.4** (`ToolArgumentParser.argument`) — отложены намеренно.
+**Решение:** либо делать 3.1b целиком (binding + VM + команды) отдельной веткой, либо закрыть этап 3 на текущем состоянии и перейти к этапу 2 (тесты и покрытие).
 
 ### Гейты (повторять перед каждым коммитом)
 
@@ -261,34 +277,48 @@
 
 ### Текущая структура
 
-```
 src/OllamaAgent.App/
-  Program.cs                       ← 21 строка
-  App.axaml(.cs)                   ← 26 + 23 строки
-  AgentOrchestrator.cs             ← 299 строк, дублирование шага с RetryToolAsync
-  OllamaClient.cs                  ← 103 строки
-  OllamaStreamingParser.cs         ← 164 строки
-  MarkdownRenderer.cs              ← 12 строк
+  Program.cs                       ← 24 строки
+  App.axaml(.cs)                   ← 26 + 27 строк
+  AgentOrchestrator.cs             ← 314 строк
+  OllamaClient.cs                  ← 175 строк
+  OllamaStreamingParser.cs         ← 194 строки
+  MarkdownRenderer.cs              ← 16 строк
   Domain/
-    AgentTools.cs                  ← 1 168 строк, 24 инструмента
-    ConversationStore.cs           ← 210 строк
-    AgentSettings.cs               ← 63 строки
-    Project.cs                     ← 83 строки
-    WorkflowJournal.cs             ← 83 строки
-    Models.cs                      ← 48 строк
-    Constants.cs                   ← 39 строк
-    ChatHistoryActions.cs          ← 26 строк
-    AppPaths.cs                    ← 11 строк
-    PlanApproval.cs                ← 9 строк
-    ProductInfo.cs, KeyboardShortcuts.cs, IOllamaClient.cs
+    AgentTools.cs                  ← 303 строки, реестр 24 инструментов и диспетчер вызовов
+    GitCommandPolicy.cs            ← 314
+    ShellArgumentParser.cs         ← 187
+    ToolApprovalRules.cs           ← 149
+    ProjectScanner.cs              ← 129
+    BuildTools.cs                  ← 114
+    Models.cs                      ← 102
+    ConversationStore.cs           ← 236
+    ExecutableLocator.cs           ← 74
+    FileSystemTools.cs             ← 73
+    ToolPolicy.cs                  ← 73
+    PathGuard.cs                   ← 79
+    ProcessRunner.cs               ← 59
+    ToolOutputLimiter.cs           ← 47
+    ToolPathPolicy.cs              ← 19
+    AgentSettings.cs               ← 70
+    Project.cs                     ← 97
+    WorkflowJournal.cs             ← 96
+    Constants.cs                   ← 52
+    ChatHistoryActions.cs, AppPaths.cs, PlanApproval.cs, ProductInfo.cs,
+    KeyboardShortcuts.cs, IOllamaClient.cs
   Application/
-    AgentRuntimeFactory.cs         ← 30 строк
-    AgentRuntime.cs                ← 25 строк
+    AgentRuntimeFactory.cs         ← 35 строк
+    AgentRuntime.cs                ← 30 строк
   Infrastructure/
-    AppLogger.cs                   ← 45 строк
-    HttpClientProvider.cs          ← 21 строка
+    IdleTimeoutStream.cs           ← 80 строк
+    AppLogger.cs                   ← 54 строки
+    HttpClientProvider.cs          ← 32 строки
   UI/
-    MainWindow.axaml(.cs)          ← 115 + 858 строк, бог-класс
+    MainWindow.axaml(.cs)          ← 115 + 907 строк, бог-класс
+    SettingsWindow.cs              ← 149 строк
+    ProjectWindow.cs               ← 51 строка
+    MarkdownMessageControl.cs      ← 39 строк
+    ViewModels/ConversationViewModel.cs ← 45 строк    MainWindow.axaml(.cs)          ← 115 + 858 строк, бог-класс
     SettingsWindow.cs              ← 145 строк
     ProjectWindow.cs               ← 48 строк
     MarkdownMessageControl.cs      ← 37 строк
