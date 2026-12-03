@@ -1,5 +1,7 @@
 using OllamaAgent.App.Infrastructure;
 using System.Text;
+using OllamaAgent.App;
+using System.Diagnostics;
 
 namespace OllamaAgent.Tests;
 
@@ -165,5 +167,58 @@ public sealed class IdleTimeoutStreamTests
             DisposeAsyncCalled = true;
             return ValueTask.CompletedTask;
         }
+    }
+
+    [Fact]
+    public async Task IdleTimeoutStream_TimesOutWhenReadMakesNoProgress()
+    {
+        using var stalled = new StallStream();
+        using var guarded = new IdleTimeoutStream(stalled, TimeSpan.FromMilliseconds(50));
+        var watch = Stopwatch.StartNew();
+
+        await Assert.ThrowsAsync<TimeoutException>(async () =>
+        {
+            var buffer = new byte[16];
+            Assert.Equal(0, await guarded.ReadAsync(buffer.AsMemory()));
+        });
+
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"Read waited {watch.ElapsedMilliseconds} ms.");
+    }
+
+    [Fact]
+    public async Task IdleTimeoutStream_LeavesProgressingAndCompletedReadsAlone()
+    {
+        using var source = new MemoryStream(Encoding.UTF8.GetBytes("abc"));
+        using var guarded = new IdleTimeoutStream(source, TimeSpan.FromSeconds(30));
+        var buffer = new byte[3];
+
+        Assert.Equal(3, await guarded.ReadAsync(buffer.AsMemory()));
+        Assert.Equal("abc", Encoding.UTF8.GetString(buffer));
+        Assert.Equal(0, await guarded.ReadAsync(buffer.AsMemory()));
+    }
+
+    [Fact]
+    public async Task IdleTimeoutStream_KeepsCallerCancellationAsCancellation()
+    {
+        using var stalled = new StallStream();
+        using var guarded = new IdleTimeoutStream(stalled, TimeSpan.FromSeconds(30));
+        using var cancellation = new CancellationTokenSource(20);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+        {
+            var buffer = new byte[16];
+            Assert.Equal(0, await guarded.ReadAsync(buffer.AsMemory(), cancellation.Token));
+        });
+    }
+
+    [Fact]
+    public void IdleTimeoutStream_WrapSkipsTheGuardWhenTimeoutIsDisabled()
+    {
+        using var source = new MemoryStream();
+
+        Assert.Same(source, IdleTimeoutStream.Wrap(source, TimeSpan.Zero));
+        Assert.Same(source, IdleTimeoutStream.Wrap(source, System.Threading.Timeout.InfiniteTimeSpan));
+        using (var guarded = IdleTimeoutStream.Wrap(source, TimeSpan.FromSeconds(1)))
+            Assert.NotSame(source, guarded);
     }
 }

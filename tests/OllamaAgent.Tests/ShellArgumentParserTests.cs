@@ -191,4 +191,20 @@ public sealed class ShellArgumentParserTests
         Assert.Equal("{\"other\":\"x\"}", ShellArgumentParser.GetStructuredArgument("{\"other\":\"x\"}", "arguments"));
         Assert.Equal("[1,2]", ShellArgumentParser.GetStructuredArgument("[1,2]", "arguments"));
     }
+
+    [Fact]
+    public void ShellArgumentParser_PreservesWindowsPaths()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        var arguments = ShellArgumentParser.ParseArguments("dotnet build C:\\src\\app.csproj \"C:\\Program Files\\app\"");
+
+        Assert.Equal(["dotnet", "build", "C:\\src\\app.csproj", "C:\\Program Files\\app"], arguments);
+    }
+
+    [Fact]
+    public void ShellArgumentParser_RejectsUnclosedQuote()
+    {
+        Assert.Throws<FormatException>(() => ShellArgumentParser.ParseArguments("dotnet \"--version"));
+    }
 }
