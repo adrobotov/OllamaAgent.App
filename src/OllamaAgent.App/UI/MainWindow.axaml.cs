@@ -7,6 +7,7 @@ using Avalonia.Controls.Documents;
 using Avalonia.Threading;
 using Avalonia.Platform.Storage;
 using System.Diagnostics;
+using OllamaAgent.App.UI.ViewModels;
 
 namespace OllamaAgent.App;
 
@@ -18,12 +19,10 @@ public partial class MainWindow : Window
     private IOllamaClient _ollama = null!;
     private AgentTools _tools = null!;
     private AgentOrchestrator _agent = null!;
-    private readonly List<ChatMessage> _history = [];
+    private readonly ConversationViewModel _conversation = new();
     private readonly Dictionary<string, (TextBlock Status, Button Retry, Button Cancel, TextBlock Output)> _toolCards = [];
     private string _configuredModel = "";
     private Project _project = null!;
-    private string _conversationDirectory = "";
-    private string _conversationPath = "";
     private CancellationTokenSource? _activeRun;
     private TaskCompletionSource? _runCompletion;
     private Border? _streamingCard;
@@ -32,9 +31,6 @@ public partial class MainWindow : Window
     private Stopwatch? _runStopwatch;
     private AgentSettings _settings = null!;
     private bool _projectSelectionReady;
-    private DateTimeOffset _conversationCreatedAt;
-    private string? _conversationTitle;
-    private int _conversationLoadVersion;
 
     public MainWindow()
     {
@@ -72,24 +68,24 @@ public partial class MainWindow : Window
         _project = projects.FirstOrDefault(project => project.Id == settings.DefaultProjectId) ?? _project;
         await LoadProjectsAsync();
         _projectSelectionReady = true;
-        _conversationDirectory = _project.ConversationDirectory(ApplicationDirectory);
-        _conversationPath = Path.Combine(_conversationDirectory, "conversation.json");
+        _conversation.ConversationDirectory = _project.ConversationDirectory(ApplicationDirectory);
+        _conversation.ConversationFilePath = Path.Combine(_conversation.ConversationDirectory, "conversation.json");
         var legacyConversationPath = Path.Combine(ApplicationDirectory, "conversation.json");
         if (_project.Name == "Default" && File.Exists(legacyConversationPath)
-            && (await ConversationStore.ListAsync(_conversationDirectory)).Count == 0)
+            && (await ConversationStore.ListAsync(_conversation.ConversationDirectory)).Count == 0)
         {
-            _conversationPath = ConversationStore.NewConversationPath(_conversationDirectory);
-            await ConversationStore.MigrateLegacyAsync(legacyConversationPath, _conversationPath, _project.Id);
+            _conversation.ConversationFilePath = ConversationStore.NewConversationPath(_conversation.ConversationDirectory);
+            await ConversationStore.MigrateLegacyAsync(legacyConversationPath, _conversation.ConversationFilePath, _project.Id);
         }
-        if (!File.Exists(_conversationPath))
+        if (!File.Exists(_conversation.ConversationFilePath))
         {
-            var existingConversations = await ConversationStore.ListAsync(_conversationDirectory);
-            _conversationPath = existingConversations.Count > 0
+            var existingConversations = await ConversationStore.ListAsync(_conversation.ConversationDirectory);
+            _conversation.ConversationFilePath = existingConversations.Count > 0
                 ? existingConversations
-                    .Select(name => Path.Combine(_conversationDirectory, name))
+                    .Select(name => Path.Combine(_conversation.ConversationDirectory, name))
                     .OrderByDescending(File.GetLastWriteTimeUtc)
                     .First()
-                : ConversationStore.NewConversationPath(_conversationDirectory);
+                : ConversationStore.NewConversationPath(_conversation.ConversationDirectory);
         }
         CurrentProjectName.Text = _project.Name;
         CurrentProjectPath.Text = _project.RootPath;
@@ -105,24 +101,24 @@ public partial class MainWindow : Window
         _agent.PlanningMode = PlanningModeBox.IsChecked == true;
         WireAgentEvents();
         UpdateToolsList();
-        _conversationCreatedAt = DateTimeOffset.Now;
+        _conversation.CreatedAt = DateTimeOffset.Now;
         IReadOnlyList<ChatMessage> savedMessages = [];
         try
         {
-            var document = await ConversationStore.LoadDocumentAsync(_conversationPath);
+            var document = await ConversationStore.LoadDocumentAsync(_conversation.ConversationFilePath);
             if (document is not null)
             {
-                _conversationCreatedAt = document.CreatedAt;
-                _conversationTitle = document.Title;
+                _conversation.CreatedAt = document.CreatedAt;
+                _conversation.Title = document.Title;
                 savedMessages = document.Messages;
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException)
         {
             ConnectionStatus.Text = $"Не удалось восстановить разговор: {ex.Message}";
-            _conversationPath = ConversationStore.NewConversationPath(_conversationDirectory);
-            _conversationCreatedAt = DateTimeOffset.Now;
-            _conversationTitle = null;
+            _conversation.ConversationFilePath = ConversationStore.NewConversationPath(_conversation.ConversationDirectory);
+            _conversation.CreatedAt = DateTimeOffset.Now;
+            _conversation.Title = null;
         }
         if (savedMessages.Count == 0)
             await AddMessageAsync(new(MessageRole.Assistant, "Здравствуйте! Я локальный агент Ollama.\n\nЯ умею работать с файлами, процессами, терминалом, Git/GitHub и веб-поиском. Поддерживаются **Markdown**, таблицы и формулы $E=mc^2$.", DateTimeOffset.Now));
@@ -147,7 +143,7 @@ public partial class MainWindow : Window
         {
             var enabledTools = ToolsList.Items.OfType<CheckBox>().Where(x => x.IsChecked == true).Select(x => x.Tag?.ToString() ?? "").ToArray();
             var answer = await ExecuteAgentRunAsync(cancellationToken =>
-                _agent.RunAsync(ModelBox.SelectedItem as string ?? "llama3.2", _history, enabledTools, cancellationToken));
+                _agent.RunAsync(ModelBox.SelectedItem as string ?? "llama3.2", _conversation.History, enabledTools, cancellationToken));
             ResetStreamingCard();
             await AddMessageAsync(new(MessageRole.Assistant, answer, DateTimeOffset.Now));
         }
@@ -254,7 +250,7 @@ public partial class MainWindow : Window
 
     private async Task AddMessageAsync(ChatMessage message, bool persist = true, bool addToHistory = true)
     {
-        if (addToHistory) _history.Add(message);
+        if (addToHistory) _conversation.History.Add(message);
 
         if (message.Role == MessageRole.Assistant && message.ToolCalls is { Count: > 0 } toolCalls)
         {
@@ -288,8 +284,8 @@ public partial class MainWindow : Window
     {
         try
         {
-            var document = new ConversationDocument(_project.Id, _conversationTitle, _conversationCreatedAt, DateTimeOffset.UtcNow, _history.ToArray(), ConversationStore.CurrentSchemaVersion);
-            await ConversationStore.SaveDocumentAsync(_conversationPath, document);
+            var document = new ConversationDocument(_project.Id, _conversation.Title, _conversation.CreatedAt, DateTimeOffset.UtcNow, _conversation.History.ToArray(), ConversationStore.CurrentSchemaVersion);
+            await ConversationStore.SaveDocumentAsync(_conversation.ConversationFilePath, document);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
@@ -309,7 +305,7 @@ public partial class MainWindow : Window
     private async Task RegenerateAsync()
     {
         if (_activeRun is not null) return;
-        ChatHistoryActions.PrepareRegeneration(_history);
+        ChatHistoryActions.PrepareRegeneration(_conversation.History);
         await RefreshMessagesAsync();
         await RunPromptAsync();
     }
@@ -318,7 +314,7 @@ public partial class MainWindow : Window
     {
         Messages.Children.Clear();
         _toolCards.Clear();
-        foreach (var message in _history.ToArray()) await AddMessageAsync(message, persist: false, addToHistory: false);
+        foreach (var message in _conversation.History.ToArray()) await AddMessageAsync(message, persist: false, addToHistory: false);
         await SaveConversationAsync();
     }
 
@@ -332,11 +328,8 @@ public partial class MainWindow : Window
     private async void NewChat(object? sender, RoutedEventArgs e)
     {
         if (_activeRun is not null) return;
-        _conversationLoadVersion++;
-        _conversationPath = ConversationStore.NewConversationPath(_conversationDirectory);
-        _conversationCreatedAt = DateTimeOffset.Now;
-        _conversationTitle = null;
-        Messages.Children.Clear(); _history.Clear(); _toolCards.Clear();
+        _conversation.Reset(ConversationStore.NewConversationPath(_conversation.ConversationDirectory));
+        Messages.Children.Clear(); _toolCards.Clear();
         await AddMessageAsync(new(MessageRole.Assistant, "Новый диалог готов.", DateTimeOffset.Now));
         await LoadConversationListAsync();
     }
@@ -345,9 +338,9 @@ public partial class MainWindow : Window
     {
         try
         {
-            var conversations = await ConversationStore.SearchAsync(_conversationDirectory, ConversationSearchBox.Text);
+            var conversations = await ConversationStore.SearchAsync(_conversation.ConversationDirectory, ConversationSearchBox.Text);
             ConversationList.ItemsSource = conversations;
-            ConversationList.SelectedItem = conversations.FirstOrDefault(item => PathsEqual(item.Path, _conversationPath));
+            ConversationList.SelectedItem = conversations.FirstOrDefault(item => PathsEqual(item.Path, _conversation.ConversationFilePath));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException)
         {
@@ -362,20 +355,20 @@ public partial class MainWindow : Window
     {
         if (_activeRun is not null || ConversationList.SelectedItem is not ConversationSummary summary) return;
         var path = summary.Path;
-        if (!Path.GetFullPath(path).StartsWith(Path.GetFullPath(_conversationDirectory) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return;
-        var version = ++_conversationLoadVersion;
+        if (!Path.GetFullPath(path).StartsWith(Path.GetFullPath(_conversation.ConversationDirectory) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return;
+        var version = ++_conversation.LoadVersion;
         try
         {
             var document = await ConversationStore.LoadDocumentAsync(path);
-            if (version != _conversationLoadVersion) return;
-            _conversationPath = path;
-            _conversationCreatedAt = document?.CreatedAt ?? DateTimeOffset.Now;
-            _conversationTitle = document?.Title;
-            Messages.Children.Clear(); _history.Clear();
+            if (version != _conversation.LoadVersion) return;
+            _conversation.ConversationFilePath = path;
+            _conversation.CreatedAt = document?.CreatedAt ?? DateTimeOffset.Now;
+            _conversation.Title = document?.Title;
+            Messages.Children.Clear(); _conversation.History.Clear();
             _toolCards.Clear();
             foreach (var message in document?.Messages ?? [])
             {
-                if (version != _conversationLoadVersion) return;
+                if (version != _conversation.LoadVersion) return;
                 await AddMessageAsync(message, persist: false);
             }
         }
@@ -394,14 +387,14 @@ public partial class MainWindow : Window
         if (string.IsNullOrWhiteSpace(name)) return;
         var safeName = string.Concat(name.Trim().Where(ch => char.IsLetterOrDigit(ch) || ch is '-' or '_' or ' ')).Trim();
         if (safeName.Length == 0) return;
-        var destination = ConversationStore.RenamedConversationPath(_conversationDirectory, safeName);
+        var destination = ConversationStore.RenamedConversationPath(_conversation.ConversationDirectory, safeName);
         try
         {
             await ConversationStore.RenameAsync(path, destination);
-            if (PathsEqual(path, _conversationPath))
+            if (PathsEqual(path, _conversation.ConversationFilePath))
             {
-                _conversationPath = destination;
-                _conversationTitle = safeName;
+                _conversation.ConversationFilePath = destination;
+                _conversation.Title = safeName;
             }
             await ConversationStore.UpdateTitleAsync(destination, safeName);
             await LoadConversationListAsync();
@@ -419,12 +412,8 @@ public partial class MainWindow : Window
         try
         {
             await ConversationStore.DeleteAsync(path);
-            _conversationLoadVersion++;
-            _conversationPath = ConversationStore.NewConversationPath(_conversationDirectory);
-            _conversationCreatedAt = DateTimeOffset.Now;
-            _conversationTitle = null;
-            Messages.Children.Clear(); _history.Clear();
-            _toolCards.Clear();
+            _conversation.Reset(ConversationStore.NewConversationPath(_conversation.ConversationDirectory));
+            Messages.Children.Clear(); _toolCards.Clear();
             await AddMessageAsync(new(MessageRole.Assistant, "Разговор удалён. Новый диалог готов.", DateTimeOffset.Now));
             await LoadConversationListAsync();
         }
@@ -454,16 +443,16 @@ public partial class MainWindow : Window
         if (source is null) return;
         try
         {
-            _conversationLoadVersion++;
-            _conversationPath = await ConversationStore.ImportAsync(source, _conversationDirectory, _project.Id);
-            var document = await ConversationStore.LoadDocumentAsync(_conversationPath);
-            _conversationCreatedAt = document?.CreatedAt ?? DateTimeOffset.Now;
-            _conversationTitle = document?.Title;
-            Messages.Children.Clear(); _history.Clear();
+            _conversation.LoadVersion++;
+            _conversation.ConversationFilePath = await ConversationStore.ImportAsync(source, _conversation.ConversationDirectory, _project.Id);
+            var document = await ConversationStore.LoadDocumentAsync(_conversation.ConversationFilePath);
+            _conversation.CreatedAt = document?.CreatedAt ?? DateTimeOffset.Now;
+            _conversation.Title = document?.Title;
+            Messages.Children.Clear(); _conversation.History.Clear();
             _toolCards.Clear();
             foreach (var message in document?.Messages ?? []) await AddMessageAsync(message, persist: false);
             await LoadConversationListAsync();
-            ConversationList.SelectedItem = ConversationList.Items.OfType<ConversationSummary>().FirstOrDefault(item => PathsEqual(item.Path, _conversationPath));
+            ConversationList.SelectedItem = ConversationList.Items.OfType<ConversationSummary>().FirstOrDefault(item => PathsEqual(item.Path, _conversation.ConversationFilePath));
             ConnectionStatus.Text = "Разговор импортирован";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException)
@@ -476,7 +465,7 @@ public partial class MainWindow : Window
     {
         if (ConversationList.SelectedItem is not ConversationSummary summary) return null;
         var path = Path.GetFullPath(summary.Path);
-        var root = Path.GetFullPath(_conversationDirectory) + Path.DirectorySeparatorChar;
+        var root = Path.GetFullPath(_conversation.ConversationDirectory) + Path.DirectorySeparatorChar;
         return path.StartsWith(root, StringComparison.OrdinalIgnoreCase) ? path : null;
     }
 
@@ -541,23 +530,23 @@ public partial class MainWindow : Window
     private async Task SwitchProjectAsync(Project project, bool createInitialConversation = false)
     {
         await CancelActiveRunAsync();
-        _conversationLoadVersion++;
+        _conversation.LoadVersion++;
         _project = project;
-        _conversationDirectory = project.ConversationDirectory(ApplicationDirectory);
-        _conversationPath = createInitialConversation
-            ? ConversationStore.NewConversationPath(_conversationDirectory)
-            : Path.Combine(_conversationDirectory, "conversation.json");
-        _conversationCreatedAt = DateTimeOffset.Now;
-        _conversationTitle = null;
-        if (!createInitialConversation && !File.Exists(_conversationPath))
+        _conversation.ConversationDirectory = project.ConversationDirectory(ApplicationDirectory);
+        _conversation.ConversationFilePath = createInitialConversation
+            ? ConversationStore.NewConversationPath(_conversation.ConversationDirectory)
+            : Path.Combine(_conversation.ConversationDirectory, "conversation.json");
+        _conversation.CreatedAt = DateTimeOffset.Now;
+        _conversation.Title = null;
+        if (!createInitialConversation && !File.Exists(_conversation.ConversationFilePath))
         {
-            var existingConversations = await ConversationStore.ListAsync(_conversationDirectory);
-            _conversationPath = existingConversations.Count > 0
+            var existingConversations = await ConversationStore.ListAsync(_conversation.ConversationDirectory);
+            _conversation.ConversationFilePath = existingConversations.Count > 0
                 ? existingConversations
-                    .Select(name => Path.Combine(_conversationDirectory, name))
+                    .Select(name => Path.Combine(_conversation.ConversationDirectory, name))
                     .OrderByDescending(File.GetLastWriteTimeUtc)
                     .First()
-                : ConversationStore.NewConversationPath(_conversationDirectory);
+                : ConversationStore.NewConversationPath(_conversation.ConversationDirectory);
         }
         CurrentProjectName.Text = project.Name;
         CurrentProjectPath.Text = project.RootPath;
@@ -573,22 +562,22 @@ public partial class MainWindow : Window
         _agent.PlanningMode = PlanningModeBox.IsChecked == true;
         WireAgentEvents();
         UpdateToolsList();
-        _history.Clear();
+        _conversation.History.Clear();
         Messages.Children.Clear();
         _toolCards.Clear();
         ConversationDocument? document = null;
-        try { document = await ConversationStore.LoadDocumentAsync(_conversationPath); }
+        try { document = await ConversationStore.LoadDocumentAsync(_conversation.ConversationFilePath); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException)
         {
             ConnectionStatus.Text = $"Не удалось восстановить разговор: {ex.Message}";
-            _conversationPath = ConversationStore.NewConversationPath(_conversationDirectory);
-            _conversationCreatedAt = DateTimeOffset.Now;
-            _conversationTitle = null;
+            _conversation.ConversationFilePath = ConversationStore.NewConversationPath(_conversation.ConversationDirectory);
+            _conversation.CreatedAt = DateTimeOffset.Now;
+            _conversation.Title = null;
         }
         if (document is not null)
         {
-            _conversationCreatedAt = document.CreatedAt;
-            _conversationTitle = document.Title;
+            _conversation.CreatedAt = document.CreatedAt;
+            _conversation.Title = document.Title;
         }
         var messages = document?.Messages ?? [];
         if (messages.Count == 0) await AddMessageAsync(new(MessageRole.Assistant, $"Проект «{project.Name}» готов.", DateTimeOffset.Now));
@@ -674,7 +663,7 @@ public partial class MainWindow : Window
                     var answer = await ExecuteAgentRunAsync(cancellationToken =>
                         _agent.RetryToolAndContinueAsync(
                             ModelBox.SelectedItem as string ?? "llama3.2",
-                            _history,
+                            _conversation.History,
                             new ChatToolCall(execution.CallId, execution.Name, execution.Arguments),
                             cancellationToken));
                     ResetStreamingCard();
@@ -765,12 +754,12 @@ public partial class MainWindow : Window
             FontWeight = FontWeight.Bold
         });
 
-        if (role == MessageRole.User && ReferenceEquals(message, _history.LastOrDefault(x => x.Role == MessageRole.User)))
+        if (role == MessageRole.User && ReferenceEquals(message, _conversation.History.LastOrDefault(x => x.Role == MessageRole.User)))
         {
             var edit = new Button { Content = "Изменить", FontSize = 11, Padding = new Avalonia.Thickness(8, 3) };
             edit.Click += async (_, _) =>
             {
-                ChatHistoryActions.EditLastUserMessage(_history, message.Content);
+                ChatHistoryActions.EditLastUserMessage(_conversation.History, message.Content);
                 await RefreshMessagesAsync();
                 PromptBox.Text = message.Content;
                 PromptBox.Focus();
@@ -779,7 +768,7 @@ public partial class MainWindow : Window
             header.Children.Add(edit);
         }
 
-        if (role == MessageRole.Assistant && ReferenceEquals(message, _history.LastOrDefault(x => x.Role == MessageRole.Assistant)))
+        if (role == MessageRole.Assistant && ReferenceEquals(message, _conversation.History.LastOrDefault(x => x.Role == MessageRole.Assistant)))
         {
             var regenerate = new Button { Content = "Повторить", FontSize = 11, Padding = new Avalonia.Thickness(8, 3) };
             regenerate.Click += async (_, _) => await RegenerateAsync();
