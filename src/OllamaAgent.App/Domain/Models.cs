@@ -52,4 +52,51 @@ public static class ToolArgumentParser
 
     public static string GetDisplayArgument(string arguments)
         => TryGetArgument(arguments, out var argument, out _) ? argument : arguments;
+
+    /// <summary>Extracts two string properties, e.g. {path, content}. Blank values count as present.</summary>
+    public static bool TryGetJsonStringProperties(string value, out string path, out string content, string pathProperty, string contentProperty)
+    {
+        path = content = string.Empty;
+        try
+        {
+            using var document = JsonDocument.Parse(value);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object
+                || !root.TryGetProperty(pathProperty, out var pathElement) || pathElement.ValueKind != JsonValueKind.String
+                || !root.TryGetProperty(contentProperty, out var contentElement) || contentElement.ValueKind != JsonValueKind.String)
+                return false;
+            path = pathElement.GetString() ?? string.Empty;
+            content = contentElement.GetString() ?? string.Empty;
+            return true;
+        }
+        catch (JsonException) { return false; }
+    }
+
+    /// <summary>Extracts one trimmed, non-empty string property. Empty values are reported as missing.</summary>
+    public static bool TryGetJsonStringProperty(string value, out string path, string pathProperty)
+    {
+        path = string.Empty;
+        try
+        {
+            using var document = JsonDocument.Parse(value);
+            if (!document.RootElement.TryGetProperty(pathProperty, out var property) || property.ValueKind != JsonValueKind.String) return false;
+            path = property.GetString()?.Trim() ?? string.Empty;
+            return path.Length > 0;
+        }
+        catch (JsonException) { return false; }
+    }
+
+    /// <summary>Peeks at a single string property, ignoring arguments that are not a JSON object.</summary>
+    public static string? TryGetJsonProperty(string value, string propertyName)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.TrimStart()[0] != '{') return null;
+        try
+        {
+            using var document = JsonDocument.Parse(value);
+            return document.RootElement.TryGetProperty(propertyName, out var property) && property.ValueKind == JsonValueKind.String
+                ? property.GetString()
+                : null;
+        }
+        catch (JsonException) { return null; }
+    }
 }

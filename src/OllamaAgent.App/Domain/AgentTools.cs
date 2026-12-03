@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using static OllamaAgent.App.ShellArgumentParser;
+using static OllamaAgent.App.ToolArgumentParser;
 
 namespace OllamaAgent.App;
 
@@ -25,6 +26,7 @@ public sealed class AgentTools : IDisposable
     private readonly IToolApproval? _approval;
     private readonly IAppLogger _logger;
     private readonly IReadOnlyDictionary<string, ToolRegistration> _registry;
+    private readonly FileSystemTools _filesystem;
 
     public AgentTools(HttpClient? http = null, TimeSpan? commandTimeout = null, ToolPolicy? policy = null, IToolApproval? approval = null, TimeSpan? webSearchTimeout = null, IAppLogger? logger = null)
     {
@@ -36,6 +38,7 @@ public sealed class AgentTools : IDisposable
         _policy = policy ?? new ToolPolicy();
         _approval = approval;
         _logger = logger ?? NullAppLogger.Instance;
+        _filesystem = new FileSystemTools(GetAllowedPath, ReadLimitedAsync);
         _registry = CreateRegistry();
     }
 
@@ -230,11 +233,11 @@ public sealed class AgentTools : IDisposable
 
     private IReadOnlyDictionary<string, ToolRegistration> CreateRegistry() => new Dictionary<string, ToolRegistration>(StringComparer.OrdinalIgnoreCase)
     {
-        ["filesystem"] = new("Read a file or list a directory. Read-only.", FileSystemAsync),
-        ["filesystem_write"] = new("Write a UTF-8 file. Argument JSON: {path, content}. Requires approval.", FileSystemWriteAsync),
-        ["filesystem_mkdir"] = new("Create a directory. Argument JSON: {path}.", FileSystemMakeDirectoryAsync),
-        ["file_read"] = new("Read a UTF-8 text file. Argument JSON: {path}.", FileReadAsync),
-        ["file_write"] = new("Write a UTF-8 text file. Argument JSON: {path, content}. Requires approval.", FileSystemWriteAsync),
+        ["filesystem"] = new("Read a file or list a directory. Read-only.", _filesystem.ListOrReadAsync),
+        ["filesystem_write"] = new("Write a UTF-8 file. Argument JSON: {path, content}. Requires approval.", _filesystem.WriteAsync),
+        ["filesystem_mkdir"] = new("Create a directory. Argument JSON: {path}.", _filesystem.MakeDirectoryAsync),
+        ["file_read"] = new("Read a UTF-8 text file. Argument JSON: {path}.", _filesystem.ReadAsync),
+        ["file_write"] = new("Write a UTF-8 text file. Argument JSON: {path, content}. Requires approval.", _filesystem.WriteAsync),
         ["project_analyzer"] = new("Inspect a project directory without executing commands. Argument JSON: {path} optional.", ProjectAnalyzerAsync),
         ["project_docs_search"] = new("Search project documentation and source text. Argument JSON: {query, path}.", ProjectDocsSearchAsync),
         ["project_test"] = new("Run dotnet test for one project or solution after approval. Argument JSON: {path}.", ProjectTestAsync),
@@ -342,7 +345,7 @@ public sealed class AgentTools : IDisposable
 
     private async Task<ToolResult> ProjectTestAsync(string argument, CancellationToken cancellationToken)
     {
-        if (!TryGetJsonStringProperties(argument, out var pathArgument, "path"))
+        if (!TryGetJsonStringProperty(argument, out var pathArgument, "path"))
             return new(false, "Project test requires JSON with string property 'path'.");
         var path = GetAllowedPath(pathArgument);
         if (path.Error is not null) return new(false, path.Error);
@@ -466,105 +469,8 @@ public sealed class AgentTools : IDisposable
         return FindOnPath(token);
     }
 
-    private async Task<ToolResult> FileSystemAsync(string argument, CancellationToken cancellationToken)
-    {
-        argument = GetStructuredArgument(argument, "path");
-        if (string.IsNullOrWhiteSpace(argument)) return new(false, "Filesystem argument is required.");
-        var allowed = GetAllowedPath(argument);
-        if (allowed.Error is not null) return new(false, allowed.Error);
-        var path = allowed.FullPath;
-        if (Directory.Exists(path)) return new(true, string.Join(Environment.NewLine, Directory.EnumerateFileSystemEntries(path).Take(100)));
-        if (File.Exists(path))
-        {
-            using var stream = File.OpenRead(path);
-            using var reader = new StreamReader(stream);
-            return new(true, await ReadLimitedAsync(reader, cancellationToken));
-        }
-        return new(false, $"Path not found: {path}");
-    }
-
-    private async Task<ToolResult> FileReadAsync(string argument, CancellationToken cancellationToken)
-    {
-        var pathArgument = GetStructuredArgument(argument, "path");
-        if (string.IsNullOrWhiteSpace(pathArgument)) return new(false, "File path is required.");
-        var path = GetAllowedPath(pathArgument);
-        if (path.Error is not null) return new(false, path.Error);
-        if (!File.Exists(path.FullPath)) return new(false, $"File not found: {path.FullPath}");
-        if (Directory.Exists(path.FullPath)) return new(false, $"Path is a directory, not a file: {path.FullPath}");
-        using var stream = File.OpenRead(path.FullPath);
-        using var reader = new StreamReader(stream);
-        return new(true, await ReadLimitedAsync(reader, cancellationToken));
-    }
-
-    private async Task<ToolResult> FileSystemWriteAsync(string argument, CancellationToken cancellationToken)
-    {
-        if (!TryGetJsonStringProperties(argument, out var pathArgument, out var content, "path", "content"))
-            return new(false, "Filesystem write requires JSON with string properties 'path' and 'content'.");
-
-        var path = GetAllowedPath(pathArgument);
-        if (path.Error is not null) return new(false, path.Error);
-        var directory = Path.GetDirectoryName(path.FullPath);
-        if (!string.IsNullOrWhiteSpace(directory)) Directory.CreateDirectory(directory);
-        await File.WriteAllTextAsync(path.FullPath, content, cancellationToken);
-        return new(true, $"Wrote {content.Length} characters to {path.FullPath}");
-    }
-
-    private Task<ToolResult> FileSystemMakeDirectoryAsync(string argument, CancellationToken cancellationToken)
-    {
-        var pathArgument = GetStructuredArgument(argument, "path");
-        if (string.IsNullOrWhiteSpace(pathArgument)) return Task.FromResult(new ToolResult(false, "Filesystem directory path is required."));
-        var path = GetAllowedPath(pathArgument);
-        if (path.Error is not null) return Task.FromResult(new ToolResult(false, path.Error));
-        Directory.CreateDirectory(path.FullPath);
-        return Task.FromResult(new ToolResult(true, $"Created directory {path.FullPath}"));
-    }
-
     private (string FullPath, string? Error) GetAllowedPath(string value)
         => PathGuard.Resolve(value, _policy.AllowedDirectories, _policy.WorkingDirectory, _policy.UnrestrictedTools);
-
-    private static bool TryGetJsonStringProperties(string value, out string path, out string content, string pathProperty, string contentProperty)
-    {
-        path = content = string.Empty;
-        try
-        {
-            using var document = JsonDocument.Parse(value);
-            var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object
-                || !root.TryGetProperty(pathProperty, out var pathElement) || pathElement.ValueKind != JsonValueKind.String
-                || !root.TryGetProperty(contentProperty, out var contentElement) || contentElement.ValueKind != JsonValueKind.String)
-                return false;
-            path = pathElement.GetString() ?? string.Empty;
-            content = contentElement.GetString() ?? string.Empty;
-            return true;
-        }
-        catch (JsonException) { return false; }
-    }
-
-    private static bool TryGetJsonStringProperties(string value, out string path, string pathProperty)
-    {
-        path = string.Empty;
-        try
-        {
-            using var document = JsonDocument.Parse(value);
-            if (!document.RootElement.TryGetProperty(pathProperty, out var property) || property.ValueKind != JsonValueKind.String) return false;
-            path = property.GetString()?.Trim() ?? string.Empty;
-            return path.Length > 0;
-        }
-        catch (JsonException) { return false; }
-    }
-
-    private static string? TryGetJsonProperty(string value, string propertyName)
-    {
-        if (string.IsNullOrWhiteSpace(value) || value.TrimStart()[0] != '{') return null;
-        try
-        {
-            using var document = JsonDocument.Parse(value);
-            return document.RootElement.TryGetProperty(propertyName, out var property) && property.ValueKind == JsonValueKind.String
-                ? property.GetString()
-                : null;
-        }
-        catch (JsonException) { return null; }
-    }
 
     private static ToolResult ProcessList() => new(true, string.Join(Environment.NewLine, Process.GetProcesses().OrderBy(x => x.ProcessName).Select(x => $"{x.Id}\t{x.ProcessName}").Take(200)));
 
