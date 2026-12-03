@@ -12,101 +12,11 @@ public sealed class AgentTools : IDisposable
         ? StringComparison.OrdinalIgnoreCase
         : StringComparison.Ordinal;
 
-    private static readonly HashSet<string> GitAlwaysWrite = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "add", "am", "apply", "checkout", "cherry-pick", "clean", "clone", "commit", "fetch",
-        "gc", "init", "merge", "mv", "prune", "pull", "push", "rebase", "reset", "restore",
-        "revert", "rm", "stash", "switch"
-    };
-
-    private static readonly HashSet<string> GitGlobalOptionsWithValue = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env",
-        "--super-prefix", "--upload-pack", "--receive-pack"
-    };
-
-    private static readonly HashSet<string> GitForbiddenGlobalOptions = new(StringComparer.Ordinal)
-    {
-        "-c", "--config-env", "--exec-path", "--upload-pack", "--receive-pack"
-    };
-
-    private static readonly HashSet<string> BranchWriteFlags = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "-d", "-D", "-m", "-M", "-c", "-C", "--delete", "--move", "--copy", "--edit-description",
-        "--set-upstream-to", "--unset-upstream"
-    };
-
-    private static readonly HashSet<string> BranchReadFlags = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "-a", "-r", "-v", "-vv", "--list", "--show-current", "--contains", "--merged", "--no-merged",
-        "--points-at", "--format", "--sort", "--column", "--omit-empty"
-    };
-
-    private static readonly HashSet<string> TagWriteFlags = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "-d", "--delete", "-a", "--annotate", "-s", "--sign", "-m", "-f", "--force", "-u",
-        "--local-user", "-F", "--file", "--cleanup", "-e", "--edit"
-    };
-
-    private static readonly HashSet<string> TagReadFlags = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "-l", "--list", "-n", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at",
-        "--sort", "--format", "--column"
-    };
-
-    private static readonly HashSet<string> RemoteWriteSubcommands = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "add", "remove", "rm", "rename", "set-url", "set-head", "prune", "update"
-    };
-
-    private static readonly HashSet<string> ConfigReadFlags = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "--get", "--get-all", "--get-regexp", "--list", "-l", "--show-origin", "--show-scope", "--name-only"
-    };
-
-    private static readonly HashSet<string> ConfigWriteFlags = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "--unset", "--unset-all", "--add", "--replace-all", "--rename-section", "--remove-section", "-e", "--edit"
-    };
-
-    private static readonly HashSet<string> GitAllowedSubcommands = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "status", "diff", "log", "show", "branch", "tag", "remote", "config", "add", "commit", "push",
-        "reset", "checkout", "restore", "switch", "merge", "rebase", "cherry-pick", "revert", "rm", "mv",
-        "clone", "fetch", "pull", "init", "apply", "am", "clean", "stash", "worktree", "submodule",
-        "reflog", "rev-parse", "ls-files", "blame", "describe", "shortlog", "show-ref", "for-each-ref",
-        "cat-file", "grep", "gc", "prune"
-    };
-
-    private static readonly HashSet<string> GitForbiddenOptions = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "--config-env", "--exec-path", "--upload-pack", "--receive-pack", "--exec", "--ext-diff",
-        "--textconv", "--open-files-in-pager", "--pager", "--editor", "--template", "--separate-git-dir", "--config"
-    };
-
-    private static readonly string[] GitForbiddenOptionPrefixes =
-    [
-        "--config-env=", "--exec-path=", "--upload-pack=", "--receive-pack=", "--exec=",
-        "--open-files-in-pager=", "--pager=", "--editor=", "--template=", "--separate-git-dir=", "--config="
-    ];
-
-    private static readonly HashSet<string> GitDiffLikeSubcommands = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "diff", "show", "log", "format-patch"
-    };
-
     private static readonly string[] KnownBuildTools =
     [
         "dotnet", "msbuild", "cl", "gcc", "clang", "go", "rustc", "cargo", "javac", "node", "npm",
         "python", "python3", "cmake", "make"
     ];
-
-    private static readonly Lazy<string> EmptyHooksDirectory = new(() =>
-    {
-        var path = Path.Combine(AppPaths.ApplicationDirectory, "git-hooks-empty");
-        Directory.CreateDirectory(path);
-        return path;
-    });
 
     private static readonly ToolParameters EmptyParameters = new("object", new Dictionary<string, ToolProperty>(), []);
     private static readonly IReadOnlyDictionary<string, ToolParameters> Schemas = BuildSchemas();
@@ -183,16 +93,16 @@ public sealed class AgentTools : IDisposable
         {
             var tokens = TryParseArguments(GetStructuredArgument(argument, "arguments"));
             if (tokens is null) return false;
-            var operation = GetGitOperation(tokens);
-            return operation.Subcommand is not null && IsGitWriteOperation(operation.Subcommand, operation.Arguments);
+            var operation = GitCommandPolicy.GetOperation(tokens);
+            return operation.Subcommand is not null && GitCommandPolicy.IsWriteOperation(operation.Subcommand, operation.Arguments);
         }
 
         if (name.StartsWith("git_", StringComparison.OrdinalIgnoreCase))
         {
             var tokens = TryParseArguments(GetStructuredArgument(argument, "arguments"));
             if (tokens is null) return false;
-            if (ContainsOutputOption(tokens)) return true;
-            if (name.Equals("git_branch", StringComparison.OrdinalIgnoreCase)) return IsBranchWrite(tokens);
+            if (GitCommandPolicy.ContainsOutputOption(tokens)) return true;
+            if (name.Equals("git_branch", StringComparison.OrdinalIgnoreCase)) return GitCommandPolicy.IsBranchWrite(tokens);
             return false;
         }
 
@@ -205,7 +115,7 @@ public sealed class AgentTools : IDisposable
         if (name is "git" or "github")
         {
             var tokens = TryParseArguments(GetStructuredArgument(argument, "arguments"));
-            var subcommand = tokens is null ? null : GetGitOperation(tokens).Subcommand;
+            var subcommand = tokens is null ? null : GitCommandPolicy.GetOperation(tokens).Subcommand;
             return subcommand is null ? "git" : "git " + subcommand.ToLowerInvariant();
         }
 
@@ -238,8 +148,8 @@ public sealed class AgentTools : IDisposable
         {
             var tokens = TryParseArguments(GetStructuredArgument(argument, "arguments"));
             if (tokens is null) return false;
-            var operation = GetGitOperation(tokens);
-            return operation.Subcommand is not null && !IsGitWriteOperation(operation.Subcommand, operation.Arguments);
+            var operation = GitCommandPolicy.GetOperation(tokens);
+            return operation.Subcommand is not null && !GitCommandPolicy.IsWriteOperation(operation.Subcommand, operation.Arguments);
         }
 
         if (name is "git_add" or "git_commit" or "git_push" or "git_reset" or "git_checkout") return false;
@@ -247,13 +157,13 @@ public sealed class AgentTools : IDisposable
         if (name.StartsWith("git_", StringComparison.Ordinal))
         {
             var tokens = TryParseArguments(GetStructuredArgument(argument, "arguments"));
-            if (tokens is not null && ContainsOutputOption(tokens)) return false;
+            if (tokens is not null && GitCommandPolicy.ContainsOutputOption(tokens)) return false;
         }
 
         if (name == "git_branch")
         {
             var tokens = TryParseArguments(GetStructuredArgument(argument, "arguments"));
-            return tokens is null || !IsBranchWrite(tokens);
+            return tokens is null || !GitCommandPolicy.IsBranchWrite(tokens);
         }
 
         return true;
@@ -396,82 +306,6 @@ public sealed class AgentTools : IDisposable
             ["web_search"] = ObjectSchema(query)
         };
     }
-
-    private static (string? Subcommand, IReadOnlyList<string> Arguments) GetGitOperation(IReadOnlyList<string> tokens)
-    {
-        for (var index = 0; index < tokens.Count; index++)
-        {
-            var token = tokens[index];
-            if (token == "--")
-                return index + 1 < tokens.Count ? (tokens[index + 1], tokens.Skip(index + 2).ToArray()) : (null, []);
-
-            if (token.StartsWith("--", StringComparison.Ordinal))
-            {
-                if (GitGlobalOptionsWithValue.Contains(token) && index + 1 < tokens.Count) index++;
-                continue;
-            }
-
-            if (token.StartsWith("-", StringComparison.Ordinal))
-            {
-                if (GitGlobalOptionsWithValue.Contains(token) && index + 1 < tokens.Count) index++;
-                continue;
-            }
-
-            return (token, tokens.Skip(index + 1).ToArray());
-        }
-
-        return (null, []);
-    }
-
-    private static bool IsGitWriteOperation(string subcommand, IReadOnlyList<string> arguments)
-    {
-        if (GitAlwaysWrite.Contains(subcommand)) return true;
-
-        return subcommand.ToLowerInvariant() switch
-        {
-            "branch" => IsBranchWrite(arguments),
-            "tag" => IsTagWrite(arguments),
-            "remote" => IsRemoteWrite(arguments),
-            "config" => IsConfigWrite(arguments),
-            "stash" => !FirstArgumentIn(arguments, "list", "show"),
-            "worktree" => !FirstArgumentIn(arguments, "list"),
-            "submodule" => !FirstArgumentIn(arguments, "status", "summary"),
-            "reflog" => FirstArgumentIn(arguments, "expire", "delete"),
-            _ => false
-        };
-    }
-
-    private static bool IsBranchWrite(IReadOnlyList<string> arguments)
-    {
-        if (arguments.Any(argument => BranchWriteFlags.Contains(argument))) return true;
-        return arguments.Any(argument => !argument.StartsWith("-", StringComparison.Ordinal))
-            && !arguments.Any(argument => BranchReadFlags.Contains(argument));
-    }
-
-    private static bool IsTagWrite(IReadOnlyList<string> arguments)
-    {
-        if (arguments.Count == 0) return false;
-        if (arguments.Any(argument => TagWriteFlags.Contains(argument))) return true;
-        return arguments.Any(argument => !argument.StartsWith("-", StringComparison.Ordinal))
-            && !arguments.Any(argument => TagReadFlags.Contains(argument));
-    }
-
-    private static bool IsRemoteWrite(IReadOnlyList<string> arguments)
-        => arguments.Count > 0 && RemoteWriteSubcommands.Contains(arguments[0]);
-
-    private static bool IsConfigWrite(IReadOnlyList<string> arguments)
-    {
-        if (arguments.Any(argument => ConfigWriteFlags.Contains(argument))) return true;
-        if (arguments.Any(argument => ConfigReadFlags.Contains(argument))) return false;
-        var values = arguments.Where(argument => !argument.StartsWith("-", StringComparison.Ordinal)).ToArray();
-        return values.Length >= 2;
-    }
-
-    private static bool FirstArgumentIn(IReadOnlyList<string> arguments, params string[] values)
-        => arguments.Count > 0 && values.Contains(arguments[0], StringComparer.OrdinalIgnoreCase);
-
-    private static bool ContainsOutputOption(IReadOnlyList<string> arguments)
-        => arguments.Any(argument => argument.StartsWith("--output", StringComparison.OrdinalIgnoreCase));
 
     private Task<ToolResult> ProjectAnalyzerAsync(string argument, CancellationToken cancellationToken)
     {
@@ -874,11 +708,11 @@ public sealed class AgentTools : IDisposable
     {
         var tokens = TryParseArguments(GetStructuredArgument(argument, "arguments"));
         if (tokens is null) return Task.FromResult(new ToolResult(false, "Git argument contains an unclosed quote."));
-        var validation = ValidateGitForbiddenOptions(tokens) ?? ValidateGitOutputOptions(tokens);
+        var validation = GitCommandPolicy.FindForbiddenOption(tokens) ?? GitCommandPolicy.ValidateOutputOptions(tokens, CheckAllowedPath);
         if (validation is not null) return Task.FromResult(new ToolResult(false, validation));
         var git = FindOnPath("git");
         if (git is null) return Task.FromResult(new ToolResult(false, "git executable is not available on PATH."));
-        return RunExecutableAsync(git, BuildGitArguments([subcommand, .. tokens], subcommand), cancellationToken);
+        return RunExecutableAsync(git, GitCommandPolicy.BuildArguments([subcommand, .. tokens], subcommand), cancellationToken);
     }
 
     private Task<ToolResult> RunGitCommandAsync(string argument, CancellationToken cancellationToken)
@@ -887,131 +721,24 @@ public sealed class AgentTools : IDisposable
         if (tokens is null) return Task.FromResult(new ToolResult(false, "Git command contains an unclosed quote."));
         if (tokens.Count == 0) return Task.FromResult(new ToolResult(false, "Git command is required."));
 
-        var operation = GetGitOperation(tokens);
+        var operation = GitCommandPolicy.GetOperation(tokens);
         if (operation.Subcommand is null)
             return Task.FromResult(new ToolResult(false, "Git subcommand is required."));
-        if (!GitAllowedSubcommands.Contains(operation.Subcommand))
+        if (!GitCommandPolicy.IsSubcommandAllowed(operation.Subcommand))
             return Task.FromResult(new ToolResult(false, $"Git subcommand is not allowed: {operation.Subcommand}"));
 
-        var validation = ValidateGitForbiddenOptions(tokens)
-            ?? ValidateGitGlobalOptions(tokens)
-            ?? ValidateGitOutputOptions(tokens);
+        var validation = GitCommandPolicy.FindForbiddenOption(tokens)
+            ?? GitCommandPolicy.ValidateGlobalOptions(tokens, _policy.UnrestrictedTools, CheckAllowedPath)
+            ?? GitCommandPolicy.ValidateOutputOptions(tokens, CheckAllowedPath);
         if (validation is not null) return Task.FromResult(new ToolResult(false, validation));
 
         var git = FindOnPath("git");
         if (git is null) return Task.FromResult(new ToolResult(false, "git executable is not available on PATH."));
-        return RunExecutableAsync(git, BuildGitArguments(tokens, operation.Subcommand), cancellationToken);
+        return RunExecutableAsync(git, GitCommandPolicy.BuildArguments(tokens, operation.Subcommand), cancellationToken);
     }
 
-    private static string? ValidateGitForbiddenOptions(IReadOnlyList<string> tokens)
-    {
-        foreach (var token in tokens)
-        {
-            if (token == "--") break;
-            if (GitForbiddenOptions.Contains(token)
-                || token == "-c"
-                || (token.Length > 1 && token[0] == '-' && token[1] == 'c' && !token.StartsWith("--", StringComparison.Ordinal)))
-                return $"Git option is not allowed: {token}";
-            foreach (var prefix in GitForbiddenOptionPrefixes)
-                if (token.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-                    return $"Git option is not allowed: {token}";
-        }
-
-        return null;
-    }
-
-    internal static List<string> BuildGitArguments(IReadOnlyList<string> arguments, string? subcommand)
-    {
-        var result = new List<string> { "-c", $"core.hooksPath={EmptyHooksDirectory.Value}" };
-        if (subcommand is null || !GitDiffLikeSubcommands.Contains(subcommand))
-        {
-            result.AddRange(arguments);
-            return result;
-        }
-
-        var separator = -1;
-        for (var index = 0; index < arguments.Count; index++)
-            if (arguments[index] == "--") { separator = index; break; }
-
-        if (separator < 0)
-        {
-            result.AddRange(arguments);
-            result.Add("--no-ext-diff");
-            result.Add("--no-textconv");
-        }
-        else
-        {
-            result.AddRange(arguments.Take(separator));
-            result.Add("--no-ext-diff");
-            result.Add("--no-textconv");
-            result.AddRange(arguments.Skip(separator));
-        }
-
-        return result;
-    }
-
-    private string? ValidateGitOutputOptions(IReadOnlyList<string> tokens)
-    {
-        for (var index = 0; index < tokens.Count; index++)
-        {
-            var token = tokens[index];
-            if (token.Equals("--output", StringComparison.OrdinalIgnoreCase))
-            {
-                if (index + 1 >= tokens.Count) return "Git option requires a value: --output";
-                var check = GetAllowedPath(tokens[++index]);
-                if (check.Error is not null) return check.Error;
-            }
-            else if (token.StartsWith("--output=", StringComparison.OrdinalIgnoreCase))
-            {
-                var value = token[(token.IndexOf('=') + 1)..];
-                var check = GetAllowedPath(value);
-                if (check.Error is not null) return check.Error;
-            }
-        }
-
-        return null;
-    }
-
-    private string? ValidateGitGlobalOptions(IReadOnlyList<string> tokens)
-    {
-        if (_policy.UnrestrictedTools) return null;
-
-        for (var index = 0; index < tokens.Count; index++)
-        {
-            var token = tokens[index];
-            if (token == "--") break;
-            if (!token.StartsWith("-", StringComparison.Ordinal)) break;
-
-            if (GitForbiddenGlobalOptions.Contains(token))
-                return $"Git global option is not allowed: {token}";
-
-            if (token.StartsWith("--config-env=", StringComparison.OrdinalIgnoreCase)
-                || token.StartsWith("--exec-path=", StringComparison.OrdinalIgnoreCase)
-                || token.StartsWith("--upload-pack=", StringComparison.OrdinalIgnoreCase)
-                || token.StartsWith("--receive-pack=", StringComparison.OrdinalIgnoreCase))
-                return $"Git global option is not allowed: {token}";
-
-            if (token is "-C" or "--git-dir" or "--work-tree")
-            {
-                if (index + 1 >= tokens.Count) return $"Git option requires a value: {token}";
-                var check = GetAllowedPath(tokens[++index]);
-                if (check.Error is not null) return check.Error;
-                continue;
-            }
-
-            if (token.StartsWith("--git-dir=", StringComparison.OrdinalIgnoreCase) || token.StartsWith("--work-tree=", StringComparison.OrdinalIgnoreCase))
-            {
-                var value = token[(token.IndexOf('=') + 1)..];
-                var check = GetAllowedPath(value);
-                if (check.Error is not null) return check.Error;
-                continue;
-            }
-
-            if (GitGlobalOptionsWithValue.Contains(token)) index++;
-        }
-
-        return null;
-    }
+    /// <summary>Path guard handed to <see cref="GitCommandPolicy"/>: the error text, or null when allowed.</summary>
+    private string? CheckAllowedPath(string path) => GetAllowedPath(path).Error;
 
     private static string GetStructuredArgument(string value, string propertyName)
     {

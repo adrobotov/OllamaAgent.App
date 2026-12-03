@@ -1690,9 +1690,9 @@ public sealed class AgentTests
     }
 
     [Fact]
-    public void AgentTools_BuildGitArgumentsDisablesHooksAndExternalDiff()
+    public void GitCommandPolicy_BuildArgumentsDisablesHooksAndExternalDiff()
     {
-        var arguments = AgentTools.BuildGitArguments(["diff", "--", "file.txt"], "diff");
+        var arguments = GitCommandPolicy.BuildArguments(["diff", "--", "file.txt"], "diff");
 
         Assert.Equal("-c", arguments[0]);
         Assert.StartsWith("core.hooksPath=", arguments[1], StringComparison.Ordinal);
