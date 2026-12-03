@@ -3,15 +3,12 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Xml.Linq;
+using static OllamaAgent.App.ShellArgumentParser;
 
 namespace OllamaAgent.App;
 
 public sealed class AgentTools : IDisposable
 {
-    private static readonly StringComparison PathComparison = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
-        ? StringComparison.OrdinalIgnoreCase
-        : StringComparison.Ordinal;
-
     private static readonly string[] KnownBuildTools =
     [
         "dotnet", "msbuild", "cl", "gcc", "clang", "go", "rustc", "cargo", "javac", "node", "npm",
@@ -619,13 +616,7 @@ public sealed class AgentTools : IDisposable
     }
 
     private (string FullPath, string? Error) GetAllowedPath(string value)
-    {
-        var path = Path.GetFullPath(value, _policy.WorkingDirectory ?? Environment.CurrentDirectory);
-        var resolvedPath = ResolveExistingLinks(path);
-        if (!_policy.UnrestrictedTools && _policy.AllowedDirectories.Count > 0 && !_policy.AllowedDirectories.Any(directory => IsWithin(resolvedPath, directory)))
-            return (resolvedPath, DescribeOutsidePath(path));
-        return (resolvedPath, null);
-    }
+        => PathGuard.Resolve(value, _policy.AllowedDirectories, _policy.WorkingDirectory, _policy.UnrestrictedTools);
 
     private static bool TryGetJsonStringProperties(string value, out string path, out string content, string pathProperty, string contentProperty)
     {
@@ -740,197 +731,8 @@ public sealed class AgentTools : IDisposable
     /// <summary>Path guard handed to <see cref="GitCommandPolicy"/>: the error text, or null when allowed.</summary>
     private string? CheckAllowedPath(string path) => GetAllowedPath(path).Error;
 
-    private static string GetStructuredArgument(string value, string propertyName)
-    {
-        if (string.IsNullOrWhiteSpace(value) || value.TrimStart()[0] != '{') return value;
-        try
-        {
-            using var document = JsonDocument.Parse(value);
-            return document.RootElement.TryGetProperty(propertyName, out var property) && property.ValueKind == JsonValueKind.String
-                ? property.GetString() ?? string.Empty
-                : value;
-        }
-        catch (JsonException)
-        {
-            return value;
-        }
-    }
-
-    private static List<string>? TryParseArguments(string command)
-    {
-        try { return ParseArguments(command, out _); }
-        catch (FormatException) { return null; }
-    }
-
-    internal static List<string> ParseArguments(string command) => ParseArguments(command, out _);
-
-    internal static List<string> ParseArguments(string command, out bool hasShellComposition)
-    {
-        hasShellComposition = false;
-        var arguments = new List<string>();
-        var windows = RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
-        var index = 0;
-        while (index < command.Length)
-        {
-            var character = command[index];
-            if (char.IsWhiteSpace(character))
-            {
-                if (character is '\r' or '\n') hasShellComposition = true;
-                index++;
-                continue;
-            }
-
-            var current = new StringBuilder();
-            var inQuotes = false;
-            var quote = '\0';
-            while (index < command.Length)
-            {
-                character = command[index];
-                if (!inQuotes && char.IsWhiteSpace(character))
-                {
-                    if (character is '\r' or '\n') hasShellComposition = true;
-                    break;
-                }
-
-                if (character == '"')
-                {
-                    if (windows && inQuotes && quote == '"' && index + 1 < command.Length && command[index + 1] == '"')
-                    {
-                        current.Append('"');
-                        index += 2;
-                        continue;
-                    }
-
-                    if (!inQuotes)
-                    {
-                        inQuotes = true;
-                        quote = '"';
-                        index++;
-                        continue;
-                    }
-
-                    if (quote == '"')
-                    {
-                        inQuotes = false;
-                        quote = '\0';
-                        index++;
-                        continue;
-                    }
-
-                    current.Append(character);
-                    index++;
-                    continue;
-                }
-
-                if (!windows && character == '\'')
-                {
-                    if (!inQuotes)
-                    {
-                        inQuotes = true;
-                        quote = '\'';
-                        index++;
-                        continue;
-                    }
-
-                    if (quote == '\'')
-                    {
-                        inQuotes = false;
-                        quote = '\0';
-                        index++;
-                        continue;
-                    }
-
-                    current.Append(character);
-                    index++;
-                    continue;
-                }
-
-                if (character == '\\')
-                {
-                    if (windows)
-                    {
-                        var slashCount = 0;
-                        while (index < command.Length && command[index] == '\\')
-                        {
-                            slashCount++;
-                            index++;
-                        }
-
-                        if (index < command.Length && command[index] == '"')
-                        {
-                            current.Append('\\', slashCount / 2);
-                            if (slashCount % 2 == 0)
-                            {
-                                inQuotes = !inQuotes;
-                                quote = inQuotes ? '"' : '\0';
-                            }
-                            else current.Append('"');
-                            index++;
-                            continue;
-                        }
-
-                        current.Append('\\', slashCount);
-                        continue;
-                    }
-
-                    if (quote == '\'')
-                    {
-                        current.Append('\\');
-                        index++;
-                        continue;
-                    }
-
-                    index++;
-                    if (index < command.Length)
-                    {
-                        current.Append(command[index]);
-                        index++;
-                    }
-                    continue;
-                }
-
-                if (!inQuotes && IsShellCompositionCharacter(character)) hasShellComposition = true;
-
-                current.Append(character);
-                index++;
-            }
-
-            if (inQuotes) throw new FormatException("Command contains an unclosed quote");
-            arguments.Add(current.ToString());
-        }
-
-        return arguments;
-    }
-
-    private static bool IsShellCompositionCharacter(char character)
-        => character is '&' or ';' or '|' or '`' or '$' or '\r' or '\n' or '<' or '>';
-
     private static string NormalizeKey(string value)
         => string.Join(' ', value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).Trim();
-
-    private string DescribeOutsidePath(string path)
-    {
-        var literalInside = _policy.AllowedDirectories.Any(directory => IsWithinLiteral(path, directory));
-        return literalInside
-            ? $"Symbolic link in path resolves outside allowed directories: {path}"
-            : $"Path is outside allowed directories: {path}";
-    }
-
-    private static string ResolveExistingLinks(string path)
-    {
-        var root = Path.GetPathRoot(path)!;
-        var current = root;
-        foreach (var part in path[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
-        {
-            current = Path.Combine(current, part);
-            FileSystemInfo? info = Directory.Exists(current) ? new DirectoryInfo(current) : File.Exists(current) ? new FileInfo(current) : null;
-            if (info is null || !info.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
-            var target = info.ResolveLinkTarget(returnFinalTarget: true);
-            if (target is not null) current = Path.GetFullPath(target.FullName);
-        }
-
-        return current;
-    }
 
     private async Task<string> ReadLimitedAsync(StreamReader reader, CancellationToken cancellationToken)
     {
@@ -955,22 +757,6 @@ public sealed class AgentTools : IDisposable
 
         return new string(output, 0, length) + (truncated ? Environment.NewLine + "[output truncated]" : "");
     }
-
-    private static bool IsWithin(string path, string allowedDirectory)
-    {
-        var fullAllowed = Path.GetFullPath(ResolveExistingLinks(allowedDirectory)).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-        return IsWithinFullPath(Path.GetFullPath(path), fullAllowed);
-    }
-
-    private static bool IsWithinLiteral(string path, string allowedDirectory)
-    {
-        var fullAllowed = Path.GetFullPath(allowedDirectory).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-        return IsWithinFullPath(Path.GetFullPath(path), fullAllowed);
-    }
-
-    internal static bool IsWithinFullPath(string fullPath, string fullAllowed)
-        => fullPath.Equals(fullAllowed.TrimEnd(Path.DirectorySeparatorChar), PathComparison)
-            || fullPath.StartsWith(fullAllowed, PathComparison);
 
     private string LimitOutput(string output)
     {
@@ -1005,56 +791,4 @@ public sealed class AgentTools : IDisposable
 
     private static string CleanExternalText(string value)
         => System.Text.RegularExpressions.Regex.Replace(value, "<[^>]+>", string.Empty).Trim();
-}
-
-public sealed record ToolRegistration(string Description, Func<string, CancellationToken, Task<ToolResult>> Handler);
-
-public sealed record ToolPolicy(
-    IReadOnlyList<string>? AllowedDirectories = null,
-    IReadOnlyList<string>? AllowedCommandPrefixes = null,
-    IReadOnlyList<string>? ConfirmationRequiredTools = null,
-    IReadOnlyList<string>? EnabledTools = null,
-    int MaxOutputLength = 32_000,
-    bool AllowNetwork = false,
-    bool UnrestrictedTools = false,
-    string? WebSearchUrl = null)
-{
-    public IReadOnlyList<string> AllowedDirectories { get; init; } = AllowedDirectories ?? [Environment.CurrentDirectory];
-    public IReadOnlyList<string> AllowedCommandPrefixes { get; init; } = AllowedCommandPrefixes ?? [];
-    public IReadOnlyList<string> ConfirmationRequiredTools { get; init; } = ConfirmationRequiredTools ?? ["filesystem_write", "file_write", "build", "command", "terminal", "git_add", "git_commit", "git_push", "git_reset", "git_checkout", "project_test"];
-    public IReadOnlyList<string> EnabledTools { get; init; } = EnabledTools ?? ["filesystem", "filesystem_write", "filesystem_mkdir", "file_read", "file_write", "project_analyzer", "project_docs_search", "project_test", "process", "command", "terminal", "toolchain", "build", "git_status", "git_diff", "git_log", "git_branch", "git_show", "git_add", "git_commit", "git_push", "git_reset", "git_checkout", "git", "github", "web_search"];
-    public string? WorkingDirectory { get; init; }
-}
-
-public interface IToolApproval
-{
-    Task<bool> ConfirmAsync(string toolName, string argument, CancellationToken cancellationToken);
-}
-
-public enum ToolApprovalDecision { Reject, AllowOnce, AlwaysAllow }
-
-public interface IToolApprovalPrompt
-{
-    Task<ToolApprovalDecision> PromptAsync(string toolName, string argument, CancellationToken cancellationToken);
-}
-
-public sealed class ToolApprovalPolicy(IToolApprovalPrompt prompt) : IToolApproval
-{
-    private readonly HashSet<string> _alwaysAllowed = new(StringComparer.OrdinalIgnoreCase);
-
-    public async Task<bool> ConfirmAsync(string toolName, string argument, CancellationToken cancellationToken)
-    {
-        var key = AgentTools.BuildApprovalKey(toolName, argument);
-        if (_alwaysAllowed.Contains(key)) return true;
-
-        var decision = await prompt.PromptAsync(toolName, argument, cancellationToken);
-        if (decision == ToolApprovalDecision.AlwaysAllow)
-        {
-            // High-risk operations are approved only for the current invocation.
-            if (!AgentTools.AllowsAlwaysApproval(toolName, argument)) return true;
-            _alwaysAllowed.Add(key);
-        }
-
-        return decision != ToolApprovalDecision.Reject;
-    }
 }

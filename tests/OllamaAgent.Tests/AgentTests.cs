@@ -1771,28 +1771,28 @@ public sealed class AgentTests
     }
 
     [Fact]
-    public void AgentTools_ParseArgumentsPreservesWindowsPaths()
+    public void ShellArgumentParser_PreservesWindowsPaths()
     {
         if (!OperatingSystem.IsWindows()) return;
 
-        var arguments = AgentTools.ParseArguments("dotnet build C:\\src\\app.csproj \"C:\\Program Files\\app\"");
+        var arguments = ShellArgumentParser.ParseArguments("dotnet build C:\\src\\app.csproj \"C:\\Program Files\\app\"");
 
         Assert.Equal(["dotnet", "build", "C:\\src\\app.csproj", "C:\\Program Files\\app"], arguments);
     }
 
     [Fact]
-    public void AgentTools_ParseArgumentsRejectsUnclosedQuote()
+    public void ShellArgumentParser_RejectsUnclosedQuote()
     {
-        Assert.Throws<FormatException>(() => AgentTools.ParseArguments("dotnet \"--version"));
+        Assert.Throws<FormatException>(() => ShellArgumentParser.ParseArguments("dotnet \"--version"));
     }
 
     [Fact]
-    public void AgentTools_PathComparisonMatchesPlatformSemantics()
+    public void PathGuard_ComparisonMatchesPlatformSemantics()
     {
         var allowed = Path.Combine(Path.GetTempPath(), "ollama-agent-case") + Path.DirectorySeparatorChar;
         var otherCase = Path.Combine(Path.GetTempPath(), "OLLAMA-AGENT-CASE", "file.txt");
 
-        Assert.Equal(OperatingSystem.IsWindows(), AgentTools.IsWithinFullPath(otherCase, allowed));
+        Assert.Equal(OperatingSystem.IsWindows(), PathGuard.IsWithinFullPath(otherCase, allowed));
     }
 
     [Fact]
