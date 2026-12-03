@@ -289,6 +289,26 @@ public sealed class AgentTests
     }
 
     [Fact]
+    public async Task AgentTools_ProjectDocsSearchStopsAtFiftyMatches()
+    {
+        var directory = Directory.CreateTempSubdirectory("ollama-agent-docs-cap-");
+        try
+        {
+            var text = string.Join(Environment.NewLine, Enumerable.Range(1, 80).Select(i => $"line {i} contains security"));
+            await File.WriteAllTextAsync(Path.Combine(directory.FullName, "README.md"), text);
+            var tools = new AgentTools(policy: new ToolPolicy(AllowedDirectories: [directory.FullName]) { WorkingDirectory = directory.FullName });
+
+            var result = await tools.ExecuteAsync("project_docs_search", "{\"query\":\"security\"}");
+
+            Assert.True(result.Success, result.Output);
+            Assert.Equal(50, result.Output.Split(Environment.NewLine).Length);
+            Assert.Contains("README.md:1:", result.Output);
+            Assert.DoesNotContain("README.md:51:", result.Output);
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [Fact]
     public async Task AgentTools_ProjectTestRequiresApprovalBeforeExecuting()
     {
         var approval = new RecordingApproval(false);

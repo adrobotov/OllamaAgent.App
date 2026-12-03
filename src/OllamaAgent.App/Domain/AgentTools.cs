@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
-using System.Xml.Linq;
 using static OllamaAgent.App.ShellArgumentParser;
 
 namespace OllamaAgent.App;
@@ -315,80 +314,10 @@ public sealed class AgentTools : IDisposable
         if (!Directory.Exists(allowed.FullPath)) return Task.FromResult(new ToolResult(false, $"Project directory not found: {allowed.FullPath}"));
         try
         {
-            var lines = new List<string> { $"Project: {allowed.FullPath}" };
-            var entries = EnumerateProjectEntries(allowed.FullPath, cancellationToken).Take(200).ToArray();
-            lines.Add($"Entries: {entries.Length}");
-            lines.AddRange(entries.Select(entry => $"- {Path.GetRelativePath(allowed.FullPath, entry)}"));
-            var projectFiles = entries.Where(File.Exists)
-                .Where(file => Path.GetExtension(file).Equals(".csproj", StringComparison.OrdinalIgnoreCase)
-                    || Path.GetExtension(file).Equals(".slnx", StringComparison.OrdinalIgnoreCase)
-                    || Path.GetExtension(file).Equals(".sln", StringComparison.OrdinalIgnoreCase))
-                .ToArray();
-            lines.Add("Project files:");
-            lines.AddRange(projectFiles.Select(file => $"- {Path.GetRelativePath(allowed.FullPath, file)}"));
-            foreach (var projectFile in projectFiles.Where(file => Path.GetExtension(file).Equals(".csproj", StringComparison.OrdinalIgnoreCase)))
-                lines.AddRange(ReadProjectMetadata(projectFile, allowed.FullPath));
-            return Task.FromResult(new ToolResult(true, LimitOutput(string.Join(Environment.NewLine, lines))));
+            return Task.FromResult(new ToolResult(true, LimitOutput(ProjectScanner.Analyze(allowed.FullPath, cancellationToken))));
         }
         catch (UnauthorizedAccessException ex) { return Task.FromResult(new ToolResult(false, ex.Message)); }
         catch (IOException ex) { return Task.FromResult(new ToolResult(false, ex.Message)); }
-    }
-
-    private static IReadOnlyList<string> ReadProjectMetadata(string projectFile, string root)
-    {
-        var lines = new List<string>();
-        try
-        {
-            using var stream = File.OpenRead(projectFile);
-            var document = XDocument.Load(stream, LoadOptions.None);
-            var properties = document.Descendants().Where(node => node.Parent?.Name.LocalName == "PropertyGroup")
-                .ToDictionary(node => node.Name.LocalName, node => node.Value.Trim(), StringComparer.OrdinalIgnoreCase);
-            var frameworks = properties.TryGetValue("TargetFrameworks", out var multiple) ? multiple : properties.GetValueOrDefault("TargetFramework", "unknown");
-            var isTest = properties.TryGetValue("IsTestProject", out var testValue) && testValue.Equals("true", StringComparison.OrdinalIgnoreCase)
-                || document.Descendants().Any(node => node.Name.LocalName == "PackageReference" && (node.Attribute("Include")?.Value.Contains("test", StringComparison.OrdinalIgnoreCase) == true));
-            lines.Add($"Project metadata: {Path.GetRelativePath(root, projectFile)} | TargetFramework={frameworks} | TestProject={isTest}");
-            foreach (var reference in document.Descendants().Where(node => node.Name.LocalName == "ProjectReference").Select(node => node.Attribute("Include")?.Value).Where(value => !string.IsNullOrWhiteSpace(value)))
-                lines.Add($"  ProjectReference: {reference}");
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException)
-        {
-            lines.Add($"Project metadata unavailable: {Path.GetRelativePath(root, projectFile)} | {ex.Message}");
-        }
-        return lines;
-    }
-
-    private static IEnumerable<string> EnumerateProjectEntries(string root, CancellationToken cancellationToken)
-    {
-        var pending = new Stack<string>([root]);
-        while (pending.Count > 0)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var directory = pending.Pop();
-            IEnumerable<string> entries;
-            try { entries = Directory.EnumerateFileSystemEntries(directory).ToArray(); }
-            catch (UnauthorizedAccessException) { continue; }
-            catch (IOException) { continue; }
-            foreach (var entry in entries.Order(StringComparer.OrdinalIgnoreCase))
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                FileAttributes attributes;
-                try { attributes = File.GetAttributes(entry); }
-                catch (IOException) { continue; }
-                catch (UnauthorizedAccessException) { continue; }
-
-                // Reparse points can resolve outside the allowed project root.
-                if (attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
-
-                if (attributes.HasFlag(FileAttributes.Directory))
-                {
-                    var name = Path.GetFileName(entry);
-                    if (name is ".git" or "bin" or "obj" or "node_modules") continue;
-                    yield return entry;
-                    pending.Push(entry);
-                }
-                else yield return entry;
-            }
-        }
     }
 
     private async Task<ToolResult> ProjectDocsSearchAsync(string argument, CancellationToken cancellationToken)
@@ -408,33 +337,8 @@ public sealed class AgentTools : IDisposable
         var allowed = GetAllowedPath(string.IsNullOrWhiteSpace(pathArgument) ? _policy.WorkingDirectory ?? Environment.CurrentDirectory : pathArgument);
         if (allowed.Error is not null) return new(false, allowed.Error);
         if (!Directory.Exists(allowed.FullPath)) return new(false, $"Project directory not found: {allowed.FullPath}");
-        var results = new List<string>();
-        foreach (var file in EnumerateProjectEntries(allowed.FullPath, cancellationToken).Where(File.Exists).Take(500))
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!IsDocumentationFile(file)) continue;
-            try
-            {
-                var lineNumber = 0;
-                await foreach (var line in File.ReadLinesAsync(file, cancellationToken))
-                {
-                    lineNumber++;
-                    if (line.Contains(query, StringComparison.OrdinalIgnoreCase))
-                    {
-                        results.Add($"{Path.GetRelativePath(allowed.FullPath, file)}:{lineNumber}: {line.Trim()}");
-                        if (results.Count >= 50) return new(true, string.Join(Environment.NewLine, results));
-                    }
-                }
-            }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
-        }
-        return new(true, results.Count == 0 ? "No matching documentation found." : string.Join(Environment.NewLine, results));
+        return new(true, await ProjectScanner.SearchDocumentationAsync(allowed.FullPath, query, 500, cancellationToken));
     }
-
-    private static bool IsDocumentationFile(string path)
-        => new[] { ".md", ".markdown", ".txt", ".rst", ".cs", ".csproj", ".sln", ".slnx", ".json", ".yaml", ".yml", ".xml", ".config" }
-            .Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
 
     private async Task<ToolResult> ProjectTestAsync(string argument, CancellationToken cancellationToken)
     {
