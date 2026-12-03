@@ -271,6 +271,21 @@
 | Сверка тега с версией | ✅ |
 | Publish (tar.gz, zip, sha256, release) | ✅ |
 
+### SourceCraft CI/CD
+
+| Задача | Статус |
+|---|---|
+| Конфигурация `.sourcecraft/ci.yaml` | ✅ verify на push в master и pull request; publish на тег `v*` |
+| Build + test + coverage gate 85% | ✅ run 26 зелёный (5 кубиков, artifact `coverage/`) |
+| Сверка тега с версией | ✅ в workflow `publish` |
+| Publish трёх платформ + sha256 как артефакты | ⚠️ конфиг валиден, полный прогон на теге не выполнялся |
+| Выгрузка артефактов в пакетный реестр / release | ❌ требует service connection, отложено |
+
+Важно про формат: `settings` (в т.ч. `max_cube_duration`) допустим только на уровне
+workflow — блок `settings` внутри кубика валит весь файл с `error while parsing yaml
+file` без подробностей. Имя workflow `release` лучше не использовать (коллизия с
+встроенным понятием релиза), для публикации — `publish`.
+
 ---
 
 ## Архитектурный план
