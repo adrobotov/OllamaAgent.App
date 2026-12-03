@@ -1,0 +1,74 @@
+on:
+  push:
+    - workflows: [verify]
+      filter:
+        branches: ["master"]
+    - workflows: [release]
+      filter:
+        tags: ["v*"]
+  pull_request:
+    - workflows: [verify]
+      filter:
+        target_branches: ["master"]
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "true"
+  NUGET_PACKAGES: "$PWD/.nuget/packages"
+
+workflows:
+  verify:
+    tasks: [verify-task]
+
+  release:
+    settings:
+      max_cube_duration: 30m
+    tasks: [release-task]
+
+tasks:
+  - name: verify-task
+    cubes:
+      - name: build-test
+        image: mcr.microsoft.com/dotnet/sdk:10.0
+        settings:
+          max_cube_duration: 15m
+        script:
+          - dotnet restore OllamaAgent.slnx
+          - dotnet format OllamaAgent.slnx --verify-no-changes --no-restore --verbosity minimal
+          - git diff --check
+          - dotnet test OllamaAgent.slnx --configuration Release --no-restore --logger "console;verbosity=minimal" --collect:"XPlat Code Coverage" --results-directory coverage
+          - dotnet run tools/coverage-gate.cs -- coverage 85
+        artifacts:
+          paths:
+            - coverage/
+
+  - name: release-task
+    cubes:
+      - name: tag-version-check
+        image: mcr.microsoft.com/dotnet/sdk:10.0
+        script:
+          - |
+            version=$(grep -oP '(?<=<Version>)[^<]+' Directory.Build.props)
+            if [ "v${version}" != "${SOURCECRAFT_COMMIT_REF_NAME}" ]; then
+              echo "Tag ${SOURCECRAFT_COMMIT_REF_NAME} does not match v${version}"
+              exit 1
+            fi
+      - name: publish
+        image: mcr.microsoft.com/dotnet/sdk:10.0
+        settings:
+          max_cube_duration: 25m
+        script:
+          - apt-get update && apt-get install -y --no-install-recommends zip
+          - dotnet publish src/OllamaAgent.App/OllamaAgent.App.csproj --configuration Release --runtime win-x64 --self-contained true --output publish/win-x64 -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+          - dotnet publish src/OllamaAgent.App/OllamaAgent.App.csproj --configuration Release --runtime linux-x64 --self-contained true --output publish/linux-x64 -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+          - dotnet publish src/OllamaAgent.App/OllamaAgent.App.csproj --configuration Release --runtime osx-arm64 --self-contained true --output publish/osx-arm64 -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+          - zip -r OllamaAgent-win-x64.zip publish/win-x64
+          - tar -czf OllamaAgent-linux-x64.tar.gz -C publish/linux-x64 .
+          - tar -czf OllamaAgent-osx-arm64.tar.gz -C publish/osx-arm64 .
+          - sha256sum OllamaAgent-win-x64.zip OllamaAgent-linux-x64.tar.gz OllamaAgent-osx-arm64.tar.gz > checksums.sha256
+        artifacts:
+          paths:
+            - OllamaAgent-win-x64.zip
+            - OllamaAgent-linux-x64.tar.gz
+            - OllamaAgent-osx-arm64.tar.gz
+            - checksums.sha256
