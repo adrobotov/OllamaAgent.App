@@ -3,24 +3,40 @@
 План развития Ollama Agent — кроссплатформенного desktop-агента на C#/.NET 10 и Avalonia для локальных моделей Ollama.
 
 Текущая версия: **v0.4.1**
-Текущий статус: **сборка зелёная** (206 тестов, 0 ошибок, 0 предупреждений). Этапы 0 и 1 закрыты, опубликовано в `mos-hub` и `origin` на `74beb49`.
+Текущий статус: **сборка зелёная** (207 тестов, 0 ошибок, 0 предупреждений). Этапы 0 и 1 закрыты, этап 3 начат (MVVM-слой + декомпозиция `AgentTools`).
 
 ---
 
 ## План на следующий рабочий день
 
-Цель — начать **этап 3 (декомпозиция без изменения поведения)**. Начинать с 3.1 нельзя «в лоб»: `MainWindow.axaml.cs` — 918 строк, а `CommunityToolkit.Mvvm` в `OllamaAgent.App.csproj` ещё не подключён.
+### Что уже сделано по этапу 3
 
-1. **3.1a — подготовить MVVM-слой (½ дня, риск: низкий).** Добавить `CommunityToolkit.Mvvm`; вынести из `MainWindow` только состояние (свойства + `ObservableCollection`) в `UI/ViewModels/ConversationViewModel`, обработчики оставить в code-behind. Поведение не меняется — это чисто перенос полей.
-2. **3.1b — команды вместо обработчиков (1 день).** `RelayCommand` для отправки/отмены/retry tool; `MainWindow` → подписки на события VM. Опирать на существующие тесты `AgentOrchestrator_*` (27 методов) — они ловят регрессию протокола, но не UI: проверять визуально по 7-шаговому acceptance-сценарию ниже.
-3. **3.3 — разбить `AgentTools.cs` (1333 строки, самый большой файл репозитория).** Начать с одного домена (`Tools/Git*` + `GitCommandPolicy`), не со всех четырёх; критерий этапа — ни одного файла > 400 строк.
-4. **Гейты перед коммитом** (CI их требует): `dotnet format OllamaAgent.slnx --verify-no-changes`, `git diff --check`, Release build, `dotnet test`. Коммиты — атомарные, conventional commits, push в оба remote.
+| Шаг | Результат |
+|---|---|
+| 3.1a | ✅ `CommunityToolkit.Mvvm` 8.4.2 подключён; `UI/ViewModels/ConversationViewModel.cs` (45 строк) держит историю, путь, заголовок, `LoadVersion`. Покрытие — `ConversationViewModelTests`. |
+| 3.3 (начало) | ✅ `GitCommandPolicy.cs` (314), `ShellArgumentParser.cs` (187), `PathGuard.cs`, `ToolPolicy.cs`. `AgentTools.cs`: 1333 → 794 строк. |
 
-Открытые вопросы, которые решаются по ходу:
-- DI (3.2) делать до или после 3.1 — зависит от того, насколько `MainViewModel` останется без constructor-зависимостей после шага 1.
-- `ToolArgumentParser.argument` (3.4) — убирать или помечать `[Obsolete]` со сроком; трогать только если 3.3 уже вскрыл это место.
+### 3.1b требует пересмотра — не «RelayCommand вместо обработчиков»
 
-Заметка по окружению: `git diff --check` локально на Windows ругается на CR в CRLF-файлах (`HttpClientProvider.cs`, `AgentRuntimeFactory.cs`) — это не реальные пробелы, конвертацию в LF не делать. В CI шаг проходит на чистом checkout.
+`MainWindow.axaml` навешивает 13 `Click=` и 3 `SelectionChanged`/`TextChanged`, и каждый обработчик напрямую трогает контролы: `Messages.Children.Add(...)`, `PromptBox.Text`, `ConnectionStatus.Text`, `ConversationList.ItemsSource`, `ToolsList.ItemsSource`. Карточки сообщений и инструментов строятся императивно в code-behind.
+
+Механическая замена на `RelayCommand` даст гибрид: VM без UI-логики, а view по-прежнему собирает визуальное дерево руками. Чтобы команды имели смысл, сначала нужен настоящий data binding — `ItemsControl`, привязанный к коллекции message-моделей, вместо `Messages.Children`. Это redesign окна, а не перенос метода, и оценена работа в 2–3 дня, не в 1.
+
+**Решение:** либо делать 3.1b целиком (binding + VM + команды) отдельной веткой, либо оставить code-behind как есть и добить сначала 3.3 — у него тестовая опора сильнее.
+
+### Осталось по этапу 3
+
+1. **3.3 (продолжить, риск: низкий, есть 63 теста `AgentTools`).** Оставшиеся блоки `AgentTools.cs` (794 строки): project-анализаторы (~150), toolchain/build/execute (~110), filesystem (~110), прочее (~80). Критерий — ни одного файла > 400 строк.
+2. **3.1b** — см. оговорку выше, решения пока нет.
+3. **3.2 DI** и **3.4** (`ToolArgumentParser.argument`) — отложены намеренно.
+
+### Гейты (повторять перед каждым коммитом)
+
+`dotnet format OllamaAgent.slnx --verify-no-changes`, `git -c core.whitespace=cr-at-eol diff --check`, Release build, `dotnet test`. Коммиты — атомарные, conventional commits, push в `mos-hub` и `origin`.
+
+Заметка по окружению: `git diff --check` без `core.whitespace=cr-at-eol` локально ругается на CR в CRLF-файлах (`HttpClientProvider.cs`, `AgentRuntimeFactory.cs`) — это не реальные пробелы, конвертацию в LF не делать. В CI шаг проходит на чистом checkout.
+
+Наблюдение: при одной из сборок `Assets/appicon.ico` и `appicon.png` изменились в рабочем дереве (3652 → 6290 и 3630 → 8753 байт) без моего участия. Повторные Debug/Release/`--no-incremental` сборки этого не воспроизвели, файлы откачены и закоммичены в исходном виде. Если эффект вернётся — подозревать оптимизацию изображений в Avalonia Accelerate.
 
 ---
 
@@ -160,13 +176,13 @@
 
 ## Тестовая стратегия
 
-### Unit-тесты (206 запусков из 171 метода, `AgentTests.cs` и др.)
+### Unit-тесты (207 запусков из 172 методов, `AgentTests.cs` и др.)
 
 Числа в таблице — методы; `[Theory]` разворачиваются в несколько запусков.
 
 | Область | Методов | Статус |
 |---|---|---|
-| AgentTools | 63 | ✅ |
+| AgentTools | 59 | ✅ (часть переехала в `ShellArgumentParser`/`PathGuard`/`GitCommandPolicy`) |
 | AgentOrchestrator | 27 | ✅ |
 | ConversationStore | 20 | ✅ |
 | OllamaStreamingParser | 10 | ✅ (включая длинный поток в 5 000 чанков) |
@@ -176,10 +192,15 @@
 | IdleTimeoutStream | 4 | ✅ |
 | WorkflowJournal | 3 | ✅ |
 | ProjectStore | 3 | ✅ |
+| ShellArgumentParser | 2 | ✅ |
+| PathGuard | 1 | ✅ |
+| GitCommandPolicy | 1 | ✅ |
+| ConversationViewModel | 1 | ✅ |
 | ChatHistoryActions | 2 | ✅ |
 | FileAppLogger | 2 | ✅ |
 | MarkdownRenderer | 2 | ✅ |
 | Прочее (runtime, factory, provider, assets, constants) | 10 | ✅ |
+
 
 ### Integration-тесты
 
@@ -241,7 +262,6 @@
 ### Текущая структура
 
 ```
-```
 src/OllamaAgent.App/
   Program.cs                       ← 21 строка
   App.axaml(.cs)                   ← 26 + 23 строки
@@ -277,7 +297,6 @@ src/OllamaAgent.App/
 > Менеджеры `MessageManager`, `ConversationManager`, `ProjectManager`, `ModelManager`,
 > `RunManager` удалены на этапе 0 как неиспользуемые дубли логики `MainWindow`.
 > Легаси-копии `icon.ico` / `icon.png` в корне проекта не используются (иконка берётся из `Assets/`).
-```
 
 ### Целевая структура
 
