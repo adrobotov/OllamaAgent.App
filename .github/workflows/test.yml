@@ -40,6 +40,9 @@ jobs:
           --collect:"XPlat Code Coverage"
           --results-directory ./coverage
 
+      - name: Coverage gate
+        run: dotnet run tools/coverage-gate.cs -- coverage 85
+
       - name: Upload coverage
         if: always()
         uses: actions/upload-artifact@v5

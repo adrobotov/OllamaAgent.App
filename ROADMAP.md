@@ -145,7 +145,7 @@
 | 2.1 | ~~Интеграционный тест: один и несколько tool calls~~ — закрыто на этапе 1 (`ExecutesModelToolCallBeforeFinalAnswer`, `ExecutesAllToolCallsFromSingleResponse`) | `AgentTests.cs` |
 | 2.2 | ~~Интеграционный тест: выбранный набор tools~~ — закрыто на этапе 1 (`SendsOnlyEnabledTools`) | `AgentTests.cs` |
 | 2.3 | Разбить `AgentTests.cs` по зонам (ToolPolicy, Orchestrator, Streaming, ConversationStore, …) | `tests/` |
-| 2.4 | Coverage gate в CI (старт — 60% lines) | `.github/workflows/test.yml` |
+| 2.4 | ~~Coverage gate в CI (старт — 60% lines)~~ — ✅ сделано строже плана: порог 85% **по домену**, Avalonia-слой (`MainWindow`, `SettingsWindow`, `ProjectWindow`, `App`, `Program`) исключён списком в `tools/coverage-gate.cs`, счёт исключённых строк печатается в отчёте. Фактическое покрытие домена сейчас — 92.0%. Gate подключён в GitHub (`test.yml`) и GitLab (`.gitlab-ci.yml`) | `tools/coverage-gate.cs`, `.github/workflows/test.yml`, `.gitlab-ci.yml` |
 | 2.5 | Заменить глухие `catch { }` в UI-обработчиках на логирование (`ModelManager`/`ConversationManager` удалены на этапе 0; остались `catch` в `MainWindow.axaml.cs`) | `UI/MainWindow.axaml.cs` |
 
 ---

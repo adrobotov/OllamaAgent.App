@@ -1,0 +1,126 @@
+// Coverage gate for CI. Reads a Cobertura report produced by `dotnet test --collect:"XPlat Code Coverage"`
+// and fails when the line coverage of the testable domain drops below a threshold.
+//
+// The Avalonia view layer is excluded on purpose: MainWindow, SettingsWindow and ProjectWindow need a
+// data-binding redesign before they can be tested at all (ROADMAP 5.1), and leaving them in the number
+// would let a 1000-line untested form hide every regression in the domain. The excluded line count is
+// printed next to the gate result so the exclusion stays visible instead of silently shrinking the base.
+//
+// Shipped as a single file so both CI systems can run it with the SDK they already have:
+//     dotnet run tools/coverage-gate.cs -- coverage 85
+using System.Globalization;
+using System.Xml.Linq;
+
+var usage = "usage: dotnet run tools/coverage-gate.cs -- <report-path-or-directory> <threshold-percent>";
+if (args.Length != 2)
+{
+    Console.Error.WriteLine(usage);
+    return 1;
+}
+
+if (!double.TryParse(args[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var threshold))
+{
+    Console.Error.WriteLine($"Threshold is not a number: '{args[1]}'");
+    Console.Error.WriteLine(usage);
+    return 1;
+}
+
+var reports = ResolveReports(args[0]);
+if (reports.Count == 0)
+{
+    Console.Error.WriteLine($"No coverage.cobertura.xml found under: {args[0]}");
+    return 1;
+}
+
+// Avalonia windows and the process entry point: no logic that a unit test can reach.
+var excludedTypes = new HashSet<string>(StringComparer.Ordinal)
+{
+    "OllamaAgent.App.MainWindow",
+    "OllamaAgent.App.SettingsWindow",
+    "OllamaAgent.App.ProjectWindow",
+    "OllamaAgent.App.App",
+    "OllamaAgent.App.Program",
+};
+
+// The solution has a single test project, so one run produces one report. When pointed at a
+// directory that accumulated several local runs, the newest report is the current truth: merging
+// older ones would count the same source lines repeatedly and hide regressions behind stale hits.
+var report = reports.MaxBy(File.GetLastWriteTimeUtc)!;
+var byClass = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+var document = XDocument.Load(report);
+foreach (var type in document.Descendants("class"))
+{
+    var name = type.Attribute("name")?.Value ?? string.Empty;
+    var hits = new List<int>();
+    foreach (var line in type.Descendants("line"))
+        if (int.TryParse(line.Attribute("hits")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var hit))
+            hits.Add(hit);
+
+    // A partial class appears once per source file under the same name, so append rather than replace.
+    if (!byClass.TryGetValue(name, out var existing)) existing = byClass[name] = [];
+    existing.AddRange(hits);
+}
+
+var perType = new Dictionary<string, (int Lines, int Covered)>(StringComparer.Ordinal);
+var counted = 0;
+var covered = 0;
+var skipped = 0;
+
+foreach (var entry in byClass)
+{
+    // Cobertura nests state machines and lambdas under their owning type with a '/' separator,
+    // so the gate groups by the outer type instead of scoring each compiler generated piece.
+    var owner = entry.Key.Split('/')[0];
+    var isExcluded = excludedTypes.Contains(owner);
+
+    foreach (var hits in entry.Value)
+    {
+        if (isExcluded)
+        {
+            skipped++;
+            continue;
+        }
+
+        counted++;
+        var isCovered = hits > 0;
+        if (isCovered) covered++;
+
+        var current = perType.GetValueOrDefault(owner);
+        perType[owner] = (current.Lines + 1, current.Covered + (isCovered ? 1 : 0));
+    }
+}
+
+if (counted == 0)
+{
+    Console.Error.WriteLine("Coverage report contained no executable lines.");
+    return 1;
+}
+
+var percent = 100.0 * covered / counted;
+Console.WriteLine($"Coverage gate: {percent.ToString("0.00", CultureInfo.InvariantCulture)}% of {counted} lines"
+    + $" ({covered} covered), threshold {threshold.ToString("0.##", CultureInfo.InvariantCulture)}%.");
+Console.WriteLine($"Excluded as UI or entry point: {skipped} lines ({excludedTypes.Count} types).");
+
+var weakest = perType
+    .Select(pair => (pair.Key, Rate: 100.0 * pair.Value.Covered / pair.Value.Lines, pair.Value.Lines))
+    .Where(entry => entry.Lines >= 10)
+    .OrderBy(entry => entry.Rate)
+    .Take(5);
+Console.WriteLine("Lowest covered types of size:");
+foreach (var entry in weakest)
+    Console.WriteLine($"  {entry.Rate.ToString("0.0", CultureInfo.InvariantCulture),6}%  {entry.Key} ({entry.Lines} lines)");
+
+if (percent < threshold)
+{
+    Console.Error.WriteLine($"Coverage {percent.ToString("0.00", CultureInfo.InvariantCulture)}% is below the {threshold}% gate.");
+    return 1;
+}
+
+return 0;
+
+static List<string> ResolveReports(string path)
+{
+    if (File.Exists(path)) return [path];
+    if (!Directory.Exists(path)) return [];
+    return Directory.EnumerateFiles(path, "coverage.cobertura.xml", SearchOption.AllDirectories).ToList();
+}
