@@ -1,10 +1,7 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
-using System.Text;
 using System.Text.Json;
 using static OllamaAgent.App.ExecutableLocator;
 using static OllamaAgent.App.ShellArgumentParser;
-using static OllamaAgent.App.ToolArgumentParser;
 
 namespace OllamaAgent.App;
 
@@ -23,6 +20,8 @@ public sealed class AgentTools : IDisposable
     private readonly IReadOnlyDictionary<string, ToolRegistration> _registry;
     private readonly ToolOutputLimiter _output;
     private readonly ProcessRunner _process;
+    private readonly ToolPathPolicy _paths;
+    private readonly BuildTools _build;
     private readonly FileSystemTools _filesystem;
 
     public AgentTools(HttpClient? http = null, TimeSpan? commandTimeout = null, ToolPolicy? policy = null, IToolApproval? approval = null, TimeSpan? webSearchTimeout = null, IAppLogger? logger = null)
@@ -37,7 +36,9 @@ public sealed class AgentTools : IDisposable
         _logger = logger ?? NullAppLogger.Instance;
         _output = new ToolOutputLimiter(_policy.MaxOutputLength);
         _process = new ProcessRunner(_policy.WorkingDirectory, _commandTimeout, _output);
-        _filesystem = new FileSystemTools(GetAllowedPath, _output);
+        _paths = new ToolPathPolicy(_policy);
+        _build = new BuildTools(_process, _policy, _paths);
+        _filesystem = new FileSystemTools(_paths.Resolve, _output);
         _registry = CreateRegistry();
     }
 
@@ -131,12 +132,12 @@ public sealed class AgentTools : IDisposable
         ["file_write"] = new("Write a UTF-8 text file. Argument JSON: {path, content}. Requires approval.", _filesystem.WriteAsync),
         ["project_analyzer"] = new("Inspect a project directory without executing commands. Argument JSON: {path} optional.", ProjectAnalyzerAsync),
         ["project_docs_search"] = new("Search project documentation and source text. Argument JSON: {query, path}.", ProjectDocsSearchAsync),
-        ["project_test"] = new("Run dotnet test for one project or solution after approval. Argument JSON: {path}.", ProjectTestAsync),
+        ["project_test"] = new("Run dotnet test for one project or solution after approval. Argument JSON: {path}.", _build.ProjectTestAsync),
         ["process"] = new("List running processes.", (argument, _) => Task.FromResult(ProcessList())),
-        ["command"] = new("Execute one allowed executable directly and return its output. Requires approval. Runtime: " + PlatformCommandGuidance(), RunCommandAsync),
-        ["terminal"] = new("Execute an allowed command directly and return its output. Requires approval.", RunCommandAsync),
-        ["toolchain"] = new("Discover compilers and build tools available on PATH. Optionally pass a tool name to run its version command.", ToolchainAsync),
-        ["build"] = new("Run a compiler or build tool resolved from PATH. Argument JSON: {tool, arguments}. Requires approval.", BuildAsync),
+        ["command"] = new("Execute one allowed executable directly and return its output. Requires approval. Runtime: " + PlatformCommandGuidance(), _build.RunCommandAsync),
+        ["terminal"] = new("Execute an allowed command directly and return its output. Requires approval.", _build.RunCommandAsync),
+        ["toolchain"] = new("Discover compilers and build tools available on PATH. Optionally pass a tool name to run its version command.", _build.ToolchainAsync),
+        ["build"] = new("Run a compiler or build tool resolved from PATH. Argument JSON: {tool, arguments}. Requires approval.", _build.BuildAsync),
         ["git_status"] = new("Read git working tree status.", (argument, cancellationToken) => RunGitAsync("status", argument, cancellationToken)),
         ["git_diff"] = new("Read git diff.", (argument, cancellationToken) => RunGitAsync("diff", argument, cancellationToken)),
         ["git_log"] = new("Read git commit history.", (argument, cancellationToken) => RunGitAsync("log", argument, cancellationToken)),
@@ -234,100 +235,9 @@ public sealed class AgentTools : IDisposable
         return new(true, await ProjectScanner.SearchDocumentationAsync(allowed.FullPath, query, 500, cancellationToken));
     }
 
-    private async Task<ToolResult> ProjectTestAsync(string argument, CancellationToken cancellationToken)
-    {
-        if (!TryGetJsonStringProperty(argument, out var pathArgument, "path"))
-            return new(false, "Project test requires JSON with string property 'path'.");
-        var path = GetAllowedPath(pathArgument);
-        if (path.Error is not null) return new(false, path.Error);
-        var extension = Path.GetExtension(path.FullPath);
-        if (!extension.Equals(".csproj", StringComparison.OrdinalIgnoreCase)
-            && !extension.Equals(".sln", StringComparison.OrdinalIgnoreCase)
-            && !extension.Equals(".slnx", StringComparison.OrdinalIgnoreCase))
-            return new(false, "Project test path must be a .csproj, .sln, or .slnx file.");
-        if (!File.Exists(path.FullPath)) return new(false, $"Project or solution file not found: {path.FullPath}");
-        var dotnet = FindOnPath(RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "dotnet.exe" : "dotnet")
-            ?? FindOnPath("dotnet");
-        return dotnet is null
-            ? new(false, "dotnet executable is not available on PATH.")
-            : await _process.RunAsync(dotnet, ["test", path.FullPath, "--no-restore"], cancellationToken);
-    }
-
-    private async Task<ToolResult> ToolchainAsync(string argument, CancellationToken cancellationToken)
-    {
-        var requested = string.Empty;
-        if (!string.IsNullOrWhiteSpace(argument))
-        {
-            try
-            {
-                using var document = JsonDocument.Parse(argument);
-                if (document.RootElement.TryGetProperty("tool", out var tool)) requested = tool.GetString()?.Trim() ?? string.Empty;
-            }
-            catch (JsonException) { requested = argument.Trim(); }
-        }
-        if (requested.Length > 0)
-        {
-            if (!IsKnownBuildTool(requested)) return new(false, $"Tool is not allowed: {requested}");
-            var resolved = FindOnPath(requested);
-            return resolved is null ? new(false, $"Tool is not available on PATH: {requested}") : await _process.RunAsync(resolved, ["--version"], cancellationToken);
-        }
-
-        return new(true, DiscoverToolchain());
-    }
-
-    private async Task<ToolResult> BuildAsync(string argument, CancellationToken cancellationToken)
-    {
-        try
-        {
-            using var document = JsonDocument.Parse(argument);
-            var root = document.RootElement;
-            var tool = root.GetProperty("tool").GetString()?.Trim();
-            if (string.IsNullOrWhiteSpace(tool)) return new(false, "Build tool is required.");
-            if (!IsKnownBuildTool(tool)) return new(false, $"Build tool is not allowed: {tool}");
-            var arguments = root.TryGetProperty("arguments", out var value) ? ParseArguments(value.GetString() ?? "") : [];
-            var resolved = FindOnPath(tool);
-            return resolved is null ? new(false, $"Build tool is not available on PATH: {tool}") : await _process.RunAsync(resolved, arguments, cancellationToken);
-        }
-        catch (JsonException) { return new(false, "Build requires JSON with string properties 'tool' and optional 'arguments'."); }
-        catch (KeyNotFoundException) { return new(false, "Build requires JSON with string property 'tool'."); }
-        catch (FormatException ex) { return new(false, ex.Message); }
-    }
-
-    private (string FullPath, string? Error) GetAllowedPath(string value)
-        => PathGuard.Resolve(value, _policy.AllowedDirectories, _policy.WorkingDirectory, _policy.UnrestrictedTools);
+    private (string FullPath, string? Error) GetAllowedPath(string value) => _paths.Resolve(value);
 
     private static ToolResult ProcessList() => new(true, string.Join(Environment.NewLine, Process.GetProcesses().OrderBy(x => x.ProcessName).Select(x => $"{x.Id}\t{x.ProcessName}").Take(200)));
-
-    private async Task<ToolResult> RunCommandAsync(string command, CancellationToken cancellationToken)
-    {
-        command = GetStructuredArgument(command, "command");
-        if (string.IsNullOrWhiteSpace(command))
-            return new(false, "Command is not allowed: empty command");
-
-        List<string> arguments;
-        bool hasShellComposition;
-        try { arguments = ParseArguments(command, out hasShellComposition); }
-        catch (FormatException ex) { return new(false, ex.Message); }
-
-        if (hasShellComposition) return new(false, $"Command is not allowed: {command}");
-        if (arguments.Count == 0) return new(false, "Command is not allowed: empty command");
-
-        var commandName = arguments[0];
-        if (!_policy.UnrestrictedTools)
-        {
-            if (_policy.AllowedCommandPrefixes.Count == 0
-                || !_policy.AllowedCommandPrefixes.Any(prefix => commandName.Equals(prefix, StringComparison.OrdinalIgnoreCase)))
-                return new(false, $"Command is not allowed: {command}");
-
-            if (commandName.Contains(Path.DirectorySeparatorChar) || commandName.Contains(Path.AltDirectorySeparatorChar))
-                return new(false, $"Command is not allowed: {command}");
-        }
-
-        var executable = ResolveExecutable(commandName);
-        if (executable is null) return new(false, $"Executable is not available: {commandName}");
-
-        return await _process.RunAsync(executable, arguments.Skip(1).ToArray(), cancellationToken);
-    }
 
     private Task<ToolResult> RunGitAsync(string subcommand, string argument, CancellationToken cancellationToken)
     {
@@ -363,7 +273,7 @@ public sealed class AgentTools : IDisposable
     }
 
     /// <summary>Path guard handed to <see cref="GitCommandPolicy"/>: the error text, or null when allowed.</summary>
-    private string? CheckAllowedPath(string path) => GetAllowedPath(path).Error;
+    private string? CheckAllowedPath(string value) => _paths.Check(value);
 
     private string FormatExternalOutput(string output)
         => "[Untrusted external content]" + Environment.NewLine + _output.Limit(CleanExternalText(output));
