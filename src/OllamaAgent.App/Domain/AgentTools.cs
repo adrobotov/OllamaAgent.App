@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
+using static OllamaAgent.App.ExecutableLocator;
 using static OllamaAgent.App.ShellArgumentParser;
 using static OllamaAgent.App.ToolArgumentParser;
 
@@ -9,12 +10,6 @@ namespace OllamaAgent.App;
 
 public sealed class AgentTools : IDisposable
 {
-    private static readonly string[] KnownBuildTools =
-    [
-        "dotnet", "msbuild", "cl", "gcc", "clang", "go", "rustc", "cargo", "javac", "node", "npm",
-        "python", "python3", "cmake", "make"
-    ];
-
     private static readonly ToolParameters EmptyParameters = new("object", new Dictionary<string, ToolProperty>(), []);
     private static readonly IReadOnlyDictionary<string, ToolParameters> Schemas = BuildSchemas();
 
@@ -27,6 +22,7 @@ public sealed class AgentTools : IDisposable
     private readonly IAppLogger _logger;
     private readonly IReadOnlyDictionary<string, ToolRegistration> _registry;
     private readonly ToolOutputLimiter _output;
+    private readonly ProcessRunner _process;
     private readonly FileSystemTools _filesystem;
 
     public AgentTools(HttpClient? http = null, TimeSpan? commandTimeout = null, ToolPolicy? policy = null, IToolApproval? approval = null, TimeSpan? webSearchTimeout = null, IAppLogger? logger = null)
@@ -40,6 +36,7 @@ public sealed class AgentTools : IDisposable
         _approval = approval;
         _logger = logger ?? NullAppLogger.Instance;
         _output = new ToolOutputLimiter(_policy.MaxOutputLength);
+        _process = new ProcessRunner(_policy.WorkingDirectory, _commandTimeout, _output);
         _filesystem = new FileSystemTools(GetAllowedPath, _output);
         _registry = CreateRegistry();
     }
@@ -361,13 +358,8 @@ public sealed class AgentTools : IDisposable
             ?? FindOnPath("dotnet");
         return dotnet is null
             ? new(false, "dotnet executable is not available on PATH.")
-            : await RunExecutableAsync(dotnet, ["test", path.FullPath, "--no-restore"], cancellationToken);
+            : await _process.RunAsync(dotnet, ["test", path.FullPath, "--no-restore"], cancellationToken);
     }
-
-    private static string PlatformCommandGuidance()
-        => RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
-            ? "Windows. Commands run directly without a shell; shell operators (&, ;, |, $, <, >) and newlines are rejected. Use one command per tool call; use filesystem tools for files and directories. Compilers and build tools are available through the toolchain and build tools."
-            : $"{RuntimeInformation.OSDescription}. Commands run directly without a shell; shell operators (&, ;, |, $, <, >) and newlines are rejected. Use one command per tool call; use filesystem tools for files and directories. Use the toolchain and build tools for compiler invocations.";
 
     private async Task<ToolResult> ToolchainAsync(string argument, CancellationToken cancellationToken)
     {
@@ -385,14 +377,10 @@ public sealed class AgentTools : IDisposable
         {
             if (!IsKnownBuildTool(requested)) return new(false, $"Tool is not allowed: {requested}");
             var resolved = FindOnPath(requested);
-            return resolved is null ? new(false, $"Tool is not available on PATH: {requested}") : await RunExecutableAsync(resolved, ["--version"], cancellationToken);
+            return resolved is null ? new(false, $"Tool is not available on PATH: {requested}") : await _process.RunAsync(resolved, ["--version"], cancellationToken);
         }
 
-        var candidates = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
-            ? new[] { "dotnet", "msbuild", "cl", "gcc", "clang", "go", "rustc", "cargo", "javac", "node", "npm", "python", "cmake", "make" }
-            : new[] { "dotnet", "gcc", "clang", "go", "rustc", "cargo", "javac", "node", "npm", "python3", "cmake", "make" };
-        var found = candidates.Select(tool => (Name: tool, Path: FindOnPath(tool))).Where(item => item.Path is not null).Select(item => $"{item.Name}: {item.Path}").ToArray();
-        return new(true, found.Length == 0 ? "No known compilers or build tools found on PATH." : string.Join(Environment.NewLine, found));
+        return new(true, DiscoverToolchain());
     }
 
     private async Task<ToolResult> BuildAsync(string argument, CancellationToken cancellationToken)
@@ -406,69 +394,11 @@ public sealed class AgentTools : IDisposable
             if (!IsKnownBuildTool(tool)) return new(false, $"Build tool is not allowed: {tool}");
             var arguments = root.TryGetProperty("arguments", out var value) ? ParseArguments(value.GetString() ?? "") : [];
             var resolved = FindOnPath(tool);
-            return resolved is null ? new(false, $"Build tool is not available on PATH: {tool}") : await RunExecutableAsync(resolved, arguments, cancellationToken);
+            return resolved is null ? new(false, $"Build tool is not available on PATH: {tool}") : await _process.RunAsync(resolved, arguments, cancellationToken);
         }
         catch (JsonException) { return new(false, "Build requires JSON with string properties 'tool' and optional 'arguments'."); }
         catch (KeyNotFoundException) { return new(false, "Build requires JSON with string property 'tool'."); }
         catch (FormatException ex) { return new(false, ex.Message); }
-    }
-
-    private async Task<ToolResult> RunExecutableAsync(string executable, IReadOnlyList<string> arguments, CancellationToken cancellationToken)
-    {
-        if (string.IsNullOrWhiteSpace(executable)) return new(false, "Executable is required.");
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
-            && (executable.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase) || executable.EndsWith(".bat", StringComparison.OrdinalIgnoreCase)))
-            return new(false, $"Batch script cannot be executed directly: {executable}");
-
-        var startInfo = new ProcessStartInfo { FileName = executable, WorkingDirectory = _policy.WorkingDirectory ?? Environment.CurrentDirectory, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
-        foreach (var value in arguments) startInfo.ArgumentList.Add(value);
-        Process? process = null;
-        try
-        {
-            process = Process.Start(startInfo);
-            if (process is null) return new(false, $"Failed to start executable: {executable}");
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(_commandTimeout);
-            var outputTask = _output.ReadLimitedAsync(process.StandardOutput, timeout.Token);
-            var errorTask = _output.ReadLimitedAsync(process.StandardError, timeout.Token);
-            await process.WaitForExitAsync(timeout.Token);
-            var output = await outputTask;
-            var error = await errorTask;
-            var combined = string.IsNullOrWhiteSpace(error) ? output : output + Environment.NewLine + error;
-            return new(process.ExitCode == 0, _output.Limit(combined));
-        }
-        catch (OperationCanceledException)
-        {
-            try { process?.Kill(entireProcessTree: true); } catch { }
-            return new(false, cancellationToken.IsCancellationRequested ? "Command canceled." : "Command timed out.");
-        }
-        catch (Exception ex) { return new(false, ex.Message); }
-    }
-
-    private static bool IsKnownBuildTool(string tool)
-        => !string.IsNullOrWhiteSpace(tool)
-            && tool.IndexOfAny([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar]) < 0
-            && KnownBuildTools.Contains(tool, StringComparer.OrdinalIgnoreCase);
-
-    private static string? FindOnPath(string executable)
-    {
-        var path = Environment.GetEnvironmentVariable("PATH") ?? "";
-        foreach (var directory in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
-        {
-            var candidate = Path.Combine(directory, executable);
-            if (File.Exists(candidate)) return candidate;
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-                foreach (var extension in new[] { ".exe", ".cmd", ".bat" })
-                    if (File.Exists(candidate + extension)) return candidate + extension;
-        }
-        return null;
-    }
-
-    private static string? ResolveExecutable(string token)
-    {
-        if (token.IndexOfAny([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar]) >= 0)
-            return File.Exists(token) ? Path.GetFullPath(token) : null;
-        return FindOnPath(token);
     }
 
     private (string FullPath, string? Error) GetAllowedPath(string value)
@@ -504,7 +434,7 @@ public sealed class AgentTools : IDisposable
         var executable = ResolveExecutable(commandName);
         if (executable is null) return new(false, $"Executable is not available: {commandName}");
 
-        return await RunExecutableAsync(executable, arguments.Skip(1).ToArray(), cancellationToken);
+        return await _process.RunAsync(executable, arguments.Skip(1).ToArray(), cancellationToken);
     }
 
     private Task<ToolResult> RunGitAsync(string subcommand, string argument, CancellationToken cancellationToken)
@@ -515,7 +445,7 @@ public sealed class AgentTools : IDisposable
         if (validation is not null) return Task.FromResult(new ToolResult(false, validation));
         var git = FindOnPath("git");
         if (git is null) return Task.FromResult(new ToolResult(false, "git executable is not available on PATH."));
-        return RunExecutableAsync(git, GitCommandPolicy.BuildArguments([subcommand, .. tokens], subcommand), cancellationToken);
+        return _process.RunAsync(git, GitCommandPolicy.BuildArguments([subcommand, .. tokens], subcommand), cancellationToken);
     }
 
     private Task<ToolResult> RunGitCommandAsync(string argument, CancellationToken cancellationToken)
@@ -537,7 +467,7 @@ public sealed class AgentTools : IDisposable
 
         var git = FindOnPath("git");
         if (git is null) return Task.FromResult(new ToolResult(false, "git executable is not available on PATH."));
-        return RunExecutableAsync(git, GitCommandPolicy.BuildArguments(tokens, operation.Subcommand), cancellationToken);
+        return _process.RunAsync(git, GitCommandPolicy.BuildArguments(tokens, operation.Subcommand), cancellationToken);
     }
 
     /// <summary>Path guard handed to <see cref="GitCommandPolicy"/>: the error text, or null when allowed.</summary>
