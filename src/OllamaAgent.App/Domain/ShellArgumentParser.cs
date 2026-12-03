@@ -34,21 +34,27 @@ internal static class ShellArgumentParser
     }
 
     /// <summary>Like <see cref="ParseArguments(string)"/> but returns null instead of throwing on an unclosed quote.</summary>
-    internal static List<string>? TryParseArguments(string command)
+    internal static List<string>? TryParseArguments(string command, bool? windows = null)
     {
-        try { return ParseArguments(command, out _); }
+        try { return ParseArguments(command, out _, windows); }
         catch (FormatException) { return null; }
     }
 
-    internal static List<string> ParseArguments(string command) => ParseArguments(command, out _);
+    internal static List<string> ParseArguments(string command, bool? windows = null) => ParseArguments(command, out _, windows);
 
     /// <param name="hasShellComposition">True when the command contains characters a shell would reinterpret.</param>
+    /// <param name="windows">
+    /// Quoting dialect to apply. Null keeps the dialect of the current OS, which is what production uses.
+    /// Passing it explicitly is what lets the test suite exercise both dialects on any single runner —
+    /// the PR gate runs on Linux, so without this the Windows quoting rules the desktop app relies on
+    /// would never be executed before release.
+    /// </param>
     /// <exception cref="FormatException">The command ends inside a quoted argument.</exception>
-    internal static List<string> ParseArguments(string command, out bool hasShellComposition)
+    internal static List<string> ParseArguments(string command, out bool hasShellComposition, bool? windows = null)
     {
         hasShellComposition = false;
         var arguments = new List<string>();
-        var windows = RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
+        var isWindows = windows ?? RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
         var index = 0;
         while (index < command.Length)
         {
@@ -74,7 +80,7 @@ internal static class ShellArgumentParser
 
                 if (character == '"')
                 {
-                    if (windows && inQuotes && quote == '"' && index + 1 < command.Length && command[index + 1] == '"')
+                    if (isWindows && inQuotes && quote == '"' && index + 1 < command.Length && command[index + 1] == '"')
                     {
                         current.Append('"');
                         index += 2;
@@ -102,7 +108,7 @@ internal static class ShellArgumentParser
                     continue;
                 }
 
-                if (!windows && character == '\'')
+                if (!isWindows && character == '\'')
                 {
                     if (!inQuotes)
                     {
@@ -127,7 +133,7 @@ internal static class ShellArgumentParser
 
                 if (character == '\\')
                 {
-                    if (windows)
+                    if (isWindows)
                     {
                         var slashCount = 0;
                         while (index < command.Length && command[index] == '\\')
