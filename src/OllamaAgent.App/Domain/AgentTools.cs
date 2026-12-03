@@ -26,6 +26,7 @@ public sealed class AgentTools : IDisposable
     private readonly IToolApproval? _approval;
     private readonly IAppLogger _logger;
     private readonly IReadOnlyDictionary<string, ToolRegistration> _registry;
+    private readonly ToolOutputLimiter _output;
     private readonly FileSystemTools _filesystem;
 
     public AgentTools(HttpClient? http = null, TimeSpan? commandTimeout = null, ToolPolicy? policy = null, IToolApproval? approval = null, TimeSpan? webSearchTimeout = null, IAppLogger? logger = null)
@@ -38,7 +39,8 @@ public sealed class AgentTools : IDisposable
         _policy = policy ?? new ToolPolicy();
         _approval = approval;
         _logger = logger ?? NullAppLogger.Instance;
-        _filesystem = new FileSystemTools(GetAllowedPath, ReadLimitedAsync);
+        _output = new ToolOutputLimiter(_policy.MaxOutputLength);
+        _filesystem = new FileSystemTools(GetAllowedPath, _output);
         _registry = CreateRegistry();
     }
 
@@ -317,7 +319,7 @@ public sealed class AgentTools : IDisposable
         if (!Directory.Exists(allowed.FullPath)) return Task.FromResult(new ToolResult(false, $"Project directory not found: {allowed.FullPath}"));
         try
         {
-            return Task.FromResult(new ToolResult(true, LimitOutput(ProjectScanner.Analyze(allowed.FullPath, cancellationToken))));
+            return Task.FromResult(new ToolResult(true, _output.Limit(ProjectScanner.Analyze(allowed.FullPath, cancellationToken))));
         }
         catch (UnauthorizedAccessException ex) { return Task.FromResult(new ToolResult(false, ex.Message)); }
         catch (IOException ex) { return Task.FromResult(new ToolResult(false, ex.Message)); }
@@ -427,13 +429,13 @@ public sealed class AgentTools : IDisposable
             if (process is null) return new(false, $"Failed to start executable: {executable}");
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(_commandTimeout);
-            var outputTask = ReadLimitedAsync(process.StandardOutput, timeout.Token);
-            var errorTask = ReadLimitedAsync(process.StandardError, timeout.Token);
+            var outputTask = _output.ReadLimitedAsync(process.StandardOutput, timeout.Token);
+            var errorTask = _output.ReadLimitedAsync(process.StandardError, timeout.Token);
             await process.WaitForExitAsync(timeout.Token);
             var output = await outputTask;
             var error = await errorTask;
             var combined = string.IsNullOrWhiteSpace(error) ? output : output + Environment.NewLine + error;
-            return new(process.ExitCode == 0, LimitOutput(combined));
+            return new(process.ExitCode == 0, _output.Limit(combined));
         }
         catch (OperationCanceledException)
         {
@@ -544,40 +546,8 @@ public sealed class AgentTools : IDisposable
     private static string NormalizeKey(string value)
         => string.Join(' ', value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).Trim();
 
-    private async Task<string> ReadLimitedAsync(StreamReader reader, CancellationToken cancellationToken)
-    {
-        var maximum = Math.Clamp(_policy.MaxOutputLength, 1, 1_000_000);
-        var buffer = new char[Math.Min(maximum, 4096)];
-        var output = new char[maximum];
-        var length = 0;
-        var truncated = false;
-        while (true)
-        {
-            var read = await reader.ReadAsync(buffer.AsMemory(), cancellationToken);
-            if (read == 0) break;
-            if (length < maximum)
-            {
-                var copied = Math.Min(read, maximum - length);
-                buffer.AsSpan(0, copied).CopyTo(output.AsSpan(length));
-                length += copied;
-                truncated = copied < read;
-            }
-            else truncated = true;
-        }
-
-        return new string(output, 0, length) + (truncated ? Environment.NewLine + "[output truncated]" : "");
-    }
-
-    private string LimitOutput(string output)
-    {
-        var maximum = Math.Clamp(_policy.MaxOutputLength, 1, 1_000_000);
-        return output.Length <= maximum
-            ? output
-            : output[..maximum] + Environment.NewLine + "[output truncated]";
-    }
-
     private string FormatExternalOutput(string output)
-        => "[Untrusted external content]" + Environment.NewLine + LimitOutput(CleanExternalText(output));
+        => "[Untrusted external content]" + Environment.NewLine + _output.Limit(CleanExternalText(output));
 
     private async Task<ToolResult> SearchAsync(string query, CancellationToken cancellationToken)
     {

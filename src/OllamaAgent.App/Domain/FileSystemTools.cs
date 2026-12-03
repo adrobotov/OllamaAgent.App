@@ -13,7 +13,7 @@ namespace OllamaAgent.App;
 /// </remarks>
 internal sealed class FileSystemTools(
     Func<string, (string FullPath, string? Error)> resolvePath,
-    Func<StreamReader, CancellationToken, Task<string>> readLimited)
+    ToolOutputLimiter output)
 {
     private const int DirectoryListingLimit = 100;
 
@@ -30,7 +30,7 @@ internal sealed class FileSystemTools(
         {
             using var stream = File.OpenRead(path);
             using var reader = new StreamReader(stream);
-            return new(true, await readLimited(reader, cancellationToken));
+            return new(true, await output.ReadLimitedAsync(reader, cancellationToken));
         }
         return new(false, $"Path not found: {path}");
     }
@@ -45,7 +45,7 @@ internal sealed class FileSystemTools(
         if (Directory.Exists(path.FullPath)) return new(false, $"Path is a directory, not a file: {path.FullPath}");
         using var stream = File.OpenRead(path.FullPath);
         using var reader = new StreamReader(stream);
-        return new(true, await readLimited(reader, cancellationToken));
+        return new(true, await output.ReadLimitedAsync(reader, cancellationToken));
     }
 
     public async Task<ToolResult> WriteAsync(string argument, CancellationToken cancellationToken)
