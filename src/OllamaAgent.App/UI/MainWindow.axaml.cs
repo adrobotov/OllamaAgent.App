@@ -115,6 +115,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException)
         {
+            _logger.Error("Restore conversation failed", ex, "ui");
             ConnectionStatus.Text = $"Не удалось восстановить разговор: {ex.Message}";
             _conversation.ConversationFilePath = ConversationStore.NewConversationPath(_conversation.ConversationDirectory);
             _conversation.CreatedAt = DateTimeOffset.Now;
@@ -154,6 +155,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
+            _logger.Error("Agent run failed", ex, "ui");
             ResetStreamingCard();
             await AddMessageAsync(new(MessageRole.Tool, $"Ошибка агента: {ex.Message}", DateTimeOffset.Now));
         }
@@ -289,6 +291,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
+            _logger.Error("Save conversation failed", ex, "ui");
             ConnectionStatus.Text = $"Не удалось сохранить разговор: {ex.Message}";
         }
     }
@@ -328,10 +331,18 @@ public partial class MainWindow : Window
     private async void NewChat(object? sender, RoutedEventArgs e)
     {
         if (_activeRun is not null) return;
-        _conversation.Reset(ConversationStore.NewConversationPath(_conversation.ConversationDirectory));
-        Messages.Children.Clear(); _toolCards.Clear();
-        await AddMessageAsync(new(MessageRole.Assistant, "Новый диалог готов.", DateTimeOffset.Now));
-        await LoadConversationListAsync();
+        try
+        {
+            _conversation.Reset(ConversationStore.NewConversationPath(_conversation.ConversationDirectory));
+            Messages.Children.Clear(); _toolCards.Clear();
+            await AddMessageAsync(new(MessageRole.Assistant, "Новый диалог готов.", DateTimeOffset.Now));
+            await LoadConversationListAsync();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            _logger.Error("New chat failed", ex, "ui");
+            ConnectionStatus.Text = $"Не удалось создать диалог: {ex.Message}";
+        }
     }
 
     private async Task LoadConversationListAsync()
@@ -344,6 +355,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException)
         {
+            _logger.Error("Load conversation list failed", ex, "ui");
             ConversationList.ItemsSource = Array.Empty<ConversationSummary>();
             ConnectionStatus.Text = $"Не удалось загрузить список разговоров: {ex.Message}";
         }
@@ -374,6 +386,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException)
         {
+            _logger.Error("Open conversation failed", ex, "ui");
             ConnectionStatus.Text = $"Не удалось открыть разговор: {ex.Message}";
         }
     }
@@ -401,6 +414,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException)
         {
+            _logger.Error("Rename conversation failed", ex, "ui");
             ConnectionStatus.Text = $"Не удалось переименовать: {ex.Message}";
         }
     }
@@ -417,7 +431,11 @@ public partial class MainWindow : Window
             await AddMessageAsync(new(MessageRole.Assistant, "Разговор удалён. Новый диалог готов.", DateTimeOffset.Now));
             await LoadConversationListAsync();
         }
-        catch (IOException ex) { ConnectionStatus.Text = $"Не удалось удалить: {ex.Message}"; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.Error("Delete conversation failed", ex, "ui");
+            ConnectionStatus.Text = $"Не удалось удалить: {ex.Message}";
+        }
     }
 
     private async void ExportConversation(object? sender, RoutedEventArgs e)
@@ -428,7 +446,11 @@ public partial class MainWindow : Window
         var destination = file?.TryGetLocalPath();
         if (destination is null) return;
         try { await ConversationStore.ExportAsync(path, destination); ConnectionStatus.Text = "Разговор экспортирован"; }
-        catch (IOException ex) { ConnectionStatus.Text = $"Не удалось экспортировать: {ex.Message}"; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.Error("Export conversation failed", ex, "ui");
+            ConnectionStatus.Text = $"Не удалось экспортировать: {ex.Message}";
+        }
     }
 
     private async void ImportConversation(object? sender, RoutedEventArgs e)
@@ -457,6 +479,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException)
         {
+            _logger.Error("Import conversation failed", ex, "ui");
             ConnectionStatus.Text = $"Не удалось импортировать: {ex.Message}";
         }
     }
@@ -490,21 +513,41 @@ public partial class MainWindow : Window
             if (await new SettingsWindow(settings.Validate(), SettingsPath, projects, _tools.Names, _ollama).ShowDialog<bool>(this))
                 await AddMessageAsync(new(MessageRole.Assistant, "Настройки сохранены. Перезапустите приложение для их применения.", DateTimeOffset.Now));
         }
-        catch (Exception ex) { await AddMessageAsync(new(MessageRole.Tool, $"Ошибка настроек: {ex.Message}", DateTimeOffset.Now)); }
+        catch (Exception ex)
+        {
+            _logger.Error("Settings dialog failed", ex, "ui");
+            await AddMessageAsync(new(MessageRole.Tool, $"Ошибка настроек: {ex.Message}", DateTimeOffset.Now));
+        }
     }
     private void RefreshModels(object? sender, RoutedEventArgs e) => _ = LoadModelsAsync();
 
     private async Task LoadProjectsAsync()
     {
-        var projects = await ProjectStore.LoadAsync(ProjectsPath);
-        ProjectBox.ItemsSource = projects;
-        ProjectBox.SelectedItem = projects.FirstOrDefault(project => project.Id == _project.Id);
+        try
+        {
+            var projects = await ProjectStore.LoadAsync(ProjectsPath);
+            ProjectBox.ItemsSource = projects;
+            ProjectBox.SelectedItem = projects.FirstOrDefault(project => project.Id == _project.Id);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            _logger.Error("Load projects failed", ex, "ui");
+            ConnectionStatus.Text = $"Не удалось загрузить проекты: {ex.Message}";
+        }
     }
 
     private async void ProjectSelected(object? sender, SelectionChangedEventArgs e)
     {
         if (!_projectSelectionReady || ProjectBox.SelectedItem is not Project project || project.Id == _project.Id) return;
-        await SwitchProjectAsync(project);
+        try
+        {
+            await SwitchProjectAsync(project);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException or InvalidOperationException or DirectoryNotFoundException)
+        {
+            _logger.Error("Switch project failed", ex, "ui");
+            ConnectionStatus.Text = $"Не удалось переключить проект: {ex.Message}";
+        }
     }
 
     private async void CreateProject(object? sender, RoutedEventArgs e)
@@ -569,6 +612,7 @@ public partial class MainWindow : Window
         try { document = await ConversationStore.LoadDocumentAsync(_conversation.ConversationFilePath); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException)
         {
+            _logger.Error("Restore conversation failed", ex, "ui");
             ConnectionStatus.Text = $"Не удалось восстановить разговор: {ex.Message}";
             _conversation.ConversationFilePath = ConversationStore.NewConversationPath(_conversation.ConversationDirectory);
             _conversation.CreatedAt = DateTimeOffset.Now;
@@ -902,6 +946,10 @@ public partial class MainWindow : Window
             ConnectionStatus.Text = models.Count > 0 ? $"● подключено · {models.Count} моделей" : "● подключено · модели не найдены";
             ConnectionStatus.Foreground = new SolidColorBrush(Color.Parse(models.Count > 0 ? "#69DBA7" : "#F2C46D"));
         }
-        catch { ConnectionStatus.Text = "● Ollama недоступен"; ConnectionStatus.Foreground = new SolidColorBrush(Color.Parse("#F07B7B")); }
+        catch (Exception ex)
+        {
+            _logger.Warning($"Ollama models unavailable: {ex.Message}", "ui");
+            ConnectionStatus.Text = "● Ollama недоступен"; ConnectionStatus.Foreground = new SolidColorBrush(Color.Parse("#F07B7B"));
+        }
     }
 }

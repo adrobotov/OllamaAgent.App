@@ -13,6 +13,8 @@ public sealed record AgentSettings(
 {
     public ToolPolicy ToolPolicy { get; init; } = ToolPolicy ?? new();
 
+    private static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true };
+
     public static async Task<AgentSettings> LoadAsync(string path, CancellationToken cancellationToken = default)
     {
         if (!File.Exists(path)) return new();
@@ -22,6 +24,8 @@ public sealed record AgentSettings(
             return await JsonSerializer.DeserializeAsync<AgentSettings>(stream, cancellationToken: cancellationToken).ConfigureAwait(false) ?? new();
         }
         catch (JsonException) { return new(); }
+        catch (IOException) { return new(); }
+        catch (UnauthorizedAccessException) { return new(); }
     }
 
     public ToolPolicy CreateToolPolicy()
@@ -53,18 +57,6 @@ public sealed record AgentSettings(
             ?? available.FirstOrDefault();
     }
 
-    public async Task SaveAsync(string path, CancellationToken cancellationToken = default)
-    {
-        var directory = Path.GetDirectoryName(path);
-        if (!string.IsNullOrWhiteSpace(directory)) Directory.CreateDirectory(directory);
-        var temporaryPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            using (var stream = File.Create(temporaryPath))
-                await JsonSerializer.SerializeAsync(stream, this, new JsonSerializerOptions { WriteIndented = true }, cancellationToken).ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
-            File.Move(temporaryPath, path, overwrite: true);
-        }
-        finally { File.Delete(temporaryPath); }
-    }
+    public Task SaveAsync(string path, CancellationToken cancellationToken = default)
+        => AtomicFileStore.WriteAsync(path, this, WriteOptions, cancellationToken);
 }

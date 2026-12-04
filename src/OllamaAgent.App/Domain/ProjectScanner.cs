@@ -111,8 +111,11 @@ internal static class ProjectScanner
         {
             using var stream = File.OpenRead(projectFile);
             var document = XDocument.Load(stream, LoadOptions.None);
+            // A property can appear in several conditional PropertyGroups (Debug/Release), so the last
+            // declaration wins instead of ToDictionary throwing on the duplicate key.
             var properties = document.Descendants().Where(node => node.Parent?.Name.LocalName == "PropertyGroup")
-                .ToDictionary(node => node.Name.LocalName, node => node.Value.Trim(), StringComparer.OrdinalIgnoreCase);
+                .GroupBy(node => node.Name.LocalName, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(group => group.Key, group => group.Last().Value.Trim(), StringComparer.OrdinalIgnoreCase);
             var frameworks = properties.TryGetValue("TargetFrameworks", out var multiple) ? multiple : properties.GetValueOrDefault("TargetFramework", "unknown");
             var isTest = properties.TryGetValue("IsTestProject", out var testValue) && testValue.Equals("true", StringComparison.OrdinalIgnoreCase)
                 || document.Descendants().Any(node => node.Name.LocalName == "PackageReference" && (node.Attribute("Include")?.Value.Contains("test", StringComparison.OrdinalIgnoreCase) == true));

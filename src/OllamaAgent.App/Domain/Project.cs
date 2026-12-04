@@ -47,15 +47,24 @@ public static class ProjectStore
 {
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
-    public static string DefaultPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OllamaAgent", "projects.json");
-
+    /// <summary>
+    /// Reads the project list. A corrupt file is moved aside instead of blocking startup, so the caller
+    /// gets an empty list and recreates the default project on the next save.
+    /// </summary>
     public static async Task<IReadOnlyList<Project>> LoadAsync(string path, CancellationToken cancellationToken = default)
     {
         if (!File.Exists(path)) return [];
-        using var stream = File.OpenRead(path);
-        var projects = await JsonSerializer.DeserializeAsync<List<Project>>(stream, Options, cancellationToken).ConfigureAwait(false) ?? [];
-        return projects.Where(project => !string.IsNullOrWhiteSpace(project.Id)).ToArray();
+        try
+        {
+            using var stream = File.OpenRead(path);
+            var projects = await JsonSerializer.DeserializeAsync<List<Project>>(stream, Options, cancellationToken).ConfigureAwait(false) ?? [];
+            return projects
+                .Where(project => !string.IsNullOrWhiteSpace(project.Id) && !string.IsNullOrWhiteSpace(project.RootPath))
+                .ToArray();
+        }
+        catch (JsonException) { Quarantine(path); return []; }
+        catch (IOException) { return []; }
+        catch (UnauthorizedAccessException) { return []; }
     }
 
     public static async Task SaveAsync(string path, IEnumerable<Project> projects, CancellationToken cancellationToken = default)
@@ -66,23 +75,19 @@ public static class ProjectStore
         var duplicatePath = values.GroupBy(project => NormalizeForComparison(project.RootPath), StringComparer.OrdinalIgnoreCase)
             .FirstOrDefault(group => group.Count() > 1);
         if (duplicatePath is not null) throw new InvalidOperationException("Project root paths must be unique.");
-        var directory = Path.GetDirectoryName(path);
-        if (!string.IsNullOrWhiteSpace(directory)) Directory.CreateDirectory(directory);
-        var temporaryPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            using (var stream = File.Create(temporaryPath))
-                await JsonSerializer.SerializeAsync(stream, values, Options, cancellationToken).ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
-            File.Move(temporaryPath, path, overwrite: true);
-        }
-        finally { File.Delete(temporaryPath); }
+        await AtomicFileStore.WriteAsync(path, values, Options, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Returns the project for <paramref name="rootPath"/>, creating it when missing. A vanished working
+    /// directory falls back to the current directory so a stale setting cannot stop the application.
+    /// </summary>
     public static async Task<Project> GetOrCreateDefaultAsync(string path, string rootPath, CancellationToken cancellationToken = default)
     {
         var projects = (await LoadAsync(path, cancellationToken).ConfigureAwait(false)).ToList();
-        var normalizedRoot = Project.ValidateRootPath(rootPath);
+        var normalizedRoot = TryNormalizeRoot(rootPath)
+            ?? TryNormalizeRoot(Environment.CurrentDirectory)
+            ?? Environment.CurrentDirectory;
         var existing = projects.FirstOrDefault(project => string.Equals(
             NormalizeForComparison(project.RootPath), NormalizeForComparison(normalizedRoot), StringComparison.OrdinalIgnoreCase));
         if (existing is not null) return existing;
@@ -90,6 +95,19 @@ public static class ProjectStore
         projects.Add(project);
         await SaveAsync(path, projects, cancellationToken).ConfigureAwait(false);
         return project;
+    }
+
+    private static string? TryNormalizeRoot(string rootPath)
+    {
+        try { return Project.ValidateRootPath(rootPath); }
+        catch (Exception ex) when (ex is DirectoryNotFoundException or ArgumentException or IOException) { return null; }
+    }
+
+    private static void Quarantine(string path)
+    {
+        try { File.Move(path, path + ".corrupt-" + DateTimeOffset.UtcNow.ToUnixTimeSeconds(), overwrite: true); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 
     private static string NormalizeForComparison(string path)

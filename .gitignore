@@ -50,6 +50,7 @@ bld/
 [Bb]uild/
 
 ## Caches & temp
+.codeassistant/
 .localpilot/
 *.tmp
 *.log

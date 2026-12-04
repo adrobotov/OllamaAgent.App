@@ -32,6 +32,24 @@ public sealed class AgentToolsProjectTests
     }
 
     [Fact]
+    public async Task AgentTools_ProjectAnalyzerHandlesDuplicatePropertiesInConditionalGroups()
+    {
+        var directory = Directory.CreateTempSubdirectory("ollama-agent-project-dup-");
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(directory.FullName, "sample.csproj"),
+                "<Project><PropertyGroup Condition=\"'$(Configuration)'=='Debug'\"><TargetFramework>net10.0</TargetFramework></PropertyGroup><PropertyGroup Condition=\"'$(Configuration)'=='Release'\"><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>");
+            var tools = new AgentTools(policy: new ToolPolicy(AllowedDirectories: [directory.FullName]) { WorkingDirectory = directory.FullName });
+
+            var result = await tools.ExecuteAsync("project_analyzer", "");
+
+            Assert.True(result.Success, result.Output);
+            Assert.Contains("TargetFramework=net10.0", result.Output);
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [Fact]
     public async Task AgentTools_ProjectAnalyzerRejectsDirectoryOutsidePolicy()
     {
         var allowed = new DirectoryInfo(Path.Combine(Path.GetTempPath(), "ollama-agent-allowed-" + Guid.NewGuid().ToString("N")));

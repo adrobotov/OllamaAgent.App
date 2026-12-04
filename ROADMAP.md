@@ -2,8 +2,10 @@
 
 План развития Ollama Agent — кроссплатформенного desktop-агента на C#/.NET 10 и Avalonia для локальных моделей Ollama.
 
-Текущая версия: **v0.5.1**
-Текущий статус: **сборка зелёная** (208 тестов, 0 ошибок, 0 предупреждений). Этапы 0 и 1 закрыты, этап 3 закрыт кроме UI-слоя (3.1b).
+Текущая версия: **v0.5.2**
+Текущий статус: **сборка зелёная** (314 тестов, 0 ошибок, 0 предупреждений). Этапы 0 и 1 закрыты, этап 3 закрыт кроме UI-слоя (3.1b).
+
+Этап A (v0.5.2): `.codeassistant/` добавлен в `.gitignore`; `ProjectStore` переживает повреждённый `projects.json` (карантин) и исчезнувший рабочий каталог (fallback на текущий); `AgentSettings` возвращает дефолты при ошибке чтения; настройки и проекты пишутся через общий `AtomicFileStore`; `project_analyzer` терпит дубликаты свойств в условных `PropertyGroup`; UI-обработчики логируют ошибки.
 
 ---
 
@@ -192,7 +194,7 @@
 
 ## Тестовая стратегия
 
-### Unit-тесты (207 запусков из 172 методов, `AgentTests.cs` и др.)
+### Unit-тесты (314 запусков, зонные файлы и `TestHelpers.cs`)
 
 Числа в таблице — методы; `[Theory]` разворачиваются в несколько запусков.
 
@@ -414,13 +416,14 @@ src/OllamaAgent.App/
 | v0.4.1 | — | Git-allowlist, запрет опасных флагов, toolchain/build allowlist |
 | v0.5.0 | — | Декомпозиция `AgentTools` (1333 → 267 строк, 8 классов в `Domain/`), `IdleTimeoutStream` для пауз в стриме, coverage-gate 85% по домену в CI |
 | v0.5.1 | — | Разбивка `AgentTests.cs` на 22 зонных файла + `TestHelpers.cs` (пункт 2.3), CI/CD на SourceCraft (`.sourcecraft/ci.yaml`: verify с coverage-gate, publish по тегу). Поведение продукта не менялось: 311 тестов, покрытие 91.94% |
+| v0.5.2 | — | Этап A: `.codeassistant/` в игноре, устойчивые `ProjectStore`/`AgentSettings`, общий `AtomicFileStore`, `project_analyzer` терпит дубликаты свойств, UI-логирование ошибок |
 
 ---
 
 ## Связанные файлы
 
 - `README.md` — документация пользователя.
-- `src/OllamaAgent.App/Directory.Build.props` — единый источник версии.
+- `Directory.Build.props` — единый источник версии.
 - `.github/workflows/` — GitHub Actions (build, test, release).
 - `.gitlab-ci.yml` — GitLab CI/CD.
 
