@@ -29,7 +29,8 @@ public partial class MainWindow : Window, IUiInteraction
         _logger = new FileAppLogger(AppPaths.LogPath);
         _approvalPrompt = new UiToolApproval(this);
         _planApproval = new UiPlanApproval(this);
-        _viewModel = new MainViewModel(_logger, new AgentRuntimeFactory(new HttpClientProvider(), _logger), this);
+        var httpClientProvider = new HttpClientProvider();
+        _viewModel = new MainViewModel(_logger, new AgentRuntimeFactory(httpClientProvider, _logger), this, httpClientProvider);
         DataContext = _viewModel;
         // Auto-scroll stays disabled while the saved session is being restored so the stored offset wins.
         _viewModel.ScrollToEndRequested += (_, _) => { if (_sessionRestored) MessagesScroll.ScrollToEnd(); };
@@ -177,8 +178,8 @@ public partial class MainWindow : Window, IUiInteraction
         return await dialog.ShowDialog<bool>(this) && dialog.Result is { } project ? project : null;
     }
 
-    public Task<bool> ShowSettingsAsync(AgentSettings settings, IReadOnlyList<Project> projects, IReadOnlyList<string> toolNames, IOllamaClient ollama)
-        => new SettingsWindow(settings, AppPaths.SettingsPath, projects, toolNames, ollama).ShowDialog<bool>(this);
+    public Task<bool> ShowSettingsAsync(AgentSettings settings, IReadOnlyList<Project> projects, IReadOnlyList<string> toolNames, Func<string, Task<IReadOnlyList<string>>> loadModels)
+        => new SettingsWindow(settings, AppPaths.SettingsPath, projects, toolNames, loadModels).ShowDialog<bool>(this);
 
     private sealed class UiToolApproval(Window owner) : IToolApprovalPrompt
     {

@@ -67,6 +67,43 @@ public sealed class AgentSettingsTests
     }
 
     [Fact]
+    public void AgentSettings_ValidateReportsWhyTheEndpointWasRejected()
+    {
+        var validated = new AgentSettings(OllamaEndpoint: "localhost:11434").Validate(out var warning);
+
+        Assert.Equal("http://localhost:11434/", validated.OllamaEndpoint);
+        Assert.Contains("localhost:11434", warning, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AgentSettings_ValidateKeepsAWorkingEndpointWithoutWarning()
+    {
+        var validated = new AgentSettings(OllamaEndpoint: "http://192.168.1.20:11434").Validate(out var warning);
+
+        Assert.Equal("http://192.168.1.20:11434/", validated.OllamaEndpoint);
+        Assert.Null(warning);
+    }
+
+    [Fact]
+    public async Task AgentSettings_CustomEndpointSurvivesLoadValidateAndSave()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"ollama-agent-{Guid.NewGuid():N}.json");
+        try
+        {
+            await new AgentSettings(OllamaEndpoint: "http://gpu.local:11434/").SaveAsync(path);
+
+            var loaded = (await AgentSettings.LoadAsync(path)).Validate(out var warning);
+            await loaded.SaveAsync(path);
+            var reloaded = await AgentSettings.LoadAsync(path);
+
+            Assert.Null(warning);
+            Assert.Equal("http://gpu.local:11434/", loaded.OllamaEndpoint);
+            Assert.Equal("http://gpu.local:11434/", reloaded.OllamaEndpoint);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
     public async Task AgentSettings_SaveAsyncWritesRoundTripAndLeavesNoTemporaryFiles()
     {
         var directory = Directory.CreateTempSubdirectory("ollama-agent-");

@@ -31,8 +31,12 @@ public interface IUiInteraction
     /// <summary>Shows the new-project dialog; returns the created project or <c>null</c> when cancelled.</summary>
     Task<Project?> CreateProjectAsync();
 
-    /// <summary>Shows the settings dialog; returns true when the user saved.</summary>
-    Task<bool> ShowSettingsAsync(AgentSettings settings, IReadOnlyList<Project> projects, IReadOnlyList<string> toolNames, IOllamaClient ollama);
+    /// <summary>
+    /// Shows the settings dialog; returns true when the user saved. <paramref name="loadModels"/> queries an
+    /// arbitrary address so the dialog can list the models of the server being typed, not of the one the
+    /// application is currently connected to.
+    /// </summary>
+    Task<bool> ShowSettingsAsync(AgentSettings settings, IReadOnlyList<Project> projects, IReadOnlyList<string> toolNames, Func<string, Task<IReadOnlyList<string>>> loadModels);
 
     /// <summary>Approval prompt used for gated tool calls.</summary>
     IToolApprovalPrompt ApprovalPrompt { get; }

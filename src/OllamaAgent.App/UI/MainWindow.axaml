@@ -202,7 +202,7 @@
                 </ScrollViewer>
                 <Border Grid.Row="7" Background="#17283A" BorderBrush="#2B4A4D" BorderThickness="1" CornerRadius="8" Padding="12">
                     <StackPanel Spacing="5"><TextBlock Text="OLLAMA" FontWeight="Bold" Foreground="#83E0BF" />
-                        <TextBlock Text="localhost:11434" FontSize="12" Foreground="#C3D0E2" />
+                        <TextBlock Text="{Binding OllamaEndpoint}" FontSize="12" Foreground="#C3D0E2" />
                         <TextBlock Text="{Binding ProductVersion}" FontSize="11" Foreground="#8194AE" />
                         <TextBlock Classes="conn" Classes.ok="{Binding ConnectionOk}" Classes.error="{Binding ConnectionError}" Text="{Binding ConnectionStatus}" FontSize="12" />
                         <TextBlock Text="{Binding RunDurationStatus}" FontSize="11" Foreground="#96A9C5" />

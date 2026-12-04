@@ -6,7 +6,7 @@ namespace OllamaAgent.App;
 
 public sealed class SettingsWindow : Window
 {
-    public SettingsWindow(AgentSettings settings, string path, IEnumerable<Project> projects, IEnumerable<string> toolNames, IOllamaClient ollama)
+    public SettingsWindow(AgentSettings settings, string path, IEnumerable<Project> projects, IEnumerable<string> toolNames, Func<string, Task<IReadOnlyList<string>>> loadModels)
     {
         Title = "Настройки";
         Width = 560;
@@ -25,9 +25,11 @@ public sealed class SettingsWindow : Window
         }
         var endpoint = Field("Адрес Ollama", settings.OllamaEndpoint);
         panel.Children.Add(new TextBlock { Text = "Модель" });
-        var model = new ComboBox { IsEditable = false, MinHeight = 34, HorizontalAlignment = HorizontalAlignment.Stretch };
+        // Editable on purpose: when the configured server is unreachable the list stays empty, and a
+        // non-editable box would leave no way to keep or set the model, which blocked saving a new address.
+        var model = new ComboBox { IsEditable = true, Text = settings.Model, MinHeight = 34, HorizontalAlignment = HorizontalAlignment.Stretch };
         var refreshModels = new Button { Content = "↻", Width = 38, Padding = new Thickness(10, 6), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
-        ToolTip.SetTip(refreshModels, "Обновить список моделей");
+        ToolTip.SetTip(refreshModels, "Обновить список моделей с адреса выше");
         var modelPanel = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
         modelPanel.Children.Add(model);
         Grid.SetColumn(refreshModels, 1);
@@ -35,8 +37,10 @@ public sealed class SettingsWindow : Window
         panel.Children.Add(modelPanel);
         var modelStatus = new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap };
         panel.Children.Add(modelStatus);
-        refreshModels.Click += async (_, _) => await LoadModelsAsync();
-        _ = LoadModelsAsync();
+        refreshModels.Click += async (_, _) => await RefreshModelsAsync();
+        endpoint.LostFocus += async (_, _) => await RefreshModelsAsync();
+        endpoint.KeyDown += async (_, e) => { if (e.Key == Avalonia.Input.Key.Enter) await RefreshModelsAsync(); };
+        _ = RefreshModelsAsync();
 
         var timeout = Field("Тайм-аут команд (секунды)", settings.CommandTimeoutSeconds.ToString());
         panel.Children.Add(new TextBlock { Text = "Проект по умолчанию" });
@@ -91,14 +95,19 @@ public sealed class SettingsWindow : Window
         Content = new ScrollViewer { Content = panel };
         save.Click += async (_, _) =>
         {
-            if (!Uri.TryCreate(endpoint.Text, UriKind.Absolute, out var uri)
-                || uri.Scheme is not ("http" or "https") || !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment)
-                || model.SelectedItem is not string selectedModel || string.IsNullOrWhiteSpace(selectedModel)
+            var selectedModel = EffectiveModel();
+            if (!OllamaAddress.TryNormalize(endpoint.Text, out var normalizedEndpoint, out var endpointError))
+            {
+                status.Text = endpointError;
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(selectedModel)
                 || !int.TryParse(timeout.Text, out var seconds) || seconds is < 1 or > 3600
                 || !int.TryParse(history.Text, out var maximum) || maximum is < 2 or > 1000
                 || projectBox.SelectedItem is not Project selectedProject)
             {
-                status.Text = "Укажите HTTP(S)-адрес, модель, тайм-аут от 1 до 3600, историю от 2 до 1000 и проект по умолчанию.";
+                status.Text = "Укажите модель, тайм-аут от 1 до 3600, историю от 2 до 1000 и проект по умолчанию.";
                 return;
             }
             save.IsEnabled = false;
@@ -106,7 +115,7 @@ public sealed class SettingsWindow : Window
             {
                 var updated = settings with
                 {
-                    OllamaEndpoint = uri.AbsoluteUri.TrimEnd('/') + "/",
+                    OllamaEndpoint = normalizedEndpoint,
                     Model = selectedModel,
                     CommandTimeoutSeconds = seconds,
                     MaxHistoryMessages = maximum,
@@ -129,20 +138,34 @@ public sealed class SettingsWindow : Window
             finally { save.IsEnabled = true; }
         };
 
-        async Task LoadModelsAsync()
+        string? EffectiveModel() => (model.SelectedItem as string ?? model.Text)?.Trim();
+
+        Task RefreshModelsAsync() => LoadModelsAsync(endpoint.Text ?? "");
+
+        /// <summary>
+        /// Lists the models of the address currently in the field. Querying the application's live client
+        /// instead would show the previous server's models and, when that server is already down, leave an
+        /// empty list that made the new address impossible to save.
+        /// </summary>
+        async Task LoadModelsAsync(string address)
         {
+            var host = OllamaAddress.DisplayName(address);
+            modelStatus.Text = $"Загружаю модели с {host}…";
             try
             {
-                var models = await ollama.GetModelsAsync();
+                var models = await loadModels(address);
                 model.ItemsSource = models;
-                model.SelectedItem = models.Contains(settings.Model, StringComparer.OrdinalIgnoreCase)
-                    ? models.First(x => string.Equals(x, settings.Model, StringComparison.OrdinalIgnoreCase))
-                    : models.FirstOrDefault();
-                modelStatus.Text = models.Count == 0 ? "Сервер не вернул доступных моделей." : "";
+                var current = EffectiveModel();
+                var match = models.FirstOrDefault(name => string.Equals(name, current, StringComparison.OrdinalIgnoreCase));
+                if (match is not null) model.SelectedItem = match;
+                else if (string.IsNullOrWhiteSpace(current) && models.Count > 0) model.SelectedItem = models[0];
+                modelStatus.Text = models.Count == 0
+                    ? $"Сервер {host} не вернул доступных моделей."
+                    : $"Моделей на {host}: {models.Count}.";
             }
             catch (Exception ex)
             {
-                modelStatus.Text = $"Не удалось загрузить модели с сервера: {ex.Message}";
+                modelStatus.Text = $"Не удалось получить список моделей с {host}: {ex.Message}. Модель можно указать вручную.";
             }
         }
     }

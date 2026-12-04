@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace OllamaAgent.App;
 
 public sealed record AgentSettings(
-    string OllamaEndpoint = "http://localhost:11434/",
+    string OllamaEndpoint = OllamaAddress.Default,
     string Model = "llama3.2",
     int CommandTimeoutSeconds = 30,
     string WorkingDirectory = "",
@@ -70,14 +70,17 @@ public sealed record AgentSettings(
             ? ToolPolicy
             : ToolPolicy with { AllowedDirectories = [Path.GetFullPath(WorkingDirectory)] };
 
-    public AgentSettings Validate()
+    public AgentSettings Validate() => Validate(out _);
+
+    /// <summary>
+    /// Same as <see cref="Validate()"/>, but reports why the stored endpoint was rejected instead of only
+    /// substituting <see cref="OllamaAddress.Default"/>. Without that reason a mistyped address silently
+    /// became "localhost" again on every start, which looked like the application ignoring its settings.
+    /// </summary>
+    /// <param name="endpointWarning">The rejection reason, or <c>null</c> when the endpoint was usable.</param>
+    public AgentSettings Validate(out string? endpointWarning)
     {
-        var endpoint = Uri.TryCreate(OllamaEndpoint, UriKind.Absolute, out var uri)
-            && uri.Scheme is "http" or "https"
-            && string.IsNullOrEmpty(uri.Query)
-            && string.IsNullOrEmpty(uri.Fragment)
-            ? uri.AbsoluteUri.TrimEnd('/') + "/"
-            : "http://localhost:11434/";
+        OllamaAddress.TryNormalize(OllamaEndpoint, out var endpoint, out endpointWarning);
         return this with
         {
             OllamaEndpoint = endpoint,

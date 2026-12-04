@@ -16,6 +16,7 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly IAppLogger _logger;
     private readonly IAgentRuntimeFactory _runtimeFactory;
     private readonly IUiInteraction _ui;
+    private readonly IHttpClientProvider _httpClientProvider;
 
     private AgentRuntime? _runtime;
     private IOllamaClient _ollama = null!;
@@ -34,11 +35,12 @@ public sealed partial class MainViewModel : ObservableObject
     private AgentMetrics? _lastMetrics;
     private StreamingMessageViewModel? _streaming;
 
-    public MainViewModel(IAppLogger logger, IAgentRuntimeFactory runtimeFactory, IUiInteraction ui)
+    public MainViewModel(IAppLogger logger, IAgentRuntimeFactory runtimeFactory, IUiInteraction ui, IHttpClientProvider? httpClientProvider = null)
     {
         _logger = logger;
         _runtimeFactory = runtimeFactory;
         _ui = ui;
+        _httpClientProvider = httpClientProvider ?? new HttpClientProvider();
         ProductVersion = $"Версия {ProductInfo.Version}";
     }
 
@@ -63,6 +65,7 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _currentProjectPath = "";
     [ObservableProperty] private string _connectionStatus = "● проверка...";
     [ObservableProperty] private string _connectionState = "pending";
+    [ObservableProperty] private string _ollamaEndpoint = OllamaAddress.Default;
     [ObservableProperty] private string _runDurationStatus = "Готово";
     [ObservableProperty] private string _prompt = "";
     [ObservableProperty] private string _searchQuery = "";
@@ -94,7 +97,7 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Loads settings and projects, restores the conversation and starts the runtime.</summary>
     public async Task InitializeAsync()
     {
-        var settings = (await AgentSettings.LoadAsync(SettingsPath)).Validate();
+        var settings = (await AgentSettings.LoadAsync(SettingsPath)).Validate(out var endpointWarning);
         _settings = settings;
         _configuredModel = settings.Model;
         var projectRoot = string.IsNullOrWhiteSpace(settings.WorkingDirectory) ? Environment.CurrentDirectory : settings.WorkingDirectory;
@@ -159,6 +162,11 @@ public sealed partial class MainViewModel : ObservableObject
             await AddMessageAsync(new(MessageRole.Assistant, "Здравствуйте! Я локальный агент Ollama.\n\nЯ умею работать с файлами, процессами, терминалом, Git/GitHub и веб-поиском. Поддерживаются **Markdown**, таблицы и формулы $E=mc^2$.", DateTimeOffset.Now));
         else foreach (var message in savedMessages) await AddMessageAsync(message, persist: false);
 
+        // A stored endpoint that cannot be used silently falls back to the default address; without this
+        // note the only clue would be the address panel, which reads exactly like a fresh installation.
+        if (endpointWarning is not null)
+            await AddMessageAsync(new(MessageRole.Tool, $"Сохранённый адрес Ollama не принят: {endpointWarning} Подключено к {OllamaEndpoint}.", DateTimeOffset.Now), persist: false);
+
         await LoadConversationListAsync();
         _ = LoadModelsAsync();
     }
@@ -205,6 +213,9 @@ public sealed partial class MainViewModel : ObservableObject
         _tools = _runtime.Tools;
         _agent = _runtime.Agent;
         _agent.PlanningMode = PlanningMode;
+        // The panel must show the address the live client really talks to, otherwise a saved non-default
+        // endpoint is invisible and looks like it was ignored.
+        OllamaEndpoint = OllamaAddress.DisplayName(_settings.OllamaEndpoint);
         WireAgentEvents();
         UpdateToolsList();
     }
@@ -293,7 +304,7 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex)
         {
             _logger.Warning($"Ollama models unavailable: {ex.Message}", "ui");
-            SetConnection("● Ollama недоступен", "error");
+            SetConnection($"● Ollama недоступен · {OllamaEndpoint}", "error");
         }
     }
 
@@ -333,14 +344,40 @@ public sealed partial class MainViewModel : ObservableObject
         {
             var settings = await AgentSettings.LoadAsync(SettingsPath);
             var projects = await ProjectStore.LoadAsync(ProjectsPath);
-            if (await _ui.ShowSettingsAsync(settings.Validate(), projects, _tools.Names, _ollama))
-                await AddMessageAsync(new(MessageRole.Assistant, "Настройки сохранены. Перезапустите приложение для их применения.", DateTimeOffset.Now));
+            if (!await _ui.ShowSettingsAsync(settings.Validate(), projects, _tools.Names, LoadModelsFromAsync)) return;
+
+            // The saved file is the source of truth again, so the live runtime is rebuilt instead of asking
+            // the user to restart: the old client kept talking to the previous address after a save.
+            var updated = (await AgentSettings.LoadAsync(SettingsPath)).Validate(out var endpointWarning);
+            var endpointChanged = !string.Equals(updated.OllamaEndpoint, _settings.OllamaEndpoint, StringComparison.OrdinalIgnoreCase);
+            _settings = updated;
+            _configuredModel = updated.Model;
+            if (endpointChanged) CreateRuntime(_project);
+            else UpdateToolsList();
+            await LoadModelsAsync();
+
+            var notice = endpointWarning is not null
+                ? $"Адрес Ollama не принят: {endpointWarning} Подключено к {OllamaEndpoint}."
+                : endpointChanged ? $"Настройки сохранены, соединение пересоздано ({OllamaEndpoint})." : "Настройки сохранены.";
+            await AddMessageAsync(new(MessageRole.Assistant, notice, DateTimeOffset.Now));
         }
         catch (Exception ex)
         {
             _logger.Error("Settings dialog failed", ex, "ui");
             await AddMessageAsync(new(MessageRole.Tool, $"Ошибка настроек: {ex.Message}", DateTimeOffset.Now));
         }
+    }
+
+    /// <summary>
+    /// Loads models from the address currently typed in the settings dialog. The dialog cannot reuse the
+    /// live client for this, because that client still points at the previous endpoint - and when that one
+    /// is already down, its empty model list blocks saving the new address.
+    /// </summary>
+    private async Task<IReadOnlyList<string>> LoadModelsFromAsync(string endpoint)
+    {
+        if (!OllamaAddress.TryNormalize(endpoint, out var normalized, out var error)) throw new FormatException(error);
+        using var http = _httpClientProvider.CreateClient(new Uri(normalized), Constants.HttpResponseHeadersReadTimeout);
+        return await new OllamaClient(http, _logger).GetModelsAsync();
     }
 
     [RelayCommand]
