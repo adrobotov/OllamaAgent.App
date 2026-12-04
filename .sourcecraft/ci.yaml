@@ -65,7 +65,7 @@ workflows:
             image: mcr.microsoft.com/dotnet/sdk:10.0
             script:
               - |
-                set -euo pipefail
+                set -eu
                 apt-get update && apt-get install -y --no-install-recommends curl ca-certificates
                 api="https://api.sourcecraft.tech/repos/alexdrobotov/ollamaagent-app/releases"
                 curl --fail --silent --show-error \
@@ -75,7 +75,7 @@ workflows:
                   --data "{\"tag\":\"$SOURCECRAFT_COMMIT_REF_NAME\",\"title\":\"OllamaAgent $SOURCECRAFT_COMMIT_REF_NAME\",\"release_notes\":\"Release $SOURCECRAFT_COMMIT_REF_NAME\",\"publish\":true}" \
                   "$api"
               - |
-                set -euo pipefail
+                set -eu
                 api="https://api.sourcecraft.tech/repos/alexdrobotov/ollamaagent-app/releases"
                 for asset in OllamaAgent-win-x64.zip OllamaAgent-linux-x64.tar.gz OllamaAgent-osx-arm64.tar.gz checksums.sha256; do
                   curl --fail --silent --show-error \
