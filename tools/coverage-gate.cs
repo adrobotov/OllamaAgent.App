@@ -40,6 +40,10 @@ var excludedTypes = new HashSet<string>(StringComparer.Ordinal)
     "OllamaAgent.App.ProjectWindow",
     "OllamaAgent.App.App",
     "OllamaAgent.App.Program",
+    // The redesigned main view model is window orchestration: it drives dialogs, pickers and the agent
+    // runtime through IUiInteraction, which needs an Avalonia host to exercise (ROADMAP 5.1). Its pure
+    // item models (MessageViewModel, ToolCardViewModel, ...) stay in the gate and are unit tested.
+    "OllamaAgent.App.UI.ViewModels.MainViewModel",
 };
 
 // The solution has a single test project, so one run produces one report. When pointed at a

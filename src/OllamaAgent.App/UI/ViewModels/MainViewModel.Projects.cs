@@ -1,0 +1,102 @@
+using CommunityToolkit.Mvvm.Input;
+
+namespace OllamaAgent.App.UI.ViewModels;
+
+public sealed partial class MainViewModel
+{
+    private async Task LoadProjectsAsync()
+    {
+        try
+        {
+            var projects = await ProjectStore.LoadAsync(ProjectsPath);
+            Projects.Clear();
+            foreach (var project in projects) Projects.Add(project);
+            SelectedProject = projects.FirstOrDefault(project => project.Id == _project.Id);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            _logger.Error("Load projects failed", ex, "ui");
+            ConnectionStatus = $"Не удалось загрузить проекты: {ex.Message}";
+        }
+    }
+
+    partial void OnSelectedProjectChanged(Project? value)
+    {
+        if (!_projectSelectionReady || value is null || value.Id == _project.Id) return;
+        _ = SwitchProjectAsync(value);
+    }
+
+    [RelayCommand]
+    private async Task CreateProjectAsync()
+    {
+        try
+        {
+            var project = await _ui.CreateProjectAsync();
+            if (project is null) return;
+            var projects = (await ProjectStore.LoadAsync(ProjectsPath)).ToList();
+            projects.Add(project);
+            await ProjectStore.SaveAsync(ProjectsPath, projects);
+            await SwitchProjectAsync(project, createInitialConversation: true);
+            await LoadProjectsAsync();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or System.Text.Json.JsonException or DirectoryNotFoundException)
+        {
+            _logger.Error("Create project failed", ex, "ui");
+            ConnectionStatus = $"Не удалось создать проект: {ex.Message}";
+        }
+    }
+
+    private async Task SwitchProjectAsync(Project project, bool createInitialConversation = false)
+    {
+        await CancelActiveRunAsync();
+        _conversation.LoadVersion++;
+        _project = project;
+        _conversation.ConversationDirectory = project.ConversationDirectory(ApplicationDirectory);
+        _conversation.ConversationFilePath = createInitialConversation
+            ? ConversationStore.NewConversationPath(_conversation.ConversationDirectory)
+            : Path.Combine(_conversation.ConversationDirectory, "conversation.json");
+        _conversation.CreatedAt = DateTimeOffset.Now;
+        _conversation.Title = null;
+        if (!createInitialConversation && !File.Exists(_conversation.ConversationFilePath))
+        {
+            var existingConversations = await ConversationStore.ListAsync(_conversation.ConversationDirectory);
+            _conversation.ConversationFilePath = existingConversations.Count > 0
+                ? existingConversations
+                    .Select(name => Path.Combine(_conversation.ConversationDirectory, name))
+                    .OrderByDescending(File.GetLastWriteTimeUtc)
+                    .First()
+                : ConversationStore.NewConversationPath(_conversation.ConversationDirectory);
+        }
+
+        CurrentProjectName = project.Name;
+        CurrentProjectPath = project.RootPath;
+        CreateRuntime(project);
+        _conversation.History.Clear();
+        ConversationItems.Clear();
+        _toolCards.Clear();
+        ConversationDocument? document = null;
+        try
+        {
+            document = await ConversationStore.LoadDocumentAsync(_conversation.ConversationFilePath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException)
+        {
+            _logger.Error("Restore conversation failed", ex, "ui");
+            ConnectionStatus = $"Не удалось восстановить разговор: {ex.Message}";
+            _conversation.ConversationFilePath = ConversationStore.NewConversationPath(_conversation.ConversationDirectory);
+            _conversation.CreatedAt = DateTimeOffset.Now;
+            _conversation.Title = null;
+        }
+
+        if (document is not null)
+        {
+            _conversation.CreatedAt = document.CreatedAt;
+            _conversation.Title = document.Title;
+        }
+
+        var messages = document?.Messages ?? [];
+        if (messages.Count == 0) await AddMessageAsync(new(MessageRole.Assistant, $"Проект «{project.Name}» готов.", DateTimeOffset.Now));
+        else foreach (var message in messages) await AddMessageAsync(message, persist: false);
+        await LoadConversationListAsync();
+    }
+}

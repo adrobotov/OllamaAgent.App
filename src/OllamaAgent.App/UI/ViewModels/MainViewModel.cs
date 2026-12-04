@@ -1,0 +1,320 @@
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.IO;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+
+namespace OllamaAgent.App.UI.ViewModels;
+
+/// <summary>
+/// Drives the main window: owns the open conversation, the project and tool lists, the workflow journal and
+/// the agent run. The view binds to this type and supplies window-hosted operations through
+/// <see cref="IUiInteraction"/>.
+/// </summary>
+public sealed partial class MainViewModel : ObservableObject
+{
+    private readonly IAppLogger _logger;
+    private readonly IAgentRuntimeFactory _runtimeFactory;
+    private readonly IUiInteraction _ui;
+
+    private AgentRuntime? _runtime;
+    private IOllamaClient _ollama = null!;
+    private AgentTools _tools = null!;
+    private AgentOrchestrator _agent = null!;
+    private Project _project = null!;
+    private AgentSettings _settings = null!;
+    private string _configuredModel = "";
+    private CancellationTokenSource? _activeRun;
+    private TaskCompletionSource? _runCompletion;
+    private int _runVersion;
+    private bool _projectSelectionReady;
+    private readonly ConversationViewModel _conversation = new();
+    private readonly Dictionary<string, ToolCardViewModel> _toolCards = [];
+    private Stopwatch? _runStopwatch;
+    private AgentMetrics? _lastMetrics;
+    private StreamingMessageViewModel? _streaming;
+
+    public MainViewModel(IAppLogger logger, IAgentRuntimeFactory runtimeFactory, IUiInteraction ui)
+    {
+        _logger = logger;
+        _runtimeFactory = runtimeFactory;
+        _ui = ui;
+        ProductVersion = $"Версия {ProductInfo.Version}";
+    }
+
+    /// <summary>Raised whenever the view should scroll the conversation to the bottom.</summary>
+    public event EventHandler? ScrollToEndRequested;
+
+    /// <summary>Mixed list of <see cref="MessageViewModel"/>, <see cref="ToolCardViewModel"/> and the streaming card.</summary>
+    public ObservableCollection<object> ConversationItems { get; } = [];
+
+    public ObservableCollection<WorkflowItemViewModel> Workflow { get; } = [];
+
+    public ObservableCollection<ConversationSummary> Conversations { get; } = [];
+
+    public ObservableCollection<Project> Projects { get; } = [];
+
+    public ObservableCollection<string> Models { get; } = [];
+
+    public ObservableCollection<ToolOptionViewModel> Tools { get; } = [];
+
+    [ObservableProperty] private string _productVersion = "";
+    [ObservableProperty] private string _currentProjectName = "Default";
+    [ObservableProperty] private string _currentProjectPath = "";
+    [ObservableProperty] private string _connectionStatus = "● проверка...";
+    [ObservableProperty] private string _connectionState = "pending";
+    [ObservableProperty] private string _runDurationStatus = "Готово";
+    [ObservableProperty] private string _prompt = "";
+    [ObservableProperty] private string _searchQuery = "";
+    [ObservableProperty] private string? _selectedModel;
+    [ObservableProperty] private Project? _selectedProject;
+    [ObservableProperty] private ConversationSummary? _selectedConversation;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(SendCommand))]
+    [NotifyCanExecuteChangedFor(nameof(StopCommand))]
+    private bool _isRunning;
+
+    [ObservableProperty] private bool _planningMode;
+
+    internal ConversationViewModel Conversation => _conversation;
+
+    internal AgentOrchestrator Agent => _agent;
+
+    internal Project Project => _project;
+
+    private static string ApplicationDirectory => AppPaths.ApplicationDirectory;
+
+    private static string SettingsPath => AppPaths.SettingsPath;
+
+    private static string ProjectsPath => AppPaths.ProjectsPath;
+
+    /// <summary>Loads settings and projects, restores the conversation and starts the runtime.</summary>
+    public async Task InitializeAsync()
+    {
+        var settings = (await AgentSettings.LoadAsync(SettingsPath)).Validate();
+        _settings = settings;
+        _configuredModel = settings.Model;
+        var projectRoot = string.IsNullOrWhiteSpace(settings.WorkingDirectory) ? Environment.CurrentDirectory : settings.WorkingDirectory;
+        _project = await ProjectStore.GetOrCreateDefaultAsync(ProjectsPath, projectRoot);
+        var projects = await ProjectStore.LoadAsync(ProjectsPath);
+        _project = projects.FirstOrDefault(project => project.Id == settings.DefaultProjectId) ?? _project;
+        await LoadProjectsAsync();
+        _projectSelectionReady = true;
+        _conversation.ConversationDirectory = _project.ConversationDirectory(ApplicationDirectory);
+        _conversation.ConversationFilePath = Path.Combine(_conversation.ConversationDirectory, "conversation.json");
+        var legacyConversationPath = Path.Combine(ApplicationDirectory, "conversation.json");
+        if (_project.Name == "Default" && File.Exists(legacyConversationPath)
+            && (await ConversationStore.ListAsync(_conversation.ConversationDirectory)).Count == 0)
+        {
+            _conversation.ConversationFilePath = ConversationStore.NewConversationPath(_conversation.ConversationDirectory);
+            await ConversationStore.MigrateLegacyAsync(legacyConversationPath, _conversation.ConversationFilePath, _project.Id);
+        }
+        if (!File.Exists(_conversation.ConversationFilePath))
+        {
+            var existingConversations = await ConversationStore.ListAsync(_conversation.ConversationDirectory);
+            _conversation.ConversationFilePath = existingConversations.Count > 0
+                ? existingConversations
+                    .Select(name => Path.Combine(_conversation.ConversationDirectory, name))
+                    .OrderByDescending(File.GetLastWriteTimeUtc)
+                    .First()
+                : ConversationStore.NewConversationPath(_conversation.ConversationDirectory);
+        }
+        CurrentProjectName = _project.Name;
+        CurrentProjectPath = _project.RootPath;
+        CreateRuntime(_project);
+        _conversation.CreatedAt = DateTimeOffset.Now;
+        IReadOnlyList<ChatMessage> savedMessages = [];
+        try
+        {
+            var document = await ConversationStore.LoadDocumentAsync(_conversation.ConversationFilePath);
+            if (document is not null)
+            {
+                _conversation.CreatedAt = document.CreatedAt;
+                _conversation.Title = document.Title;
+                savedMessages = document.Messages;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException)
+        {
+            _logger.Error("Restore conversation failed", ex, "ui");
+            ConnectionStatus = $"Не удалось восстановить разговор: {ex.Message}";
+            _conversation.ConversationFilePath = ConversationStore.NewConversationPath(_conversation.ConversationDirectory);
+            _conversation.CreatedAt = DateTimeOffset.Now;
+            _conversation.Title = null;
+        }
+
+        if (savedMessages.Count == 0)
+            await AddMessageAsync(new(MessageRole.Assistant, "Здравствуйте! Я локальный агент Ollama.\n\nЯ умею работать с файлами, процессами, терминалом, Git/GitHub и веб-поиском. Поддерживаются **Markdown**, таблицы и формулы $E=mc^2$.", DateTimeOffset.Now));
+        else foreach (var message in savedMessages) await AddMessageAsync(message, persist: false);
+
+        await LoadConversationListAsync();
+        _ = LoadModelsAsync();
+    }
+
+    /// <summary>Cancels any active run and releases the runtime; called when the window closes.</summary>
+    public async Task ShutdownAsync()
+    {
+        await CancelActiveRunAsync();
+        _runtime?.Dispose();
+        _runtime = null;
+    }
+
+    private void CreateRuntime(Project project)
+    {
+        _runtime?.Dispose();
+        _runtime = _runtimeFactory.Create(_settings, project, new ToolApprovalPolicy(_ui.ApprovalPrompt), _ui.PlanApproval);
+        _ollama = _runtime.Ollama;
+        _tools = _runtime.Tools;
+        _agent = _runtime.Agent;
+        _agent.PlanningMode = PlanningMode;
+        WireAgentEvents();
+        UpdateToolsList();
+    }
+
+    internal async Task AddMessageAsync(ChatMessage message, bool persist = true, bool addToHistory = true)
+    {
+        if (addToHistory) _conversation.History.Add(message);
+
+        if (message.Role == MessageRole.Assistant && message.ToolCalls is { Count: > 0 } toolCalls)
+        {
+            foreach (var call in toolCalls)
+                UpdateToolCard(new ToolExecutionEvent(call.Id, call.Name, ToolArgumentParser.GetDisplayArgument(call.Arguments), ToolExecutionStatus.Started, message.CreatedAt));
+
+            if (string.IsNullOrWhiteSpace(message.Content))
+            {
+                if (persist) await SaveConversationAsync();
+                RequestScroll();
+                return;
+            }
+        }
+
+        if (message.Role == MessageRole.Tool && message.ToolCallId is { } toolCallId && _toolCards.ContainsKey(toolCallId))
+        {
+            UpdateToolCard(new ToolExecutionEvent(toolCallId, message.ToolName ?? "tool", "", ToolExecutionStatus.Completed, message.CreatedAt, message.CreatedAt, message.Content));
+            if (persist) await SaveConversationAsync();
+            RequestScroll();
+            return;
+        }
+
+        ConversationItems.Add(CreateMessage(message));
+        if (persist) await SaveConversationAsync();
+        RequestScroll();
+    }
+
+    private MessageViewModel CreateMessage(ChatMessage message) => new(message, CopyTextCommand, EditMessageCommand, RegenerateCommand)
+    {
+        CanEdit = message.Role == MessageRole.User && ReferenceEquals(message, _conversation.History.LastOrDefault(x => x.Role == MessageRole.User)),
+        CanRegenerate = message.Role == MessageRole.Assistant && ReferenceEquals(message, _conversation.History.LastOrDefault(x => x.Role == MessageRole.Assistant))
+    };
+
+    private void UpdateToolCard(ToolExecutionEvent execution)
+    {
+        if (_toolCards.TryGetValue(execution.CallId, out var card))
+        {
+            card.Apply(execution);
+            return;
+        }
+
+        card = new ToolCardViewModel(execution, RetryToolCommand, CancelToolCommand);
+        _toolCards[execution.CallId] = card;
+        ConversationItems.Add(card);
+    }
+
+    private async Task SaveConversationAsync()
+    {
+        try
+        {
+            var document = new ConversationDocument(_project.Id, _conversation.Title, _conversation.CreatedAt, DateTimeOffset.UtcNow, _conversation.History.ToArray(), ConversationStore.CurrentSchemaVersion);
+            await ConversationStore.SaveDocumentAsync(_conversation.ConversationFilePath, document);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            _logger.Error("Save conversation failed", ex, "ui");
+            ConnectionStatus = $"Не удалось сохранить разговор: {ex.Message}";
+        }
+    }
+
+    private void UpdateToolsList()
+    {
+        Tools.Clear();
+        foreach (var name in _tools.Names)
+            Tools.Add(new ToolOptionViewModel(name, _settings.ToolPolicy.EnabledTools.Contains(name, StringComparer.OrdinalIgnoreCase)));
+    }
+
+    private async Task LoadModelsAsync()
+    {
+        try
+        {
+            var selected = SelectedModel ?? _configuredModel;
+            var models = await _ollama.GetModelsAsync();
+            Models.Clear();
+            foreach (var model in models) Models.Add(model);
+            SelectedModel = AgentSettings.SelectAvailableModel(models, selected);
+            SetConnection(models.Count > 0 ? $"● подключено · {models.Count} моделей" : "● подключено · модели не найдены", models.Count > 0 ? "ok" : "warning");
+        }
+        catch (Exception ex)
+        {
+            _logger.Warning($"Ollama models unavailable: {ex.Message}", "ui");
+            SetConnection("● Ollama недоступен", "error");
+        }
+    }
+
+    private void SetConnection(string text, string state)
+    {
+        ConnectionStatus = text;
+        ConnectionState = state;
+    }
+
+    public bool ConnectionOk => ConnectionState == "ok";
+
+    public bool ConnectionError => ConnectionState == "error";
+
+    partial void OnConnectionStateChanged(string value)
+    {
+        OnPropertyChanged(nameof(ConnectionOk));
+        OnPropertyChanged(nameof(ConnectionError));
+    }
+
+    private void RequestScroll() => ScrollToEndRequested?.Invoke(this, EventArgs.Empty);
+
+    private async Task RefreshMessagesAsync()
+    {
+        ConversationItems.Clear();
+        _toolCards.Clear();
+        foreach (var message in _conversation.History.ToArray()) await AddMessageAsync(message, persist: false, addToHistory: false);
+        await SaveConversationAsync();
+    }
+
+    [RelayCommand]
+    private Task CopyTextAsync(string? text) => _ui.CopyToClipboardAsync(text ?? "");
+
+    [RelayCommand]
+    private async Task SettingsAsync()
+    {
+        try
+        {
+            var settings = await AgentSettings.LoadAsync(SettingsPath);
+            var projects = await ProjectStore.LoadAsync(ProjectsPath);
+            if (await _ui.ShowSettingsAsync(settings.Validate(), projects, _tools.Names, _ollama))
+                await AddMessageAsync(new(MessageRole.Assistant, "Настройки сохранены. Перезапустите приложение для их применения.", DateTimeOffset.Now));
+        }
+        catch (Exception ex)
+        {
+            _logger.Error("Settings dialog failed", ex, "ui");
+            await AddMessageAsync(new(MessageRole.Tool, $"Ошибка настроек: {ex.Message}", DateTimeOffset.Now));
+        }
+    }
+
+    [RelayCommand]
+    private Task RefreshModelsAsync() => LoadModelsAsync();
+
+    private bool CanSend => !IsRunning && !string.IsNullOrWhiteSpace(Prompt);
+
+    partial void OnPromptChanged(string value) => SendCommand.NotifyCanExecuteChanged();
+
+    partial void OnPlanningModeChanged(bool value)
+    {
+        if (_agent is not null) _agent.PlanningMode = value;
+    }
+}
