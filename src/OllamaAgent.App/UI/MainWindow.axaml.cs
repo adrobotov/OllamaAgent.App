@@ -25,6 +25,8 @@ public partial class MainWindow : Window
     private Project _project = null!;
     private CancellationTokenSource? _activeRun;
     private TaskCompletionSource? _runCompletion;
+    private int _runVersion;
+    private bool _closeRequested;
     private Border? _streamingCard;
     private TextBlock? _streamingText;
     private AgentMetrics? _lastMetrics;
@@ -40,7 +42,7 @@ public partial class MainWindow : Window
         ProductVersion.Text = $"Версия {ProductInfo.Version}";
         AddHandler(InputElement.KeyDownEvent, PromptKeyDown, RoutingStrategies.Tunnel);
         Opened += InitializeAsync;
-        Closing += (_, e) => { if (_runtime is not null) _runtime.Dispose(); };
+        Closing += OnClosing;
     }
 
     private async void InitializeAsync(object? sender, EventArgs e)
@@ -165,18 +167,39 @@ public partial class MainWindow : Window
     {
         using var runCancellation = new CancellationTokenSource();
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var version = ++_runVersion;
         _activeRun = runCancellation;
         _runCompletion = completion;
         _lastMetrics = null;
         _runStopwatch = Stopwatch.StartNew();
         RunDurationStatus.Text = "Выполняется · 0,0 с";
         StopButton.IsEnabled = true;
+
+        // Events are subscribed per run and gated by the run version, so a callback queued by a cancelled or
+        // superseded run can never touch the conversation that replaced it (for example after a project
+        // switch). The workflow journal keeps its own persistent subscription in WireAgentEvents.
+        var agent = _agent;
+        EventHandler<AgentRunState> onState = (_, state) => Post(version, () => UpdateAgentState(state));
+        EventHandler<ChatMessage> onMessage = (_, message) => Post(version, async () => await AddMessageAsync(message, addToHistory: false));
+        EventHandler<ToolExecutionEvent> onTool = (_, execution) => Post(version, () => UpdateToolCard(execution));
+        EventHandler<string> onDelta = (_, delta) => Post(version, () => AppendStreamingDelta(delta));
+        EventHandler<AgentMetrics> onMetrics = (_, metrics) => Post(version, () => UpdateMetrics(metrics));
+        agent.StateChanged += onState;
+        agent.MessageAdded += onMessage;
+        agent.ToolExecutionChanged += onTool;
+        agent.ContentDelta += onDelta;
+        agent.MetricsChanged += onMetrics;
         try
         {
             return await operation(runCancellation.Token);
         }
         finally
         {
+            agent.StateChanged -= onState;
+            agent.MessageAdded -= onMessage;
+            agent.ToolExecutionChanged -= onTool;
+            agent.ContentDelta -= onDelta;
+            agent.MetricsChanged -= onMetrics;
             _runStopwatch?.Stop();
             var elapsed = _runStopwatch?.Elapsed.TotalSeconds ?? 0;
             RunDurationStatus.Text = _lastMetrics is { } metrics
@@ -189,6 +212,10 @@ public partial class MainWindow : Window
             completion.TrySetResult();
         }
     }
+
+    /// <summary>Runs <paramref name="action"/> on the UI thread only while <paramref name="version"/> is still the current run.</summary>
+    private void Post(int version, Action action)
+        => Dispatcher.UIThread.Post(() => { if (version == _runVersion && _activeRun is not null) action(); });
 
     private void AppendStreamingDelta(string delta)
     {
@@ -248,6 +275,22 @@ public partial class MainWindow : Window
         _activeRun?.Cancel();
         var completion = _runCompletion;
         if (completion is not null) await completion.Task;
+    }
+
+    private async void OnClosing(object? sender, WindowClosingEventArgs e)
+    {
+        if (_activeRun is not null && !_closeRequested)
+        {
+            // Cancel the run and wait for it to unwind before disposing the runtime; otherwise the
+            // HttpClient and the tools are torn down while the run still holds them.
+            e.Cancel = true;
+            _closeRequested = true;
+            await CancelActiveRunAsync();
+            Close();
+            return;
+        }
+
+        _runtime?.Dispose();
     }
 
     private async Task AddMessageAsync(ChatMessage message, bool persist = true, bool addToHistory = true)
@@ -398,7 +441,7 @@ public partial class MainWindow : Window
         if (path is null) return;
         var name = await PromptAsync("Переименовать диалог", Path.GetFileNameWithoutExtension(path));
         if (string.IsNullOrWhiteSpace(name)) return;
-        var safeName = string.Concat(name.Trim().Where(ch => char.IsLetterOrDigit(ch) || ch is '-' or '_' or ' ')).Trim();
+        var safeName = ConversationNaming.Sanitize(name);
         if (safeName.Length == 0) return;
         var destination = ConversationStore.RenamedConversationPath(_conversation.ConversationDirectory, safeName);
         try
@@ -631,14 +674,13 @@ public partial class MainWindow : Window
 
     private void WireAgentEvents()
     {
-        _agent.StateChanged += (_, state) => Dispatcher.UIThread.Post(() => UpdateAgentState(state));
-        _agent.MessageAdded += (_, message) => Dispatcher.UIThread.Post(async () => await AddMessageAsync(message, addToHistory: false));
-        _agent.ToolExecutionChanged += (_, execution) => Dispatcher.UIThread.Post(() => UpdateToolCard(execution));
-        _agent.ContentDelta += (_, delta) => Dispatcher.UIThread.Post(() => AppendStreamingDelta(delta));
-        _agent.MetricsChanged += (_, metrics) => Dispatcher.UIThread.Post(() => UpdateMetrics(metrics));
-        if (_agent.Journal is { } journal)
+        var agent = _agent;
+        if (agent.Journal is { } journal)
         {
-            journal.EntryAdded += (_, entry) => Dispatcher.UIThread.Post(() => UpdateWorkflowList(journal.Entries));
+            journal.EntryAdded += (_, _) => Dispatcher.UIThread.Post(() =>
+            {
+                if (ReferenceEquals(_agent, agent)) UpdateWorkflowList(journal.Entries);
+            });
             UpdateWorkflowList(journal.Entries);
         }
     }
