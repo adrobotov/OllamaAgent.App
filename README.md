@@ -39,11 +39,12 @@
 
 ## Сборка и релиз
 
-- Готовые релизы: [GitHub Releases](https://github.com/adrobotov/OllamaAgent.App/releases), [MosHub Releases (hub.mos.ru)](https://hub.mos.ru/avdrobotov/ollamaagent-app/-/releases) и [SourceCraft Releases (sourcecraft.dev)](https://sourcecraft.dev/alexdrobotov/ollamaagent-app/releases).
+- Готовые релизы: [GitHub Releases](https://github.com/adrobotov/OllamaAgent.App/releases), [MosHub Releases (hub.mos.ru)](https://hub.mos.ru/avdrobotov/ollamaagent-app/-/releases), [SourceCraft Releases (sourcecraft.dev)](https://sourcecraft.dev/alexdrobotov/ollamaagent-app/releases) и [GitVerse Releases (gitverse.ru)](https://gitverse.ru/adrobotov/ollamaagent-app/releases).
 - `Build` и `Test` запускаются GitHub Actions для push в `master` и pull request.
 - Релиз создаётся автоматически при отправке тега вида `v0.6.0`; CI проверяет, что тег совпадает с версией в `Directory.Build.props`.
 - Релиз содержит self-contained архивы для Windows x64, Linux x64/ARM64 и macOS ARM64/x64 вместе с файлами `.sha256`.
 - Для GitLab CI/CD на `hub.mos.ru` используется `.gitlab-ci.yml`: push и merge request запускают формат-проверку и тесты с покрытием, а тег `v*` собирает пять платформ (Windows x64, Linux x64/ARM64, macOS ARM64/x64), публикует архивы и контрольные суммы в Package Registry и создаёт GitLab Release с changelog из истории коммитов.
+- Для GitVerse CI/CD используются `.gitverse/workflows/verify.yaml` (push в `master`, pull request и ручной запуск) и `.gitverse/workflows/publish.yaml` (тег `v*`): пять платформ собираются на одном облачном раннере `ubuntu-latest`, архивы передаются между заданиями как артефакты, а релиз создаётся через `actions/create-release`. Перед первым запуском нужно включить CI/CD в настройках репозитория и добавить секрет `RELEASE_API_TOKEN` — публичный API-ключ с правом записи в репозитории. Пропущенный из-за отсутствия ключа релиз повторяется ручным запуском `Publish` с указанием тега.
 
 ## Логи
 

@@ -1,0 +1,203 @@
+name: Publish
+
+# Tag releases only. Branch pushes are covered by verify.yaml, so a release run
+# cannot be started by an ordinary commit. Tag filters accept regular expressions.
+# workflow_dispatch republishes a tag that is already in the repository, which is
+# how a failed release run gets retried without moving git refs around.
+on:
+  push:
+    tags:
+      - v[0-9]+.[0-9]+.[0-9]+
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to publish, for example v0.6.1"
+        required: true
+        type: string
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "true"
+
+jobs:
+  verify-version:
+    name: Tag matches version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Compare tag with Directory.Build.props
+        id: tag
+        shell: bash
+        env:
+          GITVERSE_REF: ${{ gitverse.ref }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -eu
+          # On a tag push inputs.tag renders as an empty string, so the fallback must
+          # trigger on empty values as well as on unset ones.
+          tag="${INPUT_TAG:-${GITVERSE_REF#refs/tags/}}"
+          case "${tag}" in
+            refs/tags/*) tag="${tag#refs/tags/}" ;;
+          esac
+          test -n "${tag}" || { echo "No tag to publish" >&2; exit 1; }
+          git rev-parse -q --verify "refs/tags/${tag}" >/dev/null || {
+            echo "Tag ${tag} is not present in the repository" >&2
+            exit 1
+          }
+          # sed instead of grep -oP: the cloud runner image is not guaranteed to ship a
+          # grep built with PCRE support.
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props | head -n 1)
+          test "v${version}" = "${tag}" || {
+            echo "Tag ${tag} does not match v${version} from Directory.Build.props" >&2
+            exit 1
+          }
+          output_file="${GITVERSE_OUTPUT:-${GITHUB_OUTPUT:-}}"
+          test -n "${output_file}" || {
+            echo "Neither GITVERSE_OUTPUT nor GITHUB_OUTPUT is set, cannot export outputs" >&2
+            exit 1
+          }
+          echo "tag=${tag}" >> "${output_file}"
+
+  build:
+    name: Build ${{ matrix.runtime }}
+    needs: verify-version
+    runs-on: ubuntu-latest
+    # Cloud runners kill a job after 30 minutes.
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        # Every target is published from the single Linux runner, exactly as the
+        # GitLab job does: self-contained runtime packs are restored from NuGet.
+        runtime: [win-x64, linux-x64, linux-arm64, osx-arm64, osx-x64]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Publish
+        run: >-
+          dotnet publish src/OllamaAgent.App/OllamaAgent.App.csproj
+          --configuration Release
+          --runtime ${{ matrix.runtime }}
+          --self-contained true
+          --output publish/${{ matrix.runtime }}
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+
+      - name: Package
+        shell: bash
+        run: |
+          set -eu
+          runtime="${{ matrix.runtime }}"
+          case "${runtime}" in
+            win-*) archive="OllamaAgent-${runtime}.zip" ;;
+            *) archive="OllamaAgent-${runtime}.tar.gz" ;;
+          esac
+          if [ "${archive##*.}" = "zip" ]; then
+            (cd "publish/${runtime}" && zip -r "../../${archive}" .)
+          else
+            tar -czf "${archive}" -C "publish/${runtime}" .
+          fi
+          sha256sum "${archive}" > "${archive}.sha256"
+
+      - name: Upload package
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.runtime }}
+          # The glob keeps the archive and its checksum whatever the platform suffix is.
+          path: OllamaAgent-${{ matrix.runtime }}.*
+          if-no-files-found: error
+
+  release:
+    name: Create GitVerse release
+    needs: [verify-version, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RELEASE_API_TOKEN: ${{ secrets.RELEASE_API_TOKEN }}
+      RELEASE_TAG: ${{ needs.verify-version.outputs.tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # Full history so the changelog can span the previous tag.
+          fetch-depth: 0
+
+      - name: Download packages
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Collect release notes
+        id: release
+        shell: bash
+        run: |
+          set -eu
+          # Cloud runners export the step output file as GITVERSE_OUTPUT; GITHUB_OUTPUT is
+          # kept as a fallback for compatibility with GitHub-style runners.
+          output_file="${GITVERSE_OUTPUT:-${GITHUB_OUTPUT:-}}"
+          test -n "${output_file}" || {
+            echo "Neither GITVERSE_OUTPUT nor GITHUB_OUTPUT is set, cannot export outputs" >&2
+            exit 1
+          }
+          tag="${RELEASE_TAG}"
+          test -n "${tag}" || { echo "No tag resolved from the verify-version job" >&2; exit 1; }
+          previous=$(git describe --tags --abbrev=0 --match 'v*' "${tag}^" 2>/dev/null || true)
+          {
+            echo "Self-contained сборки: Windows x64, Linux x64/ARM64, macOS ARM64/x64."
+            echo "Рядом с каждым архивом приложена контрольная сумма SHA-256."
+            echo ""
+            if [ -n "${previous}" ]; then
+              echo "## Изменения с ${previous}"
+            else
+              echo "## Изменения"
+            fi
+            echo ""
+            git log --no-merges --pretty=format:'- %s (%h)' "${previous:+${previous}..}${tag}"
+            echo ""
+          } > release-notes.md
+          cat release-notes.md
+          # Multiline values travel through the output file as a heredoc block.
+          {
+            echo "tag=${tag}"
+            echo "notes<<NOTES_EOF"
+            cat release-notes.md
+            echo "NOTES_EOF"
+          } >> "${output_file}"
+
+      - name: Warn about a missing token
+        if: ${{ env.RELEASE_API_TOKEN == '' }}
+        run: echo "::warning::RELEASE_API_TOKEN is not set, so the release and its assets were not published."
+
+      - name: Publish release and assets
+        if: ${{ env.RELEASE_API_TOKEN != '' }}
+        uses: actions/create-release@v1
+        with:
+          api_key: ${{ secrets.RELEASE_API_TOKEN }}
+          title: OllamaAgent.App ${{ steps.release.outputs.tag }}
+          body: ${{ steps.release.outputs.notes }}
+          # Existing assets with the same name are replaced, so a rerun republishes a release.
+          files: |
+            artifacts/OllamaAgent-win-x64.zip
+            artifacts/OllamaAgent-win-x64.zip.sha256
+            artifacts/OllamaAgent-linux-x64.tar.gz
+            artifacts/OllamaAgent-linux-x64.tar.gz.sha256
+            artifacts/OllamaAgent-linux-arm64.tar.gz
+            artifacts/OllamaAgent-linux-arm64.tar.gz.sha256
+            artifacts/OllamaAgent-osx-arm64.tar.gz
+            artifacts/OllamaAgent-osx-arm64.tar.gz.sha256
+            artifacts/OllamaAgent-osx-x64.tar.gz
+            artifacts/OllamaAgent-osx-x64.tar.gz.sha256
+          draft: false
+          pre_release: false

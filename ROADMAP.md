@@ -289,6 +289,27 @@
 
 Заметка: `release-cli` читает описание релиза из файла, если значение `description` не содержит пробелов (`description: "./release_notes.md"`). Файл генерирует job `release_notes` из `git log <предыдущий тег>..<тег>`; для полной истории и тегов ему задан `GIT_DEPTH: "0"`.
 
+### GitVerse CI/CD
+
+| Задача | Статус |
+|---|---|
+| Конфигурация `.gitverse/workflows/verify.yaml` | ✅ verify на push в master, pull request и ручной запуск |
+| Конфигурация `.gitverse/workflows/publish.yaml` | ✅ publish на тег `v[0-9]+.[0-9]+.[0-9]+` и ручной запуск с тегом |
+| Build + test + coverage gate 85% | ⏳ конфиг готов, запуск на облачном раннере не подтверждён |
+| Сверка тега с версией | ✅ в job `verify-version` (версия читается `sed`, а не `grep -oP`) |
+| Publish 5 платформ + sha256 | ⏳ собираются на одном `ubuntu-latest`, как в GitLab |
+| Создание релиза и загрузка вложений | ⏳ `actions/create-release@v1` с `api_key` |
+
+Заметки по платформе: облачные раннеры — только `ubuntu-latest` (ubuntu-24.04), 30 минут
+на job, кэширования нет, 500 минут/месяц для приватного репозитория; артефакты между
+job передаются только через `actions/upload-artifact`/`download-artifact`. Файлы workflow
+лежат в `.gitverse/workflows/`; `.github/workflows/` раннер подхватывает только для
+расширения `.yaml`, поэтому `.yml`-файлы GitHub GitVerse не видит. Выходы шагов пишутся
+в `$GITVERSE_OUTPUT` (многострочные — heredoc-блоком), секреты создаются в настройках
+репозитория, но имена с префиксами `GITHUB_`, `GITLAB_`, `GITEA_` и `GITVERSE_`
+запрещены — поэтому ключ называется `RELEASE_API_TOKEN`. До первого запуска нужно
+включить CI/CD тумблером в Настройки → Репозиторий.
+
 ### SourceCraft CI/CD
 
 | Задача | Статус |
