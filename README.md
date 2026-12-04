@@ -43,7 +43,7 @@
 - `Build` и `Test` запускаются GitHub Actions для push в `master` и pull request.
 - Релиз создаётся автоматически при отправке тега вида `v0.6.0`; CI проверяет, что тег совпадает с версией в `Directory.Build.props`.
 - Релиз содержит self-contained архивы для Windows x64, Linux x64/ARM64 и macOS ARM64/x64 вместе с файлами `.sha256`.
-- Для GitLab CI/CD на `hub.mos.ru` используется `.gitlab-ci.yml`: push и merge request запускают формат-проверку и тесты с покрытием, а тег `v*` публикует платформенные архивы, контрольные суммы и создаёт GitLab Release.
+- Для GitLab CI/CD на `hub.mos.ru` используется `.gitlab-ci.yml`: push и merge request запускают формат-проверку и тесты с покрытием, а тег `v*` собирает пять платформ (Windows x64, Linux x64/ARM64, macOS ARM64/x64), публикует архивы и контрольные суммы в Package Registry и создаёт GitLab Release с changelog из истории коммитов.
 
 ## Логи
 

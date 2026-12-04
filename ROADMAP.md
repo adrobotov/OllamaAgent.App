@@ -282,7 +282,10 @@
 | `dotnet format --verify-no-changes` | ✅ |
 | `git diff --check` | ✅ |
 | Сверка тега с версией | ✅ |
-| Publish (tar.gz, zip, sha256, release) | ✅ |
+| Publish 5 платформ (win-x64, linux-x64/arm64, osx-arm64/x64) + sha256 | ✅ |
+| GitLab Release с changelog из git (`release_notes.md` → `description`) | ✅ |
+
+Заметка: `release-cli` читает описание релиза из файла, если значение `description` не содержит пробелов (`description: "./release_notes.md"`). Файл генерирует job `release_notes` из `git log <предыдущий тег>..<тег>`; для полной истории и тегов ему задан `GIT_DEPTH: "0"`.
 
 ### SourceCraft CI/CD
 
