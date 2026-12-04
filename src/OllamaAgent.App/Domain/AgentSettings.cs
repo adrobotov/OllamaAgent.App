@@ -9,23 +9,60 @@ public sealed record AgentSettings(
     string WorkingDirectory = "",
     int MaxHistoryMessages = 100,
     ToolPolicy? ToolPolicy = null,
-    string? DefaultProjectId = null)
+    string? DefaultProjectId = null,
+    int SchemaVersion = AgentSettings.CurrentSchemaVersion)
 {
+    /// <summary>Schema version written by the current build; older files are migrated on load.</summary>
+    public const int CurrentSchemaVersion = 2;
+
     public ToolPolicy ToolPolicy { get; init; } = ToolPolicy ?? new();
 
     private static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true };
+    private static readonly JsonSerializerOptions ReadOptions = new(JsonSerializerDefaults.Web);
 
     public static async Task<AgentSettings> LoadAsync(string path, CancellationToken cancellationToken = default)
     {
         if (!File.Exists(path)) return new();
         try
         {
-            using var stream = File.OpenRead(path);
-            return await JsonSerializer.DeserializeAsync<AgentSettings>(stream, cancellationToken: cancellationToken).ConfigureAwait(false) ?? new();
+            var json = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
+            var settings = JsonSerializer.Deserialize<AgentSettings>(json, ReadOptions) ?? new();
+            return Migrate(settings, json);
         }
         catch (JsonException) { return new(); }
         catch (IOException) { return new(); }
         catch (UnauthorizedAccessException) { return new(); }
+    }
+
+    /// <summary>
+    /// Applies forward migrations to a document read from disk. A file that predates the version field is
+    /// treated as v1; each step brings the settings one version closer to <see cref="CurrentSchemaVersion"/>.
+    /// </summary>
+    private static AgentSettings Migrate(AgentSettings settings, string json)
+    {
+        var version = DetectVersion(settings, json);
+        var current = settings;
+        if (version < 2)
+        {
+            // v1 -> v2: the version field is now persisted, and a legacy empty model falls back to the default.
+            current = current with { Model = string.IsNullOrWhiteSpace(current.Model) ? "llama3.2" : current.Model };
+        }
+
+        return current with { SchemaVersion = CurrentSchemaVersion };
+    }
+
+    private static int DetectVersion(AgentSettings settings, string json)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind == JsonValueKind.Object
+                && (document.RootElement.TryGetProperty("schemaVersion", out _) || document.RootElement.TryGetProperty("SchemaVersion", out _)))
+                return settings.SchemaVersion;
+        }
+        catch (JsonException) { }
+
+        return 1;
     }
 
     public ToolPolicy CreateToolPolicy()

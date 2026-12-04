@@ -129,4 +129,36 @@ public sealed class AgentSettingsTests
         }
         finally { File.Delete(path); }
     }
+
+    [Fact]
+    public async Task AgentSettings_LegacyFileWithoutVersionIsMigratedToCurrent()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"ollama-agent-{Guid.NewGuid():N}.json");
+        try
+        {
+            // A v1 document predates the version field and may carry an empty model.
+            await File.WriteAllTextAsync(path, "{\"Model\":\"\",\"MaxHistoryMessages\":100}");
+
+            var loaded = await AgentSettings.LoadAsync(path);
+
+            Assert.Equal(AgentSettings.CurrentSchemaVersion, loaded.SchemaVersion);
+            Assert.Equal("llama3.2", loaded.Model);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public async Task AgentSettings_RoundTripPersistsSchemaVersion()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"ollama-agent-{Guid.NewGuid():N}.json");
+        try
+        {
+            await new AgentSettings().SaveAsync(path);
+            var json = await File.ReadAllTextAsync(path);
+
+            Assert.Contains($"\"SchemaVersion\": {AgentSettings.CurrentSchemaVersion}", json, StringComparison.Ordinal);
+            Assert.Equal(AgentSettings.CurrentSchemaVersion, (await AgentSettings.LoadAsync(path)).SchemaVersion);
+        }
+        finally { File.Delete(path); }
+    }
 }
