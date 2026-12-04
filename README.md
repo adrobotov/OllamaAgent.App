@@ -28,6 +28,7 @@
 ## Архитектура и качество
 
 - Слои: `Infrastructure` (`AppLogger`, `HttpClientProvider`), `Application` (`AgentRuntime`, `AgentRuntimeFactory`), доменные сервисы (`OllamaClient`, `AgentTools`, `AgentOrchestrator`, `ConversationStore`) и Avalonia UI.
+- UI построен на MVVM: `MainWindow` — тонкий слой над `MainViewModel`, сообщения и карточки инструментов рендерятся через привязанные `ItemsControl` с типизированными `DataTemplate`; оконные операции (диалоги, файловые пикеры, подтверждения) вынесены в `IUiInteraction`, а привязки скомпилированы (`x:CompileBindings`).
 - Версия продукта задаётся один раз в `Directory.Build.props` и синхронизируется с тегом релиза в CI.
 - `EnableNETAnalyzers`, `AnalysisLevel=latest` и `TreatWarningsAsErrors=true` включены для всех проектов.
 - В CI проверяются форматирование (`dotnet format --verify-no-changes`), сборка без предупреждений, тесты и покрытие (`XPlat Code Coverage`).

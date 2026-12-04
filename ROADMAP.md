@@ -2,12 +2,14 @@
 
 План развития Ollama Agent — кроссплатформенного desktop-агента на C#/.NET 10 и Avalonia для локальных моделей Ollama.
 
-Текущая версия: **v0.5.3**
-Текущий статус: **сборка зелёная** (329 тестов, 0 ошибок, 0 предупреждений, покрытие домена 91.74%). Этапы 0 и 1 закрыты, этап 3 закрыт кроме UI-слоя (3.1b).
+Текущая версия: **v0.5.4**
+Текущий статус: **сборка зелёная** (336 тестов, 0 ошибок, 0 предупреждений, покрытие домена 91.39%). Этапы 0, 1 и 3 закрыты полностью (включая UI-слой).
 
 Этап A (v0.5.2): `.codeassistant/` добавлен в `.gitignore`; `ProjectStore` переживает повреждённый `projects.json` (карантин) и исчезнувший рабочий каталог (fallback на текущий); `AgentSettings` возвращает дефолты при ошибке чтения; настройки и проекты пишутся через общий `AtomicFileStore`; `project_analyzer` терпит дубликаты свойств в условных `PropertyGroup`; UI-обработчики логируют ошибки.
 
 Этап B (v0.5.3): изоляция запуска агента — события стриминга подписываются на время одного запуска и отсекаются по версии запуска, поэтому отменённый или устаревший запуск больше не пишет в диалог, открытый после смены проекта; закрытие окна отменяет активный запуск и дожидается его завершения до освобождения runtime; `OllamaClient` не повторяет streaming-запрос, если часть ответа уже отдана (устранены дубли текста при transient-ошибке); санитизация имён диалогов вынесена в `ConversationNaming`; исправлена иконка `Assets/appicon.ico` (в заголовке ICO `dwBytesInRes` был равен 0), из-за которой окно настроек падало на `LoadDefaultIcon` с `Unable to load bitmap from provided data`.
+
+Этап C (v0.5.4): `MainWindow` переведён на data binding — сообщения, карточки инструментов и стриминговый ответ рендерятся через `ItemsControl` к `ConversationItems` (типизированные `DataTemplate`), списки диалогов/проектов/моделей/инструментов/журнала привязаны к коллекциям VM, обработчики заменены командами, привязки скомпилированы; `MainWindow.axaml.cs` сократился с 956 до 247 строк, логика ушла в `MainViewModel` и его partial-файлы.
 
 ---
 
@@ -37,18 +39,18 @@
 
 Побочный эффект: `ToolArgumentParser` в `Models.cs` пополнился тремя читателями JSON-аргументов, которые раньше были приватными в `AgentTools`.
 
-### Осталось по этапу 3
+### Этап 3.1b завершён: `MainWindow` переведён на data binding
 
-1. **3.1b — UI, единственный файл > 400 строк.** `MainWindow.axaml.cs` — 907 строк. См. оговорку ниже: это redesign, не перенос метода.
-2. **3.2 DI** и **3.4** (`ToolArgumentParser.argument`) — отложены намеренно.
+`MainWindow.axaml.cs` — 956 → 247 строк. Окно стало тонким слоем: оно реализует `IUiInteraction` (диалоги, файловые пикеры, буфер обмена, подтверждения), а состояние и логика — в `MainViewModel` (partial-файлы `MainViewModel.cs`, `.Agent.cs`, `.Conversations.cs`, `.Projects.cs`, `.Workflow.cs`, каждый < 400 строк).
 
-### 3.1b требует пересмотра — не «RelayCommand вместо обработчиков»
+- Сообщения, карточки инструментов и стриминговый ответ рендерятся через `ItemsControl`, привязанный к `ConversationItems` (типизированные `DataTemplate` для `MessageViewModel`, `ToolCardViewModel`, `StreamingMessageViewModel`) — вместо императивного `Messages.Children`.
+- Списки диалогов, проектов, моделей, инструментов и журнала workflow привязаны к коллекциям VM.
+- Обработчики `Click`/`SelectionChanged` заменены командами (`SendCommand`, `NewChatCommand`, `RetryToolCommand`, …) и привязками `SelectedItem`/`Text`/`IsChecked`.
+- Привязки скомпилированы (`x:CompileBindings="True"`), поэтому имена свойств проверяются на этапе сборки.
+- `MainViewModel` исключён из coverage-gate как UI-оркестрация (нужен Avalonia-хост, ROADMAP 5.1); чистые item-модели покрыты unit-тестами.
+- Критерий этапа 3 выполнен: **нет ни одного файла > 400 строк**.
 
-`MainWindow.axaml` навешивает 13 `Click=` и 3 `SelectionChanged`/`TextChanged`, и каждый обработчик напрямую трогает контролы: `Messages.Children.Add(...)`, `PromptBox.Text`, `ConnectionStatus.Text`, `ConversationList.ItemsSource`, `ToolsList.ItemsSource`. Карточки сообщений и инструментов строятся императивно в code-behind.
-
-Механическая замена на `RelayCommand` даст гибрид: VM без UI-логики, а view по-прежнему собирает визуальное дерево руками. Чтобы команды имели смысл, сначала нужен настоящий data binding — `ItemsControl`, привязанный к коллекции message-моделей, вместо `Messages.Children`. Это redesign окна, оценён в 2–3 дня.
-
-**Решение:** либо делать 3.1b целиком (binding + VM + команды) отдельной веткой, либо закрыть этап 3 на текущем состоянии и перейти к этапу 2 (тесты и покрытие).
+**3.2 DI** и **3.4** (`ToolArgumentParser.argument`) — отложены намеренно.
 
 ### Гейты (повторять перед каждым коммитом)
 
@@ -196,7 +198,7 @@
 
 ## Тестовая стратегия
 
-### Unit-тесты (329 запусков, зонные файлы и `TestHelpers.cs`)
+### Unit-тесты (336 запусков, зонные файлы и `TestHelpers.cs`)
 
 Числа в таблице — методы; `[Theory]` разворачиваются в несколько запусков.
 
@@ -217,6 +219,7 @@
 | PathGuard | 1 | ✅ |
 | GitCommandPolicy | 1 | ✅ |
 | ConversationViewModel | 1 | ✅ |
+| ViewModels (item) | 7 | ✅ |
 | ChatHistoryActions | 2 | ✅ |
 | FileAppLogger | 2 | ✅ |
 | MarkdownRenderer | 2 | ✅ |
@@ -424,6 +427,7 @@ src/OllamaAgent.App/
 | v0.5.1 | — | Разбивка `AgentTests.cs` на 22 зонных файла + `TestHelpers.cs` (пункт 2.3), CI/CD на SourceCraft (`.sourcecraft/ci.yaml`: verify с coverage-gate, publish по тегу). Поведение продукта не менялось: 311 тестов, покрытие 91.94% |
 | v0.5.2 | — | Этап A: `.codeassistant/` в игноре, устойчивые `ProjectStore`/`AgentSettings`, общий `AtomicFileStore`, `project_analyzer` терпит дубликаты свойств, UI-логирование ошибок |
 | v0.5.3 | — | Этап B: изоляция запуска по версии/агенту, закрытие окна с отменой run, запрет retry стриминга после выдачи контента, `ConversationNaming` для имён диалогов, исправлен битый `appicon.ico` |
+| v0.5.4 | — | Этап C (3.1b): `MainWindow` на data binding (`ItemsControl` + типизированные `DataTemplate`), команды и привязки вместо обработчиков, `MainViewModel`/item-VM, code-behind 956 → 247 строк |
 
 ---
 
