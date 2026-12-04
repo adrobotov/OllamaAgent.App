@@ -2,10 +2,12 @@
 
 План развития Ollama Agent — кроссплатформенного desktop-агента на C#/.NET 10 и Avalonia для локальных моделей Ollama.
 
-Текущая версия: **v0.5.2**
-Текущий статус: **сборка зелёная** (314 тестов, 0 ошибок, 0 предупреждений). Этапы 0 и 1 закрыты, этап 3 закрыт кроме UI-слоя (3.1b).
+Текущая версия: **v0.5.3**
+Текущий статус: **сборка зелёная** (328 тестов, 0 ошибок, 0 предупреждений, покрытие домена 91.74%). Этапы 0 и 1 закрыты, этап 3 закрыт кроме UI-слоя (3.1b).
 
 Этап A (v0.5.2): `.codeassistant/` добавлен в `.gitignore`; `ProjectStore` переживает повреждённый `projects.json` (карантин) и исчезнувший рабочий каталог (fallback на текущий); `AgentSettings` возвращает дефолты при ошибке чтения; настройки и проекты пишутся через общий `AtomicFileStore`; `project_analyzer` терпит дубликаты свойств в условных `PropertyGroup`; UI-обработчики логируют ошибки.
+
+Этап B (v0.5.3): изоляция запуска агента — события стриминга подписываются на время одного запуска и отсекаются по версии запуска, поэтому отменённый или устаревший запуск больше не пишет в диалог, открытый после смены проекта; закрытие окна отменяет активный запуск и дожидается его завершения до освобождения runtime; `OllamaClient` не повторяет streaming-запрос, если часть ответа уже отдана (устранены дубли текста при transient-ошибке); санитизация имён диалогов вынесена в `ConversationNaming`.
 
 ---
 
@@ -194,7 +196,7 @@
 
 ## Тестовая стратегия
 
-### Unit-тесты (314 запусков, зонные файлы и `TestHelpers.cs`)
+### Unit-тесты (328 запусков, зонные файлы и `TestHelpers.cs`)
 
 Числа в таблице — методы; `[Theory]` разворачиваются в несколько запусков.
 
@@ -203,9 +205,10 @@
 | AgentTools | 59 | ✅ (часть переехала в `ShellArgumentParser`/`PathGuard`/`GitCommandPolicy`) |
 | AgentOrchestrator | 27 | ✅ |
 | ConversationStore | 20 | ✅ |
+| ConversationNaming | 3 | ✅ |
 | OllamaStreamingParser | 10 | ✅ (включая длинный поток в 5 000 чанков) |
 | AgentSettings | 9 | ✅ |
-| OllamaClient | 9 | ✅ (+2 на таймауты заголовков и тела) |
+| OllamaClient | 10 | ✅ (+2 на таймауты заголовков и тела, +1 на отсутствие retry после выдачи контента) |
 | ToolApprovalPolicy | 7 | ✅ |
 | IdleTimeoutStream | 4 | ✅ |
 | WorkflowJournal | 3 | ✅ |
@@ -231,6 +234,7 @@
 | Один и несколько tool calls | ✅ (`ExecutesModelToolCallBeforeFinalAnswer`, `ExecutesAllToolCallsFromSingleResponse`) |
 | Запрос без tools и с выбранным набором tools | ✅ (`RunsWithoutToolsWhenNoneEnabled`, `SendsOnlyEnabledTools`) |
 | Зависший сервер: без заголовков / без байтов тела | ✅ (`OllamaClient_TimesOut*`) |
+| Обрыв стрима после выдачи контента — повтор не выполняется | ✅ (`OllamaClient_DoesNotRetryStreamingAfterContentWasEmitted`) |
 
 ### Acceptance-сценарий
 
@@ -280,13 +284,15 @@
 | Конфигурация `.sourcecraft/ci.yaml` | ✅ verify на push в master и pull request; publish на тег `v*` |
 | Build + test + coverage gate 85% | ✅ run 26 зелёный (5 кубиков, artifact `coverage/`) |
 | Сверка тега с версией | ✅ в workflow `publish` |
-| Publish трёх платформ + sha256 как артефакты | ⚠️ конфиг валиден, полный прогон на теге не выполнялся |
-| Выгрузка артефактов в пакетный реестр / release | ❌ требует service connection, отложено |
+| Publish трёх платформ + sha256 как артефакты | ✅ run 36 на теге `v0.5.2`: `build-all` + `publish-release` зелёные |
+| Выгрузка артефактов в release через API | ✅ `publish-release` постит в `api.sourcecraft.tech/.../releases` и грузит вложения |
 
 Важно про формат: `settings` (в т.ч. `max_cube_duration`) допустим только на уровне
 workflow — блок `settings` внутри кубика валит весь файл с `error while parsing yaml
 file` без подробностей. Имя workflow `release` лучше не использовать (коллизия с
-встроенным понятием релиза), для публикации — `publish`.
+встроенным понятием релиза), для публикации — `publish`. Многострочный `script`
+выполняется через `sh` (dash), где `set -o pipefail` не поддерживается и валит шаг с
+`Illegal option -o pipefail` — для публикации достаточно `set -eu`.
 
 ---
 
@@ -417,6 +423,7 @@ src/OllamaAgent.App/
 | v0.5.0 | — | Декомпозиция `AgentTools` (1333 → 267 строк, 8 классов в `Domain/`), `IdleTimeoutStream` для пауз в стриме, coverage-gate 85% по домену в CI |
 | v0.5.1 | — | Разбивка `AgentTests.cs` на 22 зонных файла + `TestHelpers.cs` (пункт 2.3), CI/CD на SourceCraft (`.sourcecraft/ci.yaml`: verify с coverage-gate, publish по тегу). Поведение продукта не менялось: 311 тестов, покрытие 91.94% |
 | v0.5.2 | — | Этап A: `.codeassistant/` в игноре, устойчивые `ProjectStore`/`AgentSettings`, общий `AtomicFileStore`, `project_analyzer` терпит дубликаты свойств, UI-логирование ошибок |
+| v0.5.3 | — | Этап B: изоляция запуска по версии/агенту, закрытие окна с отменой run, запрет retry стриминга после выдачи контента, `ConversationNaming` для имён диалогов |
 
 ---
 
