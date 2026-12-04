@@ -45,6 +45,7 @@ public static class Constants
     public const int MaxConversationFileBytes = 10 * 1024 * 1024; // 10 MB
     public const int MaxDisplayNameLength = 60;
     public const int MaxDisplayNameTruncatedLength = 57;
+    public const int MaxConversationNameLength = 64;
 
     // ToolPolicy
     public const int MinHistoryMessagesForPolicy = 2;
