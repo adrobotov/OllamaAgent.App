@@ -29,6 +29,12 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # Read Directory.Build.props of the tag itself, so republishing an older tag
+          # does not compare it against the version currently on master. fetch-depth 0
+          # is what makes refs/tags/* exist locally for the tag check below.
+          fetch-depth: 0
+          ref: ${{ inputs.tag }}
 
       - name: Compare tag with Directory.Build.props
         id: tag
@@ -78,6 +84,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # A manual run carries the tag in inputs.tag; on a tag push the input is empty
+          # and checkout falls back to the ref that triggered the run.
+          ref: ${{ inputs.tag }}
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
@@ -130,8 +140,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          # Full history so the changelog can span the previous tag.
+          # Full history plus every tag: the changelog spans the previous tag, and a
+          # tag-triggered run fetches the triggered tag only.
           fetch-depth: 0
+          fetch-tags: true
+          ref: ${{ inputs.tag }}
 
       - name: Download packages
         uses: actions/download-artifact@v4
