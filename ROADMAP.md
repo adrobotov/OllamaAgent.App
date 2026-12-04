@@ -2,14 +2,16 @@
 
 План развития Ollama Agent — кроссплатформенного desktop-агента на C#/.NET 10 и Avalonia для локальных моделей Ollama.
 
-Текущая версия: **v0.5.4**
-Текущий статус: **сборка зелёная** (336 тестов, 0 ошибок, 0 предупреждений, покрытие домена 91.39%). Этапы 0, 1 и 3 закрыты полностью (включая UI-слой).
+Текущая версия: **v0.6.0**
+Текущий статус: **сборка зелёная** (350 тестов, 0 ошибок, 0 предупреждений, покрытие домена 91.45%). Этапы 0, 1 и 3 закрыты полностью (включая UI-слой); этап 4 закрыт по пунктам 4.3–4.5.
 
 Этап A (v0.5.2): `.codeassistant/` добавлен в `.gitignore`; `ProjectStore` переживает повреждённый `projects.json` (карантин) и исчезнувший рабочий каталог (fallback на текущий); `AgentSettings` возвращает дефолты при ошибке чтения; настройки и проекты пишутся через общий `AtomicFileStore`; `project_analyzer` терпит дубликаты свойств в условных `PropertyGroup`; UI-обработчики логируют ошибки.
 
 Этап B (v0.5.3): изоляция запуска агента — события стриминга подписываются на время одного запуска и отсекаются по версии запуска, поэтому отменённый или устаревший запуск больше не пишет в диалог, открытый после смены проекта; закрытие окна отменяет активный запуск и дожидается его завершения до освобождения runtime; `OllamaClient` не повторяет streaming-запрос, если часть ответа уже отдана (устранены дубли текста при transient-ошибке); санитизация имён диалогов вынесена в `ConversationNaming`; исправлена иконка `Assets/appicon.ico` (в заголовке ICO `dwBytesInRes` был равен 0), из-за которой окно настроек падало на `LoadDefaultIcon` с `Unable to load bitmap from provided data`.
 
 Этап C (v0.5.4): `MainWindow` переведён на data binding — сообщения, карточки инструментов и стриминговый ответ рендерятся через `ItemsControl` к `ConversationItems` (типизированные `DataTemplate`), списки диалогов/проектов/моделей/инструментов/журнала привязаны к коллекциям VM, обработчики заменены командами, привязки скомпилированы; `MainWindow.axaml.cs` сократился с 956 до 247 строк, логика ушла в `MainViewModel` и его partial-файлы.
+
+Этап D (v0.6.0): функциональность из этапа 4. `AgentSettings` получил `SchemaVersion` и миграции (v1 → v2: файл без поля версии считается v1, пустая модель падает на `llama3.2`); состояние рабочего места — активный проект, открытый диалог и позиция скролла — сохраняется в `session.json` через `SessionStore` и восстанавливается при старте (в т.ч. прокрутка во view); добавлен стабильный API расширений `IToolPlugin` с регистрацией схем в `AgentTools` (встроенные инструменты не перекрываются, к плагинам применяются политика `EnabledTools` и approval). Пункты 4.1 (LaTeX/HTML) и 4.2 (SQLite FTS) отложены.
 
 ---
 
@@ -174,11 +176,11 @@
 
 | # | Задача | Статус |
 |---|---|---|
-| 4.1 | Fallback LaTeX + безопасная обработка HTML (хвост v0.3.0) | ❌ |
-| 4.2 | Индекс локальной документации (SQLite FTS) вместо линейного скана `project_docs_search` | ❌ |
-| 4.3 | Стабильный API расширений: `IToolPlugin` + регистрация схем | ❌ |
-| 4.4 | Восстановление сессии: активный проект/диалог/позиция скролла | ❌ |
-| 4.5 | `SchemaVersion` + миграции для `AgentSettings` | ❌ |
+| 4.1 | Fallback LaTeX + безопасная обработка HTML (хвост v0.3.0) | ❌ отложено |
+| 4.2 | Индекс локальной документации (SQLite FTS) вместо линейного скана `project_docs_search` | ❌ отложено |
+| 4.3 | Стабильный API расширений: `IToolPlugin` + регистрация схем | ✅ v0.6.0 |
+| 4.4 | Восстановление сессии: активный проект/диалог/позиция скролла | ✅ v0.6.0 |
+| 4.5 | `SchemaVersion` + миграции для `AgentSettings` | ✅ v0.6.0 |
 
 ---
 
@@ -198,7 +200,7 @@
 
 ## Тестовая стратегия
 
-### Unit-тесты (336 запусков, зонные файлы и `TestHelpers.cs`)
+### Unit-тесты (350 запусков, зонные файлы и `TestHelpers.cs`)
 
 Числа в таблице — методы; `[Theory]` разворачиваются в несколько запусков.
 
@@ -209,7 +211,9 @@
 | ConversationStore | 20 | ✅ |
 | ConversationNaming | 3 | ✅ |
 | OllamaStreamingParser | 10 | ✅ (включая длинный поток в 5 000 чанков) |
-| AgentSettings | 9 | ✅ |
+| AgentSettings | 11 | ✅ (+2 на миграцию версии схемы) |
+| SessionStore | 6 | ✅ (round-trip; corrupt/missing → пусто; нормализация пути и скролла) |
+| ToolPlugin (`IToolPlugin`) | 6 | ✅ (виден, выполняется, отклонён; approval; тень на встроенный; пустое имя) |
 | OllamaClient | 10 | ✅ (+2 на таймауты заголовков и тела, +1 на отсутствие retry после выдачи контента) |
 | ToolApprovalPolicy | 7 | ✅ |
 | IdleTimeoutStream | 4 | ✅ |
@@ -311,7 +315,7 @@ src/OllamaAgent.App/
   OllamaStreamingParser.cs         ← 194 строки
   MarkdownRenderer.cs              ← 16 строк
   Domain/
-    AgentTools.cs                  ← 303 строки, реестр 24 инструментов и диспетчер вызовов
+    AgentTools.cs                  ← 348 строк, реестр 24 инструментов + плагины (`IToolPlugin`)
     GitCommandPolicy.cs            ← 314
     ShellArgumentParser.cs         ← 187
     ToolApprovalRules.cs           ← 149
@@ -326,10 +330,12 @@ src/OllamaAgent.App/
     ProcessRunner.cs               ← 59
     ToolOutputLimiter.cs           ← 47
     ToolPathPolicy.cs              ← 19
-    AgentSettings.cs               ← 70
+    AgentSettings.cs               ← 99, SchemaVersion + миграции
     Project.cs                     ← 97
     WorkflowJournal.cs             ← 96
     Constants.cs                   ← 52
+    SessionState.cs                ← 45, состояние рабочего места (`SessionStore`)
+    IToolPlugin.cs                 ← 23, API расширений инструментов
     ChatHistoryActions.cs, AppPaths.cs, PlanApproval.cs, ProductInfo.cs,
     KeyboardShortcuts.cs, IOllamaClient.cs
   Application/
@@ -428,6 +434,7 @@ src/OllamaAgent.App/
 | v0.5.2 | — | Этап A: `.codeassistant/` в игноре, устойчивые `ProjectStore`/`AgentSettings`, общий `AtomicFileStore`, `project_analyzer` терпит дубликаты свойств, UI-логирование ошибок |
 | v0.5.3 | — | Этап B: изоляция запуска по версии/агенту, закрытие окна с отменой run, запрет retry стриминга после выдачи контента, `ConversationNaming` для имён диалогов, исправлен битый `appicon.ico` |
 | v0.5.4 | — | Этап C (3.1b): `MainWindow` на data binding (`ItemsControl` + типизированные `DataTemplate`), команды и привязки вместо обработчиков, `MainViewModel`/item-VM, code-behind 956 → 247 строк |
+| v0.6.0 | — | Этап D (4.3–4.5): `AgentSettings` `SchemaVersion` + миграции v1→v2; восстановление сессии (`SessionState`/`SessionStore`, активный проект/диалог/скролл); стабильный API плагинов `IToolPlugin` в `AgentTools` |
 
 ---
 

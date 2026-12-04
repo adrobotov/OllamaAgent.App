@@ -8,6 +8,8 @@
 - Потоковый вывод ответа в UI с индикатором количества токенов и скорости генерации.
 - Полная история диалога сохраняется; для запроса к модели строится ограниченное окно с кратким содержанием предыдущих сообщений.
 - Диалоги хранят заголовок, даты создания и обновления, идентификатор проекта и версию схемы; экспорт и импорт сохраняют эти метаданные.
+- Рабочее место восстанавливается при запуске: активный проект, открытый диалог и позиция прокрутки сохраняются в `session.json` и возвращаются на место.
+- `AgentSettings` версионируется (`SchemaVersion`) и миграции применяются при чтении, поэтому старые файлы настроек продолжают работать.
 - Инструменты используют типизированные JSON-схемы; карточки вызовов восстанавливаются из истории, а повтор шага продолжает диалог с моделью.
 - Workflow-журнал загружается при старте и хранит терминальные записи о выполнении инструментов.
 - Структурное NDJSON-логирование в `app.ndjson`: запуск агента, состояния, вызовы инструментов, ошибки и метрики.
@@ -27,7 +29,8 @@
 
 ## Архитектура и качество
 
-- Слои: `Infrastructure` (`AppLogger`, `HttpClientProvider`), `Application` (`AgentRuntime`, `AgentRuntimeFactory`), доменные сервисы (`OllamaClient`, `AgentTools`, `AgentOrchestrator`, `ConversationStore`) и Avalonia UI.
+- Слои: `Infrastructure` (`AppLogger`, `HttpClientProvider`), `Application` (`AgentRuntime`, `AgentRuntimeFactory`), доменные сервисы (`OllamaClient`, `AgentTools`, `AgentOrchestrator`, `ConversationStore`, `SessionStore`) и Avalonia UI.
+- Инструменты расширяются через `IToolPlugin`: плагин объявляет схемы и выполняет свои инструменты, а `AgentTools` применяет к ним ту же политику (`EnabledTools`, approval); встроенные инструменты не перекрываются.
 - UI построен на MVVM: `MainWindow` — тонкий слой над `MainViewModel`, сообщения и карточки инструментов рендерятся через привязанные `ItemsControl` с типизированными `DataTemplate`; оконные операции (диалоги, файловые пикеры, подтверждения) вынесены в `IUiInteraction`, а привязки скомпилированы (`x:CompileBindings`).
 - Версия продукта задаётся один раз в `Directory.Build.props` и синхронизируется с тегом релиза в CI.
 - `EnableNETAnalyzers`, `AnalysisLevel=latest` и `TreatWarningsAsErrors=true` включены для всех проектов.
@@ -38,7 +41,7 @@
 
 - Готовые релизы: [GitHub Releases](https://github.com/adrobotov/OllamaAgent.App/releases), [MosHub Releases (hub.mos.ru)](https://hub.mos.ru/avdrobotov/ollamaagent-app/-/releases) и [SourceCraft Releases (sourcecraft.dev)](https://sourcecraft.dev/alexdrobotov/ollamaagent-app/releases).
 - `Build` и `Test` запускаются GitHub Actions для push в `master` и pull request.
-- Релиз создаётся автоматически при отправке тега вида `v0.5.2`; CI проверяет, что тег совпадает с версией в `Directory.Build.props`.
+- Релиз создаётся автоматически при отправке тега вида `v0.6.0`; CI проверяет, что тег совпадает с версией в `Directory.Build.props`.
 - Релиз содержит self-contained архивы для Windows x64, Linux x64/ARM64 и macOS ARM64/x64 вместе с файлами `.sha256`.
 - Для GitLab CI/CD на `hub.mos.ru` используется `.gitlab-ci.yml`: push и merge request запускают формат-проверку и тесты с покрытием, а тег `v*` публикует платформенные архивы, контрольные суммы и создаёт GitLab Release.
 
