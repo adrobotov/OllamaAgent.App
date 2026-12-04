@@ -18,13 +18,14 @@ public sealed class AgentTools : IDisposable
     private readonly IToolApproval? _approval;
     private readonly IAppLogger _logger;
     private readonly IReadOnlyDictionary<string, ToolRegistration> _registry;
+    private readonly IReadOnlyDictionary<string, PluginTool> _plugins;
     private readonly ToolOutputLimiter _output;
     private readonly ProcessRunner _process;
     private readonly ToolPathPolicy _paths;
     private readonly BuildTools _build;
     private readonly FileSystemTools _filesystem;
 
-    public AgentTools(HttpClient? http = null, TimeSpan? commandTimeout = null, ToolPolicy? policy = null, IToolApproval? approval = null, TimeSpan? webSearchTimeout = null, IAppLogger? logger = null)
+    public AgentTools(HttpClient? http = null, TimeSpan? commandTimeout = null, ToolPolicy? policy = null, IToolApproval? approval = null, TimeSpan? webSearchTimeout = null, IAppLogger? logger = null, IEnumerable<IToolPlugin>? plugins = null)
     {
         _ownsHttp = http is null;
         _http = http ?? new HttpClient();
@@ -40,6 +41,7 @@ public sealed class AgentTools : IDisposable
         _build = new BuildTools(_process, _policy, _paths);
         _filesystem = new FileSystemTools(_paths.Resolve, _output);
         _registry = CreateRegistry();
+        _plugins = CreatePluginRegistry(plugins);
     }
 
     public void Dispose()
@@ -47,7 +49,7 @@ public sealed class AgentTools : IDisposable
         if (_ownsHttp) _http.Dispose();
     }
 
-    public IReadOnlyList<string> Names => _registry.Keys.ToArray();
+    public IReadOnlyList<string> Names => _registry.Keys.Concat(_plugins.Keys).ToArray();
 
     public static string BuildToolPreview(string name, string argument) => ToolApprovalRules.BuildToolPreview(name, argument);
 
@@ -63,14 +65,22 @@ public sealed class AgentTools : IDisposable
     public IReadOnlyList<ToolDefinition> Definitions => GetDefinitions(_policy.EnabledTools);
 
     public IReadOnlyList<ToolDefinition> GetDefinitions(IEnumerable<string> enabledNames)
-        => _registry.Keys
+        => Names
             .Intersect(enabledNames, StringComparer.OrdinalIgnoreCase)
             .Where(name => _policy.EnabledTools.Contains(name, StringComparer.OrdinalIgnoreCase))
-            .Select(name => new ToolDefinition("function", new ToolFunction(
-                name,
-                _registry[name].Description,
-                Schemas.TryGetValue(name, out var parameters) ? parameters : EmptyParameters)))
+            .Select(BuildDefinition)
             .ToArray();
+
+    /// <summary>Describes a registered tool (built-in or plugin) for the model-facing schema.</summary>
+    private ToolDefinition BuildDefinition(string name)
+    {
+        if (_plugins.TryGetValue(name, out var plugin))
+            return new ToolDefinition("function", new ToolFunction(name, plugin.Description, plugin.Parameters));
+        return new ToolDefinition("function", new ToolFunction(
+            name,
+            _registry[name].Description,
+            Schemas.TryGetValue(name, out var parameters) ? parameters : EmptyParameters));
+    }
 
     public async Task<ToolResult> ExecuteAsync(string name, string argument, CancellationToken cancellationToken = default)
     {
@@ -98,13 +108,14 @@ public sealed class AgentTools : IDisposable
                 }
             }
 
-            if (!_registry.TryGetValue(name, out var registration))
+            var handler = ResolveHandler(name);
+            if (handler is null)
             {
                 _logger.Warning($"Unknown tool requested: {name}", "tool");
                 return new(false, $"Unknown tool: {name}");
             }
 
-            var result = await registration.Handler(argument, cancellationToken);
+            var result = await handler(argument, cancellationToken);
             if (result.Success)
                 _logger.Info($"Tool succeeded: {name}", "tool");
             else
@@ -122,6 +133,40 @@ public sealed class AgentTools : IDisposable
             return new(false, ex.Message);
         }
     }
+
+    /// <summary>Built-in tools win over plugins so a plugin cannot shadow a security-sensitive tool.</summary>
+    private Func<string, CancellationToken, Task<ToolResult>>? ResolveHandler(string name)
+    {
+        if (_registry.TryGetValue(name, out var registration)) return registration.Handler;
+        return _plugins.TryGetValue(name, out var plugin) ? plugin.Handler : null;
+    }
+
+    private IReadOnlyDictionary<string, PluginTool> CreatePluginRegistry(IEnumerable<IToolPlugin>? plugins)
+    {
+        var registry = new Dictionary<string, PluginTool>(StringComparer.OrdinalIgnoreCase);
+        foreach (var plugin in plugins ?? [])
+            foreach (var definition in plugin.Definitions)
+            {
+                var name = definition.Function.Name;
+                if (string.IsNullOrWhiteSpace(name)) continue;
+                if (_registry.ContainsKey(name))
+                {
+                    _logger.Warning($"Plugin '{plugin.Name}' tool '{name}' ignored: a built-in tool has the same name.", "tool");
+                    continue;
+                }
+
+                var toolName = name;
+                var owner = plugin;
+                registry[name] = new PluginTool(
+                    definition.Function.Description,
+                    definition.Function.Parameters,
+                    (argument, cancellationToken) => owner.ExecuteAsync(toolName, argument, cancellationToken));
+            }
+
+        return registry;
+    }
+
+    private sealed record PluginTool(string Description, ToolParameters Parameters, Func<string, CancellationToken, Task<ToolResult>> Handler);
 
     private IReadOnlyDictionary<string, ToolRegistration> CreateRegistry() => new Dictionary<string, ToolRegistration>(StringComparer.OrdinalIgnoreCase)
     {
