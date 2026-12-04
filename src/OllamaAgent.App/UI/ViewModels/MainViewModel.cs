@@ -89,6 +89,8 @@ public sealed partial class MainViewModel : ObservableObject
 
     private static string ProjectsPath => AppPaths.ProjectsPath;
 
+    private static string SessionPath => AppPaths.SessionPath;
+
     /// <summary>Loads settings and projects, restores the conversation and starts the runtime.</summary>
     public async Task InitializeAsync()
     {
@@ -96,9 +98,12 @@ public sealed partial class MainViewModel : ObservableObject
         _settings = settings;
         _configuredModel = settings.Model;
         var projectRoot = string.IsNullOrWhiteSpace(settings.WorkingDirectory) ? Environment.CurrentDirectory : settings.WorkingDirectory;
+        var session = await SessionStore.LoadAsync(SessionPath);
         _project = await ProjectStore.GetOrCreateDefaultAsync(ProjectsPath, projectRoot);
         var projects = await ProjectStore.LoadAsync(ProjectsPath);
-        _project = projects.FirstOrDefault(project => project.Id == settings.DefaultProjectId) ?? _project;
+        _project = projects.FirstOrDefault(project => project.Id == session.ProjectId)
+            ?? projects.FirstOrDefault(project => project.Id == settings.DefaultProjectId)
+            ?? _project;
         await LoadProjectsAsync();
         _projectSelectionReady = true;
         _conversation.ConversationDirectory = _project.ConversationDirectory(ApplicationDirectory);
@@ -110,7 +115,12 @@ public sealed partial class MainViewModel : ObservableObject
             _conversation.ConversationFilePath = ConversationStore.NewConversationPath(_conversation.ConversationDirectory);
             await ConversationStore.MigrateLegacyAsync(legacyConversationPath, _conversation.ConversationFilePath, _project.Id);
         }
-        if (!File.Exists(_conversation.ConversationFilePath))
+        var restoredConversation = ResolveSessionConversationPath(session.ConversationFile);
+        if (restoredConversation is not null)
+        {
+            _conversation.ConversationFilePath = restoredConversation;
+        }
+        else if (!File.Exists(_conversation.ConversationFilePath))
         {
             var existingConversations = await ConversationStore.ListAsync(_conversation.ConversationDirectory);
             _conversation.ConversationFilePath = existingConversations.Count > 0
@@ -120,6 +130,7 @@ public sealed partial class MainViewModel : ObservableObject
                     .First()
                 : ConversationStore.NewConversationPath(_conversation.ConversationDirectory);
         }
+        ScrollOffset = session.ScrollOffset;
         CurrentProjectName = _project.Name;
         CurrentProjectPath = _project.RootPath;
         CreateRuntime(_project);
@@ -156,9 +167,35 @@ public sealed partial class MainViewModel : ObservableObject
     public async Task ShutdownAsync()
     {
         await CancelActiveRunAsync();
+        await SaveSessionAsync();
         _runtime?.Dispose();
         _runtime = null;
     }
+
+    private async Task SaveSessionAsync()
+    {
+        try
+        {
+            await SessionStore.SaveAsync(SessionPath, new SessionState(_project.Id, Path.GetFileName(_conversation.ConversationFilePath), ScrollOffset));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.Warning($"Saving session failed: {ex.Message}", "ui");
+        }
+    }
+
+    private string? ResolveSessionConversationPath(string? fileName)
+    {
+        if (string.IsNullOrWhiteSpace(fileName)) return null;
+        var candidate = Path.Combine(_conversation.ConversationDirectory, Path.GetFileName(fileName));
+        return File.Exists(candidate) ? candidate : null;
+    }
+
+    /// <summary>Last known conversation scroll offset; restored by the view after loading.</summary>
+    public double ScrollOffset { get; private set; }
+
+    /// <summary>Records the current scroll offset so it is persisted with the session.</summary>
+    public void SetScrollOffset(double value) => ScrollOffset = Math.Max(0, value);
 
     private void CreateRuntime(Project project)
     {

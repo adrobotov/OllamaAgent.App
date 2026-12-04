@@ -7,6 +7,8 @@ public static class AppPaths
 
     public static string SettingsPath => Path.Combine(ApplicationDirectory, "settings.json");
 
+    public static string SessionPath => Path.Combine(ApplicationDirectory, "session.json");
+
     public static string ProjectsPath => Path.Combine(ApplicationDirectory, "projects.json");
 
     public static string LogPath => Path.Combine(ApplicationDirectory, "logs", "app.ndjson");

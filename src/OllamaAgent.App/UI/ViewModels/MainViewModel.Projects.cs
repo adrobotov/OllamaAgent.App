@@ -98,5 +98,6 @@ public sealed partial class MainViewModel
         if (messages.Count == 0) await AddMessageAsync(new(MessageRole.Assistant, $"Проект «{project.Name}» готов.", DateTimeOffset.Now));
         else foreach (var message in messages) await AddMessageAsync(message, persist: false);
         await LoadConversationListAsync();
+        await SaveSessionAsync();
     }
 }

@@ -50,6 +50,8 @@ public sealed partial class MainViewModel
                 if (version != _conversation.LoadVersion) return;
                 await AddMessageAsync(message, persist: false);
             }
+
+            await SaveSessionAsync();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException)
         {
@@ -69,6 +71,7 @@ public sealed partial class MainViewModel
             _toolCards.Clear();
             await AddMessageAsync(new(MessageRole.Assistant, "Новый диалог готов.", DateTimeOffset.Now));
             await LoadConversationListAsync();
+            await SaveSessionAsync();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
@@ -165,6 +168,7 @@ public sealed partial class MainViewModel
             _toolCards.Clear();
             foreach (var message in document?.Messages ?? []) await AddMessageAsync(message, persist: false);
             await LoadConversationListAsync();
+            await SaveSessionAsync();
             ConnectionStatus = "Разговор импортирован";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException)

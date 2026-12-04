@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -20,6 +21,7 @@ public partial class MainWindow : Window, IUiInteraction
     private readonly IToolApprovalPrompt _approvalPrompt;
     private readonly IPlanApproval _planApproval;
     private bool _closeRequested;
+    private bool _sessionRestored;
 
     public MainWindow()
     {
@@ -29,7 +31,9 @@ public partial class MainWindow : Window, IUiInteraction
         _planApproval = new UiPlanApproval(this);
         _viewModel = new MainViewModel(_logger, new AgentRuntimeFactory(new HttpClientProvider(), _logger), this);
         DataContext = _viewModel;
-        _viewModel.ScrollToEndRequested += (_, _) => MessagesScroll.ScrollToEnd();
+        // Auto-scroll stays disabled while the saved session is being restored so the stored offset wins.
+        _viewModel.ScrollToEndRequested += (_, _) => { if (_sessionRestored) MessagesScroll.ScrollToEnd(); };
+        MessagesScroll.ScrollChanged += OnMessagesScrollChanged;
         AddHandler(InputElement.KeyDownEvent, PromptKeyDown, RoutingStrategies.Tunnel);
         Opened += InitializeAsync;
         Closing += OnClosing;
@@ -47,6 +51,18 @@ public partial class MainWindow : Window, IUiInteraction
             _logger.Error("Application initialization failed", ex, "app");
             _viewModel.ConnectionStatus = $"Ошибка инициализации: {ex.Message}";
         }
+
+        // Wait for the first layout pass so the restored scroll offset is applied to measured content.
+        Dispatcher.UIThread.Post(RestoreScrollOffset, DispatcherPriority.Loaded);
+    }
+
+    private void OnMessagesScrollChanged(object? sender, ScrollChangedEventArgs e) => _viewModel.SetScrollOffset(MessagesScroll.Offset.Y);
+
+    private void RestoreScrollOffset()
+    {
+        _sessionRestored = true;
+        if (_viewModel.ScrollOffset > 0)
+            MessagesScroll.Offset = new Vector(0, _viewModel.ScrollOffset);
     }
 
     private void PromptKeyDown(object? sender, KeyEventArgs e)
