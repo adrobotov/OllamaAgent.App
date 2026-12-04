@@ -48,17 +48,23 @@ public sealed class OllamaClient(HttpClient httpClient, IAppLogger? logger = nul
     public async Task<ChatTurn> ChatTurnAsync(string model, IReadOnlyList<ChatMessage> messages, IReadOnlyList<ToolDefinition> tools, CancellationToken cancellationToken = default, Action<string>? onContent = null)
     {
         logger?.Info($"Chat request model={model} messages={messages.Count} tools={tools.Count}", "ollama");
+        // A streaming answer cannot be replayed: once a token has reached the caller, retrying the request
+        // would append a second copy to the same sink and duplicate the visible text. Retry only while the
+        // attempt has emitted nothing yet, which still covers "server refused the request before streaming".
+        var emittedContent = false;
+        Action<string>? sink = onContent is null ? null : delta => { emittedContent = true; onContent(delta); };
         try
         {
             return await SendWithRetryAsync(async () =>
             {
+                emittedContent = false;
                 var request = new ChatRequest(model, messages.Select(ToOllamaMessage).ToArray(), true, tools.Count == 0 ? null : tools.ToArray());
                 using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "api/chat") { Content = JsonContent.Create(request, options: RequestJsonOptions) };
                 using var response = await SendAsync(httpRequest, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
                 await EnsureSuccessAsync(response, cancellationToken);
                 await using var stream = await ReadBodyStreamAsync(response.Content, cancellationToken);
-                return await OllamaStreamingParser.ParseAsync(stream, onContent, cancellationToken);
-            }, cancellationToken);
+                return await OllamaStreamingParser.ParseAsync(stream, sink, cancellationToken);
+            }, cancellationToken, () => !emittedContent);
         }
         catch (Exception ex)
         {
@@ -125,12 +131,12 @@ public sealed class OllamaClient(HttpClient httpClient, IAppLogger? logger = nul
             : builder.ToString();
     }
 
-    private async Task<T> SendWithRetryAsync<T>(Func<Task<T>> operation, CancellationToken cancellationToken)
+    private async Task<T> SendWithRetryAsync<T>(Func<Task<T>> operation, CancellationToken cancellationToken, Func<bool>? canRetry = null)
     {
         for (var attempt = 1; ; attempt++)
         {
             try { return await operation(); }
-            catch (HttpRequestException ex) when (attempt < MaxAttempts && IsTransient(ex) && !cancellationToken.IsCancellationRequested)
+            catch (HttpRequestException ex) when (attempt < MaxAttempts && IsTransient(ex) && !cancellationToken.IsCancellationRequested && (canRetry?.Invoke() ?? true))
             {
                 logger?.Warning($"Retrying Ollama request after transient error (attempt {attempt}): {ex.StatusCode}", "ollama");
                 await Task.Delay(TimeSpan.FromMilliseconds(50 * attempt), cancellationToken);

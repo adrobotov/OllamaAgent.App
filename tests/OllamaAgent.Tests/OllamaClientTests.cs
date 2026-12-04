@@ -66,6 +66,19 @@ public sealed class OllamaClientTests
     }
 
     [Fact]
+    public async Task OllamaClient_DoesNotRetryStreamingAfterContentWasEmitted()
+    {
+        var handler = new FaultingStreamHandler();
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("http://ollama/") };
+        var deltas = new List<string>();
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => new OllamaClient(http).ChatTurnAsync("test", [], [], onContent: deltas.Add));
+
+        Assert.Equal(1, handler.Calls);
+        Assert.Equal(["partial "], deltas);
+    }
+
+    [Fact]
     public async Task OllamaClient_StreamsContentDeltas()
     {
         const string stream = "{\"message\":{\"content\":\"a\"},\"done\":false}\n{\"message\":{\"content\":\"b\"},\"done\":true}\n";

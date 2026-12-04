@@ -1,5 +1,6 @@
 using OllamaAgent.App;
 using System.Net;
+using System.Text;
 
 namespace OllamaAgent.Tests;
 
@@ -141,4 +142,56 @@ internal sealed class StatusHandler(HttpStatusCode status, string body) : HttpMe
 {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         => Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body) });
+}
+
+/// <summary>Serves one partial stream on the first call and a full answer afterwards, so a retry would be visible.</summary>
+internal sealed class FaultingStreamHandler : HttpMessageHandler
+{
+    public int Calls { get; private set; }
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        Calls++;
+        Stream body = Calls == 1
+            ? new FaultingStream("{\"message\":{\"content\":\"partial \"},\"done\":false}\n")
+            : new MemoryStream(Encoding.UTF8.GetBytes("{\"message\":{\"content\":\"recovered\"},\"done\":true}\n"));
+        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(body) });
+    }
+}
+
+/// <summary>A readable stream that serves one buffered chunk and then fails the next read with a transient transport error.</summary>
+internal sealed class FaultingStream(string firstChunk) : Stream
+{
+    private byte[]? _pending = Encoding.UTF8.GetBytes(firstChunk);
+
+    public override bool CanRead => true;
+    public override bool CanSeek => false;
+    public override bool CanWrite => false;
+    public override long Length => throw new NotSupportedException();
+    public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+    public override void Flush() { }
+    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+    public override void SetLength(long value) => throw new NotSupportedException();
+    public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+    public override int Read(byte[] buffer, int offset, int count)
+    {
+        if (_pending is { } pending)
+        {
+            var take = Math.Min(pending.Length, count);
+            Array.Copy(pending, 0, buffer, offset, take);
+            _pending = take < pending.Length ? pending[take..] : null;
+            return take;
+        }
+
+        throw new HttpRequestException("stream broke mid-body", null, HttpStatusCode.ServiceUnavailable);
+    }
+
+    public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+    {
+        var scratch = new byte[buffer.Length];
+        var read = Read(scratch, 0, scratch.Length);
+        scratch.AsSpan(0, read).CopyTo(buffer.Span);
+        return ValueTask.FromResult(read);
+    }
 }
