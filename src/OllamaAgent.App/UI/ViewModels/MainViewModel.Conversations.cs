@@ -120,13 +120,15 @@ public sealed partial class MainViewModel
             var snapshot = Conversations.ToList();
             var index = snapshot.FindIndex(item => PathsEqual(item.Path, path));
             await ConversationStore.DeleteAsync(path);
-            var remaining = snapshot.Where(item => !PathsEqual(item.Path, path)).ToList();
-            if (remaining.Count > 0)
+            snapshot.RemoveAt(index);
+
+            if (snapshot.Count > 0)
             {
-                // The deleted element is gone from the list; position the selection on the item
-                // that was above it, falling back to the one below when there is nothing above.
-                var next = index > 0 ? snapshot[index - 1] : remaining.FirstOrDefault();
-                SelectedConversation = next;
+                // Rebuild the visible list so the deleted element disappears, then position the
+                // selection on the element above the deleted one (falling back to the one below).
+                Conversations.Clear();
+                foreach (var conversation in snapshot) Conversations.Add(conversation);
+                SelectedConversation = index > 0 ? snapshot[index - 1] : snapshot[0];
                 return;
             }
 
