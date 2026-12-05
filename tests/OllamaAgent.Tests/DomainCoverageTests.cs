@@ -138,7 +138,10 @@ public sealed class DomainCoverageTests
         var runner = new ProcessRunner(null, TimeSpan.FromSeconds(1), new ToolOutputLimiter(10000));
         var result = await runner.RunAsync("test.bat", [], CancellationToken.None);
         Assert.False(result.Success);
-        Assert.Contains("Batch script cannot be executed directly", result.Output);
+        // The refusal message is Windows-only (ProcessRunner rejects .cmd/.bat on Windows);
+        // on other platforms the failure comes from Process.Start itself.
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            Assert.Contains("Batch script cannot be executed directly", result.Output);
     }
 
     [Fact]
@@ -310,7 +313,9 @@ public sealed class DomainCoverageTests
     {
         var policy = new ToolPolicy { EnabledTools = ["project_analyzer"] };
         using var tools = new AgentTools(policy: policy);
-        var result = await tools.ExecuteAsync("project_analyzer", "{\"path\":\"C:\\\\nonexistent\"}", CancellationToken.None);
+        // Use a path that cannot exist on any platform to exercise the error branch.
+        var nonexistent = Path.Combine(Path.GetPathRoot(Path.GetTempPath()) ?? "/", "nonexistent-" + Guid.NewGuid().ToString("N"));
+        var result = await tools.ExecuteAsync("project_analyzer", JsonSerializer.Serialize(new { path = nonexistent }), CancellationToken.None);
         Assert.False(result.Success);
     }
 
