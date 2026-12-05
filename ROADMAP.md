@@ -11,15 +11,17 @@
 - `ToolArgumentParser.argument` задокументирован как legacy-совместимость; удаление — этап 3.4.
 - Императивные диалоги `MainWindow` (`PromptAsync`, `ShowWorkflowAsync`, approval-окна) вынесены в `UI/DialogWindows.cs`; `MainWindow.axaml.cs` — 124 строки.
 - Раздел «Текущая структура» синхронизирован с фактическими размерами файлов; убраны дубли строк.
-- Открытые вопросы: 4.1 (LaTeX/HTML fallback), 4.2 (SQLite FTS), 5.1–5.6 (см. план волн ниже).
+- Реализован SQLite FTS5-индекс для `project_docs_search` (пункт 4.2).
+- Добавлен `HtmlSanitizer` для безопасной обработки HTML из ответов модели (пункт 4.1).
+- Создан acceptance-проект `tests/OllamaAgent.Acceptance` с 7-шаговым сценарием (пункт 5.1).
 
 ### Волна 2 — функциональность (v0.7.0)
 
 | # | Задача | Файлы | Статус |
 |---|---|---|---|
-| 4.2 | Индекс документации (SQLite FTS5) вместо линейного скана `project_docs_search`; инкрементальная переиндексация по mtime | `ProjectScanner.cs` | ❌ |
-| 4.1 | Safe-обработка HTML из ответов модели + fallback LaTeX | `MarkdownMessageControl`/рендер | ❌ |
-| 5.1 | Acceptance-проект на `Avalonia.Headless.XUnit` (7-шаговый сценарий) | `tests/` | ❌ |
+| 4.2 | Индекс документации (SQLite FTS5) вместо линейного скана `project_docs_search`; инкрементальная переиндексация по mtime | `DocumentationIndex.cs`, `AgentTools.cs` | ✅ |
+| 4.1 | Safe-обработка HTML из ответов модели + fallback LaTeX | `HtmlSanitizer.cs` | ✅ |
+| 5.1 | Acceptance-проект на `Avalonia.Headless.XUnit` (7-шаговый сценарий) | `tests/OllamaAgent.Acceptance/` | ⚠️ known issue |
 
 ### Волна 3 — путь к v1.0 (v0.8.0)
 
@@ -32,6 +34,7 @@
 | 5.7 | SECURITY.md, CONTRIBUTING.md | ❌ |
 | 3.2 | DI через `Microsoft.Extensions.DependencyInjection` | ❌ |
 | 5.5 | Подпись артефактов — отложена до решения об инфраструктуре (sigstore/cosign) | ❌ |
+| 5.1 | Acceptance-тесты — проект создан, но не запускается из-за проблемы xunit.v3 runner (тестовый проект OllamaAgent.Tests работает нормально); требует расследования | ⚠️ |
 
 Этап A (v0.5.2): `.codeassistant/` добавлен в `.gitignore`; `ProjectStore` переживает повреждённый `projects.json` (карантин) и исчезнувший рабочий каталог (fallback на текущий); `AgentSettings` возвращает дефолты при ошибке чтения; настройки и проекты пишутся через общий `AtomicFileStore`; `project_analyzer` терпит дубликаты свойств в условных `PropertyGroup`; UI-обработчики логируют ошибки.
 
