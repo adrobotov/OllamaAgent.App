@@ -12,7 +12,44 @@
       <Button x:Name="SaveButton" Content="Сохранить" HorizontalAlignment="Right" DockPanel.Dock="Right"/>
     </DockPanel>
     <ScrollViewer>
-      <StackPanel x:Name="ContentPanel" Spacing="10" Margin="24"/>
+      <StackPanel x:Name="ContentPanel" Spacing="10" Margin="24">
+        <TextBlock Text="Адрес Ollama"/>
+        <TextBox x:Name="EndpointBox"/>
+
+        <TextBlock Text="Модель"/>
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <ComboBox x:Name="ModelBox" IsEditable="True" MinHeight="34" HorizontalAlignment="Stretch"/>
+          <Button x:Name="RefreshModelsButton" Content="↻" Width="38" Padding="10,6"
+                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                  Grid.Column="1" ToolTip.Tip="Обновить список моделей с адреса выше"/>
+        </Grid>
+        <TextBlock x:Name="ModelStatusText" TextWrapping="Wrap"/>
+
+        <TextBlock Text="Тайм-аут команд (секунды)"/>
+        <TextBox x:Name="TimeoutBox"/>
+
+        <TextBlock Text="Проект по умолчанию"/>
+        <ComboBox x:Name="ProjectBox" MinHeight="34" HorizontalAlignment="Stretch"/>
+
+        <TextBlock Text="Максимальное количество сообщений в истории"/>
+        <TextBox x:Name="HistoryBox"/>
+
+        <CheckBox x:Name="UnrestrictedCheck" Content="Режим разработчика: разрешить unrestricted tools" Foreground="OrangeRed"/>
+        <TextBlock TextWrapping="Wrap" Foreground="OrangeRed"
+                   Text="Внимание: этот режим снимает ограничения каталогов и команд. Включайте его только для доверенных локальных сценариев."/>
+
+        <CheckBox x:Name="AllowNetworkCheck" Content="Разрешить сетевой доступ (web search)"/>
+
+        <TextBlock Text="Разрешённые команды (через запятую)"/>
+        <TextBox x:Name="CommandPrefixesBox"/>
+        <TextBlock TextWrapping="Wrap" FontSize="11" Foreground="Gray"
+                   Text="По умолчанию список команд пуст: command и terminal не смогут запускать произвольные исполняемые файлы."/>
+
+        <TextBlock Text="Доступные инструменты"/>
+        <StackPanel x:Name="ToolsPanel"/>
+
+        <TextBlock x:Name="StatusText" TextWrapping="Wrap"/>
+      </StackPanel>
     </ScrollViewer>
   </DockPanel>
 </Window>
