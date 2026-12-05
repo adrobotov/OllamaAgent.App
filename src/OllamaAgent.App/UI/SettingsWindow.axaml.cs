@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Input;
+using CommunityToolkit.Mvvm.Input;
 using OllamaAgent.App.UI.ViewModels;
 
 namespace OllamaAgent.App;
@@ -26,5 +27,8 @@ public sealed partial class SettingsWindow : Window
         EndpointBox.LostFocus += async (_, _) => await _viewModel.RefreshModelsCommand.ExecuteAsync(null);
         EndpointBox.KeyDown += async (_, e) => { if (e.Key == Key.Enter) await _viewModel.RefreshModelsCommand.ExecuteAsync(null); };
         _ = _viewModel.RefreshModelsCommand.ExecuteAsync(null);
+        SaveButton.Click += async (_, _) => { await _viewModel.SaveCommand.ExecuteAsync(null); Close(true); };
     }
+
+    private void CancelButton_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => Close(false);
 }

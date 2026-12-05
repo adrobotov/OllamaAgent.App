@@ -11,8 +11,11 @@
         WindowStartupLocation="CenterOwner">
   <DockPanel LastChildFill="True">
     <DockPanel DockPanel.Dock="Bottom" Margin="24,0,24,24" Height="48">
-      <Button x:Name="SaveButton" Content="Сохранить" HorizontalAlignment="Right" DockPanel.Dock="Right"
-              IsEnabled="{Binding !IsSaving}" Command="{Binding SaveCommand}"/>
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+        <Button x:Name="CancelButton" Content="Отменить" Click="CancelButton_Click"/>
+        <Button x:Name="SaveButton" Content="Сохранить"
+                IsEnabled="{Binding !IsSaving}" Command="{Binding SaveCommand}"/>
+      </StackPanel>
     </DockPanel>
     <ScrollViewer VerticalScrollBarVisibility="Auto">
       <StackPanel x:Name="ContentPanel" Spacing="10" Margin="24">

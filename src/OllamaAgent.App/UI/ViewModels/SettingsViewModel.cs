@@ -67,11 +67,11 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     /// <summary>Saves the edited settings; exposed as the SaveCommand.</summary>
     [RelayCommand]
-    private Task SaveAsync(AgentSettings? _) => SaveInternalAsync(_original);
+    private Task<bool> SaveAsync(AgentSettings? _) => SaveInternalAsync(_original);
 
     /// <summary>Refreshes the model list from the address in <see cref="Endpoint"/>; exposed as the RefreshModelsCommand.</summary>
     [RelayCommand]
-    private Task RefreshModels() => RefreshModelsInternalAsync();
+    private Task RefreshModelsAsync() => RefreshModelsInternalAsync();
 
     /// <summary>
     /// Lists the models of the address currently in <see cref="Endpoint"/>. Queries the address being typed
