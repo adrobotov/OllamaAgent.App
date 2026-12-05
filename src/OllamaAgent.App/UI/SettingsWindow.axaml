@@ -1,54 +1,68 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:local="clr-namespace:OllamaAgent.App"
+        xmlns:vm="clr-namespace:OllamaAgent.App.UI.ViewModels"
         x:Class="OllamaAgent.App.SettingsWindow"
+        x:DataType="vm:SettingsViewModel"
+        x:CompileBindings="True"
         Title="Настройки"
         Width="560" Height="720"
         MinWidth="400" MinHeight="400"
         VerticalAlignment="Stretch"
         WindowStartupLocation="CenterOwner">
-  <DockPanel LastChildFill="True" Height="720" Width="560">
+  <DockPanel LastChildFill="True">
     <DockPanel DockPanel.Dock="Bottom" Margin="24,0,24,24" Height="48">
-      <Button x:Name="SaveButton" Content="Сохранить" HorizontalAlignment="Right" DockPanel.Dock="Right"/>
+      <Button x:Name="SaveButton" Content="Сохранить" HorizontalAlignment="Right" DockPanel.Dock="Right"
+              IsEnabled="{Binding !IsSaving}" Command="{Binding SaveCommand}"/>
     </DockPanel>
     <ScrollViewer VerticalScrollBarVisibility="Auto">
       <StackPanel x:Name="ContentPanel" Spacing="10" Margin="24">
         <TextBlock Text="Адрес Ollama"/>
-        <TextBox x:Name="EndpointBox"/>
+        <TextBox x:Name="EndpointBox" Text="{Binding Endpoint}"/>
 
         <TextBlock Text="Модель"/>
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-          <ComboBox x:Name="ModelBox" IsEditable="True" MinHeight="34" HorizontalAlignment="Stretch"/>
+          <ComboBox x:Name="ModelBox" IsEditable="True" MinHeight="34" HorizontalAlignment="Stretch"
+                    ItemsSource="{Binding ModelOptions}" SelectedItem="{Binding ModelBoxSelection}" Text="{Binding Model}"/>
           <Button x:Name="RefreshModelsButton" Content="↻" Width="38" Padding="10,6"
                   HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                  Grid.Column="1" ToolTip.Tip="Обновить список моделей с адреса выше"/>
+                  Grid.Column="1" ToolTip.Tip="Обновить список моделей с адреса выше"
+                  Command="{Binding RefreshModelsCommand}"/>
         </Grid>
-        <TextBlock x:Name="ModelStatusText" TextWrapping="Wrap"/>
+        <TextBlock x:Name="ModelStatusText" Text="{Binding ModelStatus}" TextWrapping="Wrap"/>
 
         <TextBlock Text="Тайм-аут команд (секунды)"/>
-        <TextBox x:Name="TimeoutBox"/>
+        <TextBox x:Name="TimeoutBox" Text="{Binding Timeout}"/>
 
         <TextBlock Text="Проект по умолчанию"/>
-        <ComboBox x:Name="ProjectBox" MinHeight="34" HorizontalAlignment="Stretch"/>
+        <ComboBox x:Name="ProjectBox" MinHeight="34" HorizontalAlignment="Stretch"
+                  ItemsSource="{Binding Projects}" SelectedItem="{Binding SelectedProject}"/>
 
         <TextBlock Text="Максимальное количество сообщений в истории"/>
-        <TextBox x:Name="HistoryBox"/>
+        <TextBox x:Name="HistoryBox" Text="{Binding History}"/>
 
-        <CheckBox x:Name="UnrestrictedCheck" Content="Режим разработчика: разрешить unrestricted tools" Foreground="OrangeRed"/>
+        <CheckBox x:Name="UnrestrictedCheck" Content="Режим разработчика: разрешить unrestricted tools"
+                  IsChecked="{Binding Unrestricted}" Foreground="OrangeRed"/>
         <TextBlock TextWrapping="Wrap" Foreground="OrangeRed"
                    Text="Внимание: этот режим снимает ограничения каталогов и команд. Включайте его только для доверенных локальных сценариев."/>
 
-        <CheckBox x:Name="AllowNetworkCheck" Content="Разрешить сетевой доступ (web search)"/>
+        <CheckBox x:Name="AllowNetworkCheck" Content="Разрешить сетевой доступ (web search)"
+                  IsChecked="{Binding AllowNetwork}"/>
 
         <TextBlock Text="Разрешённые команды (через запятую)"/>
-        <TextBox x:Name="CommandPrefixesBox"/>
+        <TextBox x:Name="CommandPrefixesBox" Text="{Binding CommandPrefixes}"/>
         <TextBlock TextWrapping="Wrap" FontSize="11" Foreground="Gray"
                    Text="По умолчанию список команд пуст: command и terminal не смогут запускать произвольные исполняемые файлы."/>
 
         <TextBlock Text="Доступные инструменты"/>
-        <StackPanel x:Name="ToolsPanel"/>
+        <ItemsControl ItemsSource="{Binding Tools}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate DataType="{x:Type vm:ToolOptionViewModel}">
+              <CheckBox Content="{Binding DisplayName}" IsChecked="{Binding IsChecked}" Tag="{Binding Name}"/>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
 
-        <TextBlock x:Name="StatusText" TextWrapping="Wrap"/>
+        <TextBlock x:Name="StatusText" Text="{Binding Status}" TextWrapping="Wrap"/>
       </StackPanel>
     </ScrollViewer>
   </DockPanel>

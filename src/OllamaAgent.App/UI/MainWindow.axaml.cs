@@ -129,7 +129,11 @@ public partial class MainWindow : Window, IUiInteraction
     }
 
     public Task<bool> ShowSettingsAsync(AgentSettings settings, IReadOnlyList<Project> projects, IReadOnlyList<string> toolNames, Func<string, Task<IReadOnlyList<string>>> loadModels)
-        => new SettingsWindow(settings, AppPaths.SettingsPath, projects, toolNames, loadModels).ShowDialog<bool>(this);
+    {
+        var window = new SettingsWindow();
+        window.InitializeAsync(settings, AppPaths.SettingsPath, projects, toolNames, loadModels);
+        return window.ShowDialog<bool>(this);
+    }
 
     private sealed class UiToolApproval(Window owner) : IToolApprovalPrompt
     {
