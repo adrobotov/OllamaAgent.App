@@ -93,15 +93,16 @@ public sealed class SettingsWindow : Window
 
         var save = new Button { Content = "Сохранить", HorizontalAlignment = HorizontalAlignment.Right };
 
-        var bottomPanel = new DockPanel { LastChildFill = true, Margin = new Thickness(24, 0, 24, 24) };
+        var bottomPanel = new DockPanel { Margin = new Thickness(24, 0, 24, 24) };
         DockPanel.SetDock(save, Dock.Right);
         bottomPanel.Children.Add(save);
+        DockPanel.SetDock(bottomPanel, Dock.Bottom);
+
+        var scroll = new ScrollViewer { Content = panel };
 
         var root = new DockPanel { LastChildFill = true };
-        var scroll = new ScrollViewer { Content = panel };
-        DockPanel.SetDock(bottomPanel, Dock.Bottom);
-        root.Children.Add(scroll);
         root.Children.Add(bottomPanel);
+        root.Children.Add(scroll);
 
         Content = root;
         save.Click += async (_, _) =>
