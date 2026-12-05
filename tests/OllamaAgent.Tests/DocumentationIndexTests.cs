@@ -1,0 +1,113 @@
+using OllamaAgent.App;
+
+namespace OllamaAgent.Tests;
+
+public sealed class DocumentationIndexTests : IDisposable
+{
+    private readonly string _databasePath;
+    private readonly List<string> _tempFiles = [];
+
+    public DocumentationIndexTests()
+    {
+        var root = Directory.CreateTempSubdirectory("ollama-agent-docs-index-");
+        _databasePath = Path.Combine(root.FullName, "index.db");
+    }
+
+    public void Dispose()
+    {
+        foreach (var file in _tempFiles)
+        {
+            try { File.Delete(file); } catch (IOException) { }
+        }
+        var directory = new DirectoryInfo(Path.GetDirectoryName(_databasePath)!);
+        if (directory.Exists)
+        {
+            try { directory.Delete(true); } catch (IOException) { }
+        }
+    }
+
+    private string CreateTempFile(string content)
+    {
+        var path = Path.Combine(Path.GetTempPath(), "ollama-agent-docs-" + Guid.NewGuid().ToString("N") + ".txt");
+        File.WriteAllText(path, content);
+        _tempFiles.Add(path);
+        return path;
+    }
+
+    [Fact]
+    public void IndexFile_AddsNewFileToIndex()
+    {
+        var file = CreateTempFile("test file content");
+        using var index = new DocumentationIndex(_databasePath);
+        var added = index.IndexFile(file, DateTimeOffset.UtcNow);
+        Assert.True(added);
+    }
+
+    [Fact]
+    public void IndexFile_DoesNotReindexUnchangedFile()
+    {
+        var file = CreateTempFile("content");
+        using var index = new DocumentationIndex(_databasePath);
+        var time = DateTimeOffset.UtcNow;
+        Assert.True(index.IndexFile(file, time));
+        Assert.False(index.IndexFile(file, time));
+    }
+
+    [Fact]
+    public void IndexFile_ReindexesWhenFileIsNewer()
+    {
+        var file = CreateTempFile("old content");
+        using var index = new DocumentationIndex(_databasePath);
+        var oldTime = DateTimeOffset.UtcNow.AddHours(-1);
+        Assert.True(index.IndexFile(file, oldTime));
+        File.WriteAllText(file, "new content");
+        Assert.True(index.IndexFile(file, DateTimeOffset.UtcNow));
+    }
+
+    [Fact]
+    public void RemoveFile_RemovesIndexedFile()
+    {
+        var file = CreateTempFile("content");
+        using var index = new DocumentationIndex(_databasePath);
+        index.IndexFile(file, DateTimeOffset.UtcNow);
+        Assert.True(index.RemoveFile(file));
+        Assert.False(index.RemoveFile(file));
+    }
+
+    [Fact]
+    public void Search_FindsMatchedContent()
+    {
+        var file = CreateTempFile("the quick brown fox");
+        using var index = new DocumentationIndex(_databasePath);
+        index.IndexFile(file, DateTimeOffset.UtcNow);
+        var results = index.Search("quick", 10);
+        Assert.NotEmpty(results);
+        Assert.Contains(results, r => r.Line.Contains("quick"));
+    }
+
+    [Fact]
+    public void Search_ReturnsEmptyForBlankQuery()
+    {
+        using var index = new DocumentationIndex(_databasePath);
+        Assert.Empty(index.Search("", 10));
+        Assert.Empty(index.Search("   ", 10));
+    }
+
+    [Fact]
+    public void Search_RespectsLimit()
+    {
+        var file = CreateTempFile(string.Join('\n', Enumerable.Range(1, 20).Select(i => $"line {i} has keyword")));
+        using var index = new DocumentationIndex(_databasePath);
+        index.IndexFile(file, DateTimeOffset.UtcNow);
+        var results = index.Search("keyword", 5);
+        Assert.True(results.Count <= 5);
+    }
+
+    [Fact]
+    public void Dispose_MarksDisposedAndThrowsOnUse()
+    {
+        var index = new DocumentationIndex(_databasePath);
+        index.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => index.IndexFile("x", DateTimeOffset.UtcNow));
+    }
+}
