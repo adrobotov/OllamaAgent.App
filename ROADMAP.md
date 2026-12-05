@@ -348,6 +348,12 @@ GitHub-конфиги устроены иначе: `release.yml` собирае�
 конфиги, в приоритете пути нужно выбрать `.gitverse/workflows/`; до этого шага
 публикация невозможна, и зависшие запуски следует отменять вручную.
 
+Удаление запусков из истории: GitHub — `DELETE /actions/runs/{id}` (есть в API); GitLab —
+`DELETE /projects/:id/pipelines/:id` (есть в API); GitVerse — Public API не поддерживает
+удаление запусков вообще (только `POST /cancel`); SourceCraft — CI-run endpoints не
+доступны в публичном API. Во всех платформах удаление через API требует права
+администратора/мэйнтенера.
+
 ### SourceCraft CI/CD
 
 | Задача | Статус |
