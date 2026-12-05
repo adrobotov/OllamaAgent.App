@@ -3,7 +3,35 @@
 План развития Ollama Agent — кроссплатформенного desktop-агента на C#/.NET 10 и Avalonia для локальных моделей Ollama.
 
 Текущая версия: **v0.6.1**
-Текущий статус: **сборка зелёная** (371 тест, 0 ошибок, 0 предупреждений, покрытие домена 91.52%). Этапы 0, 1 и 3 закрыты полностью (включая UI-слой); этап 4 закрыт по пунктам 4.3–4.5.
+Текущий статус: **сборка зелёная** (371 тест, 0 ошибок, 0 предупреждений, покрытие домена ~91%). Этапы 0, 1 и 3 закрыты полностью (включая UI-слой); этап 4 закрыт по пунктам 4.3–4.5.
+
+## Этап F (гигиена после v0.6.1)
+
+- Удалён мёртвый `OllamaOptions` из `Domain/Models.cs` (единственное упоминание — объявление).
+- `ToolArgumentParser.argument` задокументирован как legacy-совместимость; удаление — этап 3.4.
+- Императивные диалоги `MainWindow` (`PromptAsync`, `ShowWorkflowAsync`, approval-окна) вынесены в `UI/DialogWindows.cs`; `MainWindow.axaml.cs` — 124 строки.
+- Раздел «Текущая структура» синхронизирован с фактическими размерами файлов; убраны дубли строк.
+- Открытые вопросы: 4.1 (LaTeX/HTML fallback), 4.2 (SQLite FTS), 5.1–5.6 (см. план волн ниже).
+
+### Волна 2 — функциональность (v0.7.0)
+
+| # | Задача | Файлы | Статус |
+|---|---|---|---|
+| 4.2 | Индекс документации (SQLite FTS5) вместо линейного скана `project_docs_search`; инкрементальная переиндексация по mtime | `ProjectScanner.cs` | ❌ |
+| 4.1 | Safe-обработка HTML из ответов модели + fallback LaTeX | `MarkdownMessageControl`/рендер | ❌ |
+| 5.1 | Acceptance-проект на `Avalonia.Headless.XUnit` (7-шаговый сценарий) | `tests/` | ❌ |
+
+### Волна 3 — путь к v1.0 (v0.8.0)
+
+| # | Задача | Статус |
+|---|---|---|
+| 5.2 | `dotnet audit` в CI | ❌ |
+| 5.4 | SBOM (CycloneDX) | ❌ |
+| 5.6 | Авто-changelog из conventional commits (унифицировать все платформы) | ❌ |
+| 5.3 | Smoke test опубликованных архивов | ❌ |
+| 5.7 | SECURITY.md, CONTRIBUTING.md | ❌ |
+| 3.2 | DI через `Microsoft.Extensions.DependencyInjection` | ❌ |
+| 5.5 | Подпись артефактов — отложена до решения об инфраструктуре (sigstore/cosign) | ❌ |
 
 Этап A (v0.5.2): `.codeassistant/` добавлен в `.gitignore`; `ProjectStore` переживает повреждённый `projects.json` (карантин) и исчезнувший рабочий каталог (fallback на текущий); `AgentSettings` возвращает дефолты при ошибке чтения; настройки и проекты пишутся через общий `AtomicFileStore`; `project_analyzer` терпит дубликаты свойств в условных `PropertyGroup`; UI-обработчики логируют ошибки.
 
@@ -340,22 +368,23 @@ file` без подробностей. Имя workflow `release` лучше не
 
 ### Текущая структура
 
+```
 src/OllamaAgent.App/
   Program.cs                       ← 24 строки
   App.axaml(.cs)                   ← 26 + 27 строк
-  AgentOrchestrator.cs             ← 314 строк
-  OllamaClient.cs                  ← 175 строк
-  OllamaStreamingParser.cs         ← 194 строки
+  AgentOrchestrator.cs             ← 275 строк
+  OllamaClient.cs                  ← 165 строк
+  OllamaStreamingParser.cs         ← 164 строки
   MarkdownRenderer.cs              ← 16 строк
   Domain/
-    AgentTools.cs                  ← 348 строк, реестр 24 инструментов + плагины (`IToolPlugin`)
-    GitCommandPolicy.cs            ← 314
-    ShellArgumentParser.cs         ← 187
+    AgentTools.cs                  ← 306 строк, реестр 24 инструментов + плагины (`IToolPlugin`)
+    GitCommandPolicy.cs            ← 269
+    ShellArgumentParser.cs         ← 170
     ToolApprovalRules.cs           ← 149
     ProjectScanner.cs              ← 129
     BuildTools.cs                  ← 114
-    Models.cs                      ← 102
-    ConversationStore.cs           ← 236
+    Models.cs                      ← 98
+    ConversationStore.cs           ← 210
     ExecutableLocator.cs           ← 74
     FileSystemTools.cs             ← 73
     ToolPolicy.cs                  ← 73
@@ -363,35 +392,43 @@ src/OllamaAgent.App/
     ProcessRunner.cs               ← 59
     ToolOutputLimiter.cs           ← 47
     ToolPathPolicy.cs              ← 19
-    AgentSettings.cs               ← 99, SchemaVersion + миграции
+    AgentSettings.cs               ← 102, SchemaVersion + миграции
     Project.cs                     ← 97
     WorkflowJournal.cs             ← 96
-    Constants.cs                   ← 52
+    Constants.cs                   ← 53
     SessionState.cs                ← 45, состояние рабочего места (`SessionStore`)
     IToolPlugin.cs                 ← 23, API расширений инструментов
+    OllamaAddress.cs, ConversationNaming.cs, AtomicFileStore.cs
     ChatHistoryActions.cs, AppPaths.cs, PlanApproval.cs, ProductInfo.cs,
     KeyboardShortcuts.cs, IOllamaClient.cs
   Application/
-    AgentRuntimeFactory.cs         ← 35 строк
-    AgentRuntime.cs                ← 30 строк
+    AgentRuntimeFactory.cs         ← 32 строки
+    AgentRuntime.cs                ← 25 строк
+    IUiInteraction.cs              ← 46 строк
   Infrastructure/
-    IdleTimeoutStream.cs           ← 80 строк
-    AppLogger.cs                   ← 54 строки
-    HttpClientProvider.cs          ← 32 строки
+    IdleTimeoutStream.cs           ← 70 строк
+    AppLogger.cs                   ← 45 строк
+    HttpClientProvider.cs          ← 28 строк
   UI/
-    MainWindow.axaml(.cs)          ← 115 + 907 строк, бог-класс
-    SettingsWindow.cs              ← 149 строк
+    MainWindow.axaml(.cs)          ← 237 + 124 строки, тонкий слой над MainViewModel
+    DialogWindows.cs               ← 138 строк, композиция модальных окон
+    SettingsWindow.cs              ← 165 строк
     ProjectWindow.cs               ← 51 строка
-    MarkdownMessageControl.cs      ← 39 строк
-    ViewModels/ConversationViewModel.cs ← 45 строк    MainWindow.axaml(.cs)          ← 115 + 858 строк, бог-класс
-    SettingsWindow.cs              ← 145 строк
-    ProjectWindow.cs               ← 48 строк
-    MarkdownMessageControl.cs      ← 37 строк
+    ViewModels/
+      MainViewModel.cs             ← 337 строк (+ partial-файлы .Agent/.Conversations/.Projects/.Workflow)
+      ConversationViewModel.cs     ← 37 строк
+      MessageViewModel.cs          ← 61
+      ToolCardViewModel.cs         ← 86
+      StreamingMessageViewModel.cs ← 15
+      ToolOptionViewModel.cs       ← 22
+      WorkflowItemViewModel.cs     ← 11
 ```
 
 > Менеджеры `MessageManager`, `ConversationManager`, `ProjectManager`, `ModelManager`,
 > `RunManager` удалены на этапе 0 как неиспользуемые дубли логики `MainWindow`.
 > Легаси-копии `icon.ico` / `icon.png` в корне проекта не используются (иконка берётся из `Assets/`).
+> На этапе F удалён мёртвый `OllamaOptions`; императивные диалоги `MainWindow` вынесены в
+> `DialogWindows.cs`; `ToolArgumentParser.argument` задокументирован как legacy-совместимость (срок жизни — 3.4).
 
 ### Целевая структура
 
