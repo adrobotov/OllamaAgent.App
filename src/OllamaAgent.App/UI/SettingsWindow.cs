@@ -90,9 +90,20 @@ public sealed class SettingsWindow : Window
         foreach (var tool in tools) panel.Children.Add(tool);
         var status = new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap };
         panel.Children.Add(status);
+
         var save = new Button { Content = "Сохранить", HorizontalAlignment = HorizontalAlignment.Right };
-        panel.Children.Add(save);
-        Content = new ScrollViewer { Content = panel };
+
+        var bottomPanel = new DockPanel { LastChildFill = true, Margin = new Thickness(24, 0, 24, 24) };
+        DockPanel.SetDock(save, Dock.Right);
+        bottomPanel.Children.Add(save);
+
+        var root = new DockPanel { LastChildFill = true };
+        var scroll = new ScrollViewer { Content = panel };
+        DockPanel.SetDock(bottomPanel, Dock.Bottom);
+        root.Children.Add(scroll);
+        root.Children.Add(bottomPanel);
+
+        Content = root;
         save.Click += async (_, _) =>
         {
             var selectedModel = EffectiveModel();
