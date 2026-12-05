@@ -1,184 +1,190 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Media;
 
 namespace OllamaAgent.App;
 
-public sealed class SettingsWindow : Window
+public sealed partial class SettingsWindow : Window
 {
+    private readonly AgentSettings _settings;
+    private readonly string _path;
+    private readonly Func<string, Task<IReadOnlyList<string>>> _loadModels;
+    private readonly TextBox _endpoint;
+    private readonly ComboBox _model;
+    private readonly TextBox _timeout;
+    private readonly ComboBox _projectBox;
+    private readonly TextBox _history;
+    private readonly CheckBox _unrestricted;
+    private readonly CheckBox _allowNetwork;
+    private readonly TextBox _commandPrefixes;
+    private readonly CheckBox[] _tools;
+    private readonly TextBlock _modelStatus;
+    private readonly TextBlock _status;
+    private readonly Button _saveButton;
+
     public SettingsWindow(AgentSettings settings, string path, IEnumerable<Project> projects, IEnumerable<string> toolNames, Func<string, Task<IReadOnlyList<string>>> loadModels)
     {
-        Title = "Настройки";
-        Width = 560;
-        Height = 720;
-        MinWidth = 400;
-        MinHeight = 400;
-        VerticalAlignment = VerticalAlignment.Stretch;
-        WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        var panel = new StackPanel { Spacing = 10, Margin = new Thickness(24) };
-        TextBox Field(string label, string value)
-        {
-            panel.Children.Add(new TextBlock { Text = label });
-            var input = new TextBox { Text = value };
-            panel.Children.Add(input);
-            return input;
-        }
-        var endpoint = Field("Адрес Ollama", settings.OllamaEndpoint);
-        panel.Children.Add(new TextBlock { Text = "Модель" });
+        _settings = settings;
+        _path = path;
+        _loadModels = loadModels;
+
+        InitializeComponent();
+
+        _endpoint = Field("Адрес Ollama", settings.OllamaEndpoint);
+        ContentPanel.Children.Add(new TextBlock { Text = "Модель" });
         // Editable on purpose: when the configured server is unreachable the list stays empty, and a
         // non-editable box would leave no way to keep or set the model, which blocked saving a new address.
-        var model = new ComboBox { IsEditable = true, Text = settings.Model, MinHeight = 34, HorizontalAlignment = HorizontalAlignment.Stretch };
+        _model = new ComboBox { IsEditable = true, Text = settings.Model, MinHeight = 34, HorizontalAlignment = HorizontalAlignment.Stretch };
         var refreshModels = new Button { Content = "↻", Width = 38, Padding = new Thickness(10, 6), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
         ToolTip.SetTip(refreshModels, "Обновить список моделей с адреса выше");
         var modelPanel = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
-        modelPanel.Children.Add(model);
+        modelPanel.Children.Add(_model);
         Grid.SetColumn(refreshModels, 1);
         modelPanel.Children.Add(refreshModels);
-        panel.Children.Add(modelPanel);
-        var modelStatus = new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap };
-        panel.Children.Add(modelStatus);
+        ContentPanel.Children.Add(modelPanel);
+        _modelStatus = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        ContentPanel.Children.Add(_modelStatus);
         refreshModels.Click += async (_, _) => await RefreshModelsAsync();
-        endpoint.LostFocus += async (_, _) => await RefreshModelsAsync();
-        endpoint.KeyDown += async (_, e) => { if (e.Key == Avalonia.Input.Key.Enter) await RefreshModelsAsync(); };
+        _endpoint.LostFocus += async (_, _) => await RefreshModelsAsync();
+        _endpoint.KeyDown += async (_, e) => { if (e.Key == Key.Enter) await RefreshModelsAsync(); };
         _ = RefreshModelsAsync();
 
-        var timeout = Field("Тайм-аут команд (секунды)", settings.CommandTimeoutSeconds.ToString());
-        panel.Children.Add(new TextBlock { Text = "Проект по умолчанию" });
-        var projectBox = new ComboBox
+        _timeout = Field("Тайм-аут команд (секунды)", settings.CommandTimeoutSeconds.ToString());
+        ContentPanel.Children.Add(new TextBlock { Text = "Проект по умолчанию" });
+        _projectBox = new ComboBox
         {
             ItemsSource = projects.ToArray(),
             SelectedItem = projects.FirstOrDefault(project => project.Id == settings.DefaultProjectId),
             MinHeight = 34,
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
-        panel.Children.Add(projectBox);
-        var history = Field("Максимальное количество сообщений в истории", settings.MaxHistoryMessages.ToString());
-        var unrestricted = new CheckBox
+        ContentPanel.Children.Add(_projectBox);
+        _history = Field("Максимальное количество сообщений в истории", settings.MaxHistoryMessages.ToString());
+        _unrestricted = new CheckBox
         {
             Content = "Режим разработчика: разрешить unrestricted tools",
             IsChecked = settings.ToolPolicy.UnrestrictedTools,
-            Foreground = Avalonia.Media.Brushes.OrangeRed
+            Foreground = Brushes.OrangeRed
         };
-        panel.Children.Add(unrestricted);
-        panel.Children.Add(new TextBlock
+        ContentPanel.Children.Add(_unrestricted);
+        ContentPanel.Children.Add(new TextBlock
         {
             Text = "Внимание: этот режим снимает ограничения каталогов и команд. Включайте его только для доверенных локальных сценариев.",
-            TextWrapping = Avalonia.Media.TextWrapping.Wrap,
-            Foreground = Avalonia.Media.Brushes.OrangeRed
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = Brushes.OrangeRed
         });
-        var allowNetwork = new CheckBox
+        _allowNetwork = new CheckBox
         {
             Content = "Разрешить сетевой доступ (web search)",
             IsChecked = settings.ToolPolicy.AllowNetwork
         };
-        panel.Children.Add(allowNetwork);
-        var commandPrefixes = Field("Разрешённые команды (через запятую)", string.Join(", ", settings.ToolPolicy.AllowedCommandPrefixes));
-        panel.Children.Add(new TextBlock
+        ContentPanel.Children.Add(_allowNetwork);
+        _commandPrefixes = Field("Разрешённые команды (через запятую)", string.Join(", ", settings.ToolPolicy.AllowedCommandPrefixes));
+        ContentPanel.Children.Add(new TextBlock
         {
             Text = "По умолчанию список команд пуст: command и terminal не смогут запускать произвольные исполняемые файлы.",
-            TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+            TextWrapping = TextWrapping.Wrap,
             FontSize = 11,
-            Foreground = Avalonia.Media.Brushes.Gray
+            Foreground = Brushes.Gray
         });
-        panel.Children.Add(new TextBlock { Text = "Доступные инструменты" });
-        var tools = toolNames.Select(name => new CheckBox
+        ContentPanel.Children.Add(new TextBlock { Text = "Доступные инструменты" });
+        _tools = toolNames.Select(name => new CheckBox
         {
             Content = name,
             Tag = name,
             IsChecked = settings.ToolPolicy.EnabledTools.Contains(name, StringComparer.OrdinalIgnoreCase)
         }).ToArray();
-        foreach (var tool in tools) panel.Children.Add(tool);
-        var status = new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap };
-        panel.Children.Add(status);
+        foreach (var tool in _tools) ContentPanel.Children.Add(tool);
+        _status = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        ContentPanel.Children.Add(_status);
 
-        var save = new Button { Content = "Сохранить", HorizontalAlignment = HorizontalAlignment.Right };
+        _saveButton = SaveButton;
+        _saveButton.Click += async (_, _) => await SaveAsync();
+    }
 
-        var bottomPanel = new DockPanel { Margin = new Thickness(24, 0, 24, 24) };
-        DockPanel.SetDock(save, Dock.Right);
-        bottomPanel.Children.Add(save);
-        DockPanel.SetDock(bottomPanel, Dock.Bottom);
+    private TextBox Field(string label, string value)
+    {
+        ContentPanel.Children.Add(new TextBlock { Text = label });
+        var input = new TextBox { Text = value };
+        ContentPanel.Children.Add(input);
+        return input;
+    }
 
-        var scroll = new ScrollViewer { Content = panel };
-
-        var root = new DockPanel { LastChildFill = true };
-        root.Children.Add(bottomPanel);
-        root.Children.Add(scroll);
-
-        Content = root;
-        save.Click += async (_, _) =>
+    private async Task SaveAsync()
+    {
+        var selectedModel = EffectiveModel();
+        if (!OllamaAddress.TryNormalize(_endpoint.Text, out var normalizedEndpoint, out var endpointError))
         {
-            var selectedModel = EffectiveModel();
-            if (!OllamaAddress.TryNormalize(endpoint.Text, out var normalizedEndpoint, out var endpointError))
-            {
-                status.Text = endpointError;
-                return;
-            }
+            _status.Text = endpointError;
+            return;
+        }
 
-            if (string.IsNullOrWhiteSpace(selectedModel)
-                || !int.TryParse(timeout.Text, out var seconds) || seconds is < 1 or > 3600
-                || !int.TryParse(history.Text, out var maximum) || maximum is < 2 or > 1000
-                || projectBox.SelectedItem is not Project selectedProject)
+        if (string.IsNullOrWhiteSpace(selectedModel)
+            || !int.TryParse(_timeout.Text, out var seconds) || seconds is < 1 or > 3600
+            || !int.TryParse(_history.Text, out var maximum) || maximum is < 2 or > 1000
+            || _projectBox.SelectedItem is not Project selectedProject)
+        {
+            _status.Text = "Укажите модель, тайм-аут от 1 до 3600, историю от 2 до 1000 и проект по умолчанию.";
+            return;
+        }
+        _saveButton.IsEnabled = false;
+        try
+        {
+            var updated = _settings with
             {
-                status.Text = "Укажите модель, тайм-аут от 1 до 3600, историю от 2 до 1000 и проект по умолчанию.";
-                return;
-            }
-            save.IsEnabled = false;
-            try
-            {
-                var updated = settings with
+                OllamaEndpoint = normalizedEndpoint,
+                Model = selectedModel,
+                CommandTimeoutSeconds = seconds,
+                MaxHistoryMessages = maximum,
+                DefaultProjectId = selectedProject.Id,
+                ToolPolicy = _settings.ToolPolicy with
                 {
-                    OllamaEndpoint = normalizedEndpoint,
-                    Model = selectedModel,
-                    CommandTimeoutSeconds = seconds,
-                    MaxHistoryMessages = maximum,
-                    DefaultProjectId = selectedProject.Id,
-                    ToolPolicy = settings.ToolPolicy with
-                    {
-                        UnrestrictedTools = unrestricted.IsChecked == true,
-                        AllowNetwork = allowNetwork.IsChecked == true,
-                        AllowedCommandPrefixes = (commandPrefixes.Text ?? "")
-                             .Split([',', ';', ' ', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                             .Distinct(StringComparer.OrdinalIgnoreCase)
-                             .ToArray(),
-                        EnabledTools = tools.Where(tool => tool.IsChecked == true).Select(tool => (string)tool.Tag!).ToArray()
-                    }
-                };
-                await updated.SaveAsync(path);
-                Close(true);
-            }
-            catch (Exception ex) { status.Text = $"Не удалось сохранить настройки: {ex.Message}"; }
-            finally { save.IsEnabled = true; }
-        };
+                    UnrestrictedTools = _unrestricted.IsChecked == true,
+                    AllowNetwork = _allowNetwork.IsChecked == true,
+                    AllowedCommandPrefixes = (_commandPrefixes.Text ?? "")
+                         .Split([',', ';', ' ', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                         .Distinct(StringComparer.OrdinalIgnoreCase)
+                         .ToArray(),
+                    EnabledTools = _tools.Where(tool => tool.IsChecked == true).Select(tool => (string)tool.Tag!).ToArray()
+                }
+            };
+            await updated.SaveAsync(_path);
+            Close(true);
+        }
+        catch (Exception ex) { _status.Text = $"Не удалось сохранить настройки: {ex.Message}"; }
+        finally { _saveButton.IsEnabled = true; }
+    }
 
-        string? EffectiveModel() => (model.SelectedItem as string ?? model.Text)?.Trim();
+    private string? EffectiveModel() => (_model.SelectedItem as string ?? _model.Text)?.Trim();
 
-        Task RefreshModelsAsync() => LoadModelsAsync(endpoint.Text ?? "");
+    private Task RefreshModelsAsync() => LoadModelsAsync(_endpoint.Text ?? "");
 
-        /// <summary>
-        /// Lists the models of the address currently in the field. Querying the application's live client
-        /// instead would show the previous server's models and, when that server is already down, leave an
-        /// empty list that made the new address impossible to save.
-        /// </summary>
-        async Task LoadModelsAsync(string address)
+    /// <summary>
+    /// Lists the models of the address currently in the field. Querying the application's live client
+    /// instead would show the previous server's models and, when that server is already down, leave an
+    /// empty list that made the new address impossible to save.
+    /// </summary>
+    private async Task LoadModelsAsync(string address)
+    {
+        var host = OllamaAddress.DisplayName(address);
+        _modelStatus.Text = $"Загружаю модели с {host}…";
+        try
         {
-            var host = OllamaAddress.DisplayName(address);
-            modelStatus.Text = $"Загружаю модели с {host}…";
-            try
-            {
-                var models = await loadModels(address);
-                model.ItemsSource = models;
-                var current = EffectiveModel();
-                var match = models.FirstOrDefault(name => string.Equals(name, current, StringComparison.OrdinalIgnoreCase));
-                if (match is not null) model.SelectedItem = match;
-                else if (string.IsNullOrWhiteSpace(current) && models.Count > 0) model.SelectedItem = models[0];
-                modelStatus.Text = models.Count == 0
-                    ? $"Сервер {host} не вернул доступных моделей."
-                    : $"Моделей на {host}: {models.Count}.";
-            }
-            catch (Exception ex)
-            {
-                modelStatus.Text = $"Не удалось получить список моделей с {host}: {ex.Message}. Модель можно указать вручную.";
-            }
+            var models = await _loadModels(address);
+            _model.ItemsSource = models;
+            var current = EffectiveModel();
+            var match = models.FirstOrDefault(name => string.Equals(name, current, StringComparison.OrdinalIgnoreCase));
+            if (match is not null) _model.SelectedItem = match;
+            else if (string.IsNullOrWhiteSpace(current) && models.Count > 0) _model.SelectedItem = models[0];
+            _modelStatus.Text = models.Count == 0
+                ? $"Сервер {host} не вернул доступных моделей."
+                : $"Моделей на {host}: {models.Count}.";
+        }
+        catch (Exception ex)
+        {
+            _modelStatus.Text = $"Не удалось получить список моделей с {host}: {ex.Message}. Модель можно указать вручную.";
         }
     }
 }
