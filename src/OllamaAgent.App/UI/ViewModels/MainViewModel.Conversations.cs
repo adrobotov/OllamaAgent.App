@@ -118,6 +118,15 @@ public sealed partial class MainViewModel
         try
         {
             await ConversationStore.DeleteAsync(path);
+            var remaining = Conversations.Where(item => !PathsEqual(item.Path, path)).ToList();
+            if (remaining.Count > 0)
+            {
+                // The deleted element is gone from the list; position the selection on the item
+                // that was above it, or the first one when there is nothing above.
+                SelectedConversation = remaining.First();
+                return;
+            }
+
             _conversation.Reset(ConversationStore.NewConversationPath(_conversation.ConversationDirectory));
             ConversationItems.Clear();
             _toolCards.Clear();

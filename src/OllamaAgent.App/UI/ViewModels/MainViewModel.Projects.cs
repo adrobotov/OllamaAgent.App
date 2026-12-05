@@ -46,6 +46,38 @@ public sealed partial class MainViewModel
         }
     }
 
+    [RelayCommand]
+    private async Task DeleteProjectAsync()
+    {
+        if (SelectedProject is not { } project) return;
+        if (Projects.Count <= 1)
+        {
+            ConnectionStatus = "Нельзя удалить единственный проект.";
+            return;
+        }
+
+        try
+        {
+            var projects = (await ProjectStore.LoadAsync(ProjectsPath)).ToList();
+            projects.RemoveAll(p => p.Id == project.Id);
+            await ProjectStore.SaveAsync(ProjectsPath, projects);
+
+            if (_project.Id == project.Id)
+            {
+                var next = projects.FirstOrDefault();
+                if (next is not null) await SwitchProjectAsync(next);
+            }
+
+            await LoadProjectsAsync();
+            ConnectionStatus = $"Проект «{project.Name}» удалён.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or System.Text.Json.JsonException)
+        {
+            _logger.Error("Delete project failed", ex, "ui");
+            ConnectionStatus = $"Не удалось удалить проект: {ex.Message}";
+        }
+    }
+
     private async Task SwitchProjectAsync(Project project, bool createInitialConversation = false)
     {
         await CancelActiveRunAsync();

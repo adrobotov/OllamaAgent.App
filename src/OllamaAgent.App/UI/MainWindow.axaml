@@ -142,13 +142,14 @@
                 <TextBlock Grid.Row="1" Text="LOCAL AI WORKSPACE" FontSize="11" Foreground="#96A9C5" />
                 <StackPanel Grid.Row="2" Spacing="5">
                     <TextBlock Text="ПРОЕКТ" FontSize="11" Foreground="#96A9C5" />
-                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
                         <ComboBox x:Name="ProjectBox" ItemsSource="{Binding Projects}" SelectedItem="{Binding SelectedProject}" MinHeight="32" HorizontalAlignment="Stretch">
                             <ComboBox.ItemTemplate>
                                 <DataTemplate x:DataType="local:Project"><TextBlock Text="{Binding Name}" /></DataTemplate>
                             </ComboBox.ItemTemplate>
                         </ComboBox>
                         <Button Grid.Column="1" Content="＋" Command="{Binding CreateProjectCommand}" Width="34" Height="32" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Создать проект" />
+                        <Button Grid.Column="2" Content="×" Command="{Binding DeleteProjectCommand}" Width="34" Height="32" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Удалить проект" />
                     </Grid>
                     <TextBlock Text="{Binding CurrentProjectName}" FontWeight="Bold" Foreground="#83E0BF" />
                     <TextBlock Text="{Binding CurrentProjectPath}" TextWrapping="Wrap" FontSize="11" Foreground="#96A9C5" />
