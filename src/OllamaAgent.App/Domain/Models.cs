@@ -5,7 +5,6 @@ namespace OllamaAgent.App;
 public enum MessageRole { User, Assistant, Tool, System }
 
 public sealed record ChatMessage(MessageRole Role, string Content, DateTimeOffset CreatedAt, string? ToolName = null, IReadOnlyList<ChatToolCall>? ToolCalls = null, string? ToolCallId = null);
-public sealed record OllamaOptions(string Endpoint, string Model);
 public sealed record ToolResult(bool Success, string Output);
 public sealed record ChatToolCall(string Id, string Name, string Arguments);
 public sealed record ChatTurn(string Content, IReadOnlyList<ChatToolCall> ToolCalls, int? PromptEvalCount = null, int? EvalCount = null, TimeSpan? EvalDuration = null);
@@ -18,6 +17,13 @@ public sealed record ToolExecutionEvent(string CallId, string Name, string Argum
 
 public static class ToolArgumentParser
 {
+    /// <summary>
+    /// Extracts the effective argument string from a model-supplied tool arguments payload.
+    /// </summary>
+    /// <remarks>
+    /// Legacy <c>{"argument": "..."}</c> wrappers are unwrapped for compatibility with models trained on an
+    /// older tool schema; removal is tracked as roadmap item 3.4. Plain string payloads are returned as-is.
+    /// </remarks>
     public static bool TryGetArgument(string arguments, out string argument, out string? error)
     {
         argument = arguments;
