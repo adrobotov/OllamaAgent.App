@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using Microsoft.Data.Sqlite;
 using static OllamaAgent.App.ExecutableLocator;
 using static OllamaAgent.App.ShellArgumentParser;
 
@@ -24,8 +25,9 @@ public sealed class AgentTools : IDisposable
     private readonly ToolPathPolicy _paths;
     private readonly BuildTools _build;
     private readonly FileSystemTools _filesystem;
+    private readonly DocumentationIndex? _docsIndex;
 
-    public AgentTools(HttpClient? http = null, TimeSpan? commandTimeout = null, ToolPolicy? policy = null, IToolApproval? approval = null, TimeSpan? webSearchTimeout = null, IAppLogger? logger = null, IEnumerable<IToolPlugin>? plugins = null)
+    public AgentTools(HttpClient? http = null, TimeSpan? commandTimeout = null, ToolPolicy? policy = null, IToolApproval? approval = null, TimeSpan? webSearchTimeout = null, IAppLogger? logger = null, IEnumerable<IToolPlugin>? plugins = null, DocumentationIndex? docsIndex = null)
     {
         _ownsHttp = http is null;
         _http = http ?? new HttpClient();
@@ -40,6 +42,7 @@ public sealed class AgentTools : IDisposable
         _paths = new ToolPathPolicy(_policy);
         _build = new BuildTools(_process, _policy, _paths);
         _filesystem = new FileSystemTools(_paths.Resolve, _output);
+        _docsIndex = docsIndex;
         _registry = CreateRegistry();
         _plugins = CreatePluginRegistry(plugins);
     }
@@ -47,6 +50,7 @@ public sealed class AgentTools : IDisposable
     public void Dispose()
     {
         if (_ownsHttp) _http.Dispose();
+        _docsIndex?.Dispose();
     }
 
     public IReadOnlyList<string> Names => _registry.Keys.Concat(_plugins.Keys).ToArray();
@@ -277,7 +281,37 @@ public sealed class AgentTools : IDisposable
         var allowed = GetAllowedPath(string.IsNullOrWhiteSpace(pathArgument) ? _policy.WorkingDirectory ?? Environment.CurrentDirectory : pathArgument);
         if (allowed.Error is not null) return new(false, allowed.Error);
         if (!Directory.Exists(allowed.FullPath)) return new(false, $"Project directory not found: {allowed.FullPath}");
+
+        if (_docsIndex is not null)
+        {
+            try
+            {
+                await EnsureIndexUpToDateAsync(allowed.FullPath, cancellationToken);
+                var matches = _docsIndex.Search(query, 50);
+                return matches.Count == 0
+                    ? new(true, "No matching documentation found.")
+                    : new(true, string.Join(Environment.NewLine, matches.Select(m => $"{Path.GetRelativePath(allowed.FullPath, m.Path)}:{m.LineNumber}: {m.Line}")));
+            }
+            catch (SqliteException ex)
+            {
+                _logger.Warning($"Documentation index failed, falling back to linear scan: {ex.Message}", "tool");
+            }
+        }
+
         return new(true, await ProjectScanner.SearchDocumentationAsync(allowed.FullPath, query, 500, cancellationToken));
+    }
+
+    private async Task EnsureIndexUpToDateAsync(string root, CancellationToken cancellationToken)
+    {
+        if (_docsIndex is null) return;
+        var indexed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in ProjectScanner.EnumerateProjectEntries(root, cancellationToken).Where(File.Exists).Where(ProjectScanner.IsDocumentationFile))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var info = new FileInfo(file);
+            var lastWrite = new DateTimeOffset(info.LastWriteTimeUtc, TimeSpan.Zero);
+            if (_docsIndex.IndexFile(file, lastWrite)) indexed.Add(file);
+        }
     }
 
     private (string FullPath, string? Error) GetAllowedPath(string value) => _paths.Resolve(value);

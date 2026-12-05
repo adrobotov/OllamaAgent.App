@@ -15,4 +15,7 @@ public static class AppPaths
 
     public static string WorkflowPath(Project project)
         => Path.Combine(project.ConversationDirectory(ApplicationDirectory), "workflow.ndjson");
+
+    public static string DocsIndexPath(Project project)
+        => Path.Combine(project.ConversationDirectory(ApplicationDirectory), "docs-index.db");
 }
