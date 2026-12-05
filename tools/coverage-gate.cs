@@ -44,6 +44,14 @@ var excludedTypes = new HashSet<string>(StringComparer.Ordinal)
     // runtime through IUiInteraction, which needs an Avalonia host to exercise (ROADMAP 5.1). Its pure
     // item models (MessageViewModel, ToolCardViewModel, ...) stay in the gate and are unit tested.
     "OllamaAgent.App.UI.ViewModels.MainViewModel",
+    // The XAML dialog windows and the factory that composes them: each window is a thin view over a view
+    // model whose behaviour is tested separately; composing them needs an Avalonia host, so they are
+    // excluded from the coverage gate like the other Avalonia window types.
+    "OllamaAgent.App.DialogWindows",
+    "OllamaAgent.App.PromptWindow",
+    "OllamaAgent.App.WorkflowWindow",
+    "OllamaAgent.App.ToolApprovalWindow",
+    "OllamaAgent.App.PlanApprovalWindow",
 };
 
 // The solution has a single test project, so one run produces one report. When pointed at a
