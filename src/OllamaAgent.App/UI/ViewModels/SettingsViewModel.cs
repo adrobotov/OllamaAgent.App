@@ -65,20 +65,20 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <summary>The model string currently effective: the combo selection when it is a string, else the typed text.</summary>
     public string? EffectiveModel => (ModelBoxSelection as string ?? Model).Trim();
 
-    /// <summary>Saves the edited settings; exposed as the SaveButton command.</summary>
+    /// <summary>Saves the edited settings; exposed as the SaveCommand.</summary>
     [RelayCommand]
-    private Task SaveCommand() => SaveAsync(_original);
+    private Task SaveAsync(AgentSettings? _) => SaveInternalAsync(_original);
 
-    /// <summary>Refreshes the model list from the address in <see cref="Endpoint"/>; exposed as the refresh button command.</summary>
+    /// <summary>Refreshes the model list from the address in <see cref="Endpoint"/>; exposed as the RefreshModelsCommand.</summary>
     [RelayCommand]
-    private Task RefreshModelsCommand() => RefreshModelsAsync();
+    private Task RefreshModels() => RefreshModelsInternalAsync();
 
     /// <summary>
     /// Lists the models of the address currently in <see cref="Endpoint"/>. Queries the address being typed
     /// rather than the application's live client, because that client still points at the previous endpoint —
     /// and when that one is already down, its empty model list would block saving the new address.
     /// </summary>
-    public async Task RefreshModelsAsync()
+    private async Task RefreshModelsInternalAsync()
     {
         var host = OllamaAddress.DisplayName(Endpoint ?? "");
         ModelStatus = $"Загружаю модели с {host}…";
@@ -102,7 +102,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     }
 
     /// <summary>Validates the fields, writes the settings file and reports validation problems through <see cref="Status"/>.</summary>
-    public async Task<bool> SaveAsync(AgentSettings original)
+    private async Task<bool> SaveInternalAsync(AgentSettings original)
     {
         var selectedModel = EffectiveModel;
         if (!OllamaAddress.TryNormalize(Endpoint, out var normalizedEndpoint, out var endpointError))

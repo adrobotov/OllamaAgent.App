@@ -23,8 +23,8 @@ public sealed partial class SettingsWindow : Window
     {
         _viewModel = new SettingsViewModel(settings, path, projects, toolNames, loadModels);
         DataContext = _viewModel;
-        EndpointBox.LostFocus += async (_, _) => await _viewModel.RefreshModelsAsync();
-        EndpointBox.KeyDown += async (_, e) => { if (e.Key == Key.Enter) await _viewModel.RefreshModelsAsync(); };
-        _ = _viewModel.RefreshModelsAsync();
+        EndpointBox.LostFocus += async (_, _) => await _viewModel.RefreshModelsCommand.ExecuteAsync(null);
+        EndpointBox.KeyDown += async (_, e) => { if (e.Key == Key.Enter) await _viewModel.RefreshModelsCommand.ExecuteAsync(null); };
+        _ = _viewModel.RefreshModelsCommand.ExecuteAsync(null);
     }
 }
