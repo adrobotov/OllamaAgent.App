@@ -117,13 +117,16 @@ public sealed partial class MainViewModel
         if (path is null || _activeRun is not null) return;
         try
         {
+            var snapshot = Conversations.ToList();
+            var index = snapshot.FindIndex(item => PathsEqual(item.Path, path));
             await ConversationStore.DeleteAsync(path);
-            var remaining = Conversations.Where(item => !PathsEqual(item.Path, path)).ToList();
+            var remaining = snapshot.Where(item => !PathsEqual(item.Path, path)).ToList();
             if (remaining.Count > 0)
             {
                 // The deleted element is gone from the list; position the selection on the item
-                // that was above it, or the first one when there is nothing above.
-                SelectedConversation = remaining.First();
+                // that was above it, falling back to the one below when there is nothing above.
+                var next = index > 0 ? snapshot[index - 1] : remaining.FirstOrDefault();
+                SelectedConversation = next;
                 return;
             }
 
