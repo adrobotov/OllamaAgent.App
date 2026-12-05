@@ -108,7 +108,7 @@
                         </StackPanel>
                     </Grid>
                     <TextBlock Text="{Binding ToolLabel}" IsVisible="{Binding HasToolName}" Foreground="#F0C477" FontSize="12" FontWeight="Bold" />
-                    <local:MarkdownMessageControl Markdown="{Binding Content}" CopyCommand="{Binding CopyCommand}" />
+                    <local:MarkdownMessageControl Markdown="{Binding Content}" />
                 </StackPanel>
             </Border>
         </DataTemplate>
