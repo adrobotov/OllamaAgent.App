@@ -1,0 +1,20 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="OllamaAgent.App.PlanApprovalWindow"
+        Title="Подтверждение плана"
+        Width="560" Height="360"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner">
+  <Border Padding="20">
+    <StackPanel Spacing="14">
+      <TextBlock Text="Модель подготовила последовательность действий:"/>
+      <ScrollViewer MaxHeight="230">
+        <TextBlock x:Name="PlanText" Text="" TextWrapping="Wrap" FontFamily="Consolas"/>
+      </ScrollViewer>
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+        <Button x:Name="RejectButton" Content="Отклонить" MinWidth="100"/>
+        <Button x:Name="AllowButton" Content="Выполнить план" MinWidth="130"/>
+      </StackPanel>
+    </StackPanel>
+  </Border>
+</Window>

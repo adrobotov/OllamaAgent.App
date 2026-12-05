@@ -1,0 +1,20 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="OllamaAgent.App.ToolApprovalWindow"
+        Title="Подтверждение операции"
+        Width="480" Height="230"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner">
+  <Border Padding="20">
+    <StackPanel Spacing="14">
+      <TextBlock x:Name="ToolNameText" Text="" TextWrapping="Wrap"/>
+      <TextBlock x:Name="PreviewText" Text="" TextWrapping="Wrap" FontFamily="Consolas" MaxHeight="90"/>
+      <TextBlock x:Name="HintText" Text="" TextWrapping="Wrap" Foreground="#F0C477"/>
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+        <Button x:Name="RejectButton" Content="Отклонить" MinWidth="100"/>
+        <Button x:Name="AllowOnceButton" Content="Разрешить один раз" MinWidth="130"/>
+        <Button x:Name="AlwaysAllowButton" Content="Всегда разрешать" MinWidth="130"/>
+      </StackPanel>
+    </StackPanel>
+  </Border>
+</Window>

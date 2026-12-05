@@ -1,0 +1,17 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="OllamaAgent.App.WorkflowWindow"
+        Title="Workflow"
+        Width="620" Height="420"
+        CanResize="True"
+        WindowStartupLocation="CenterOwner">
+  <Border Padding="18">
+    <StackPanel Spacing="10">
+      <TextBlock x:Name="StatusText" Text=""/>
+      <ScrollViewer MaxHeight="320">
+        <TextBlock x:Name="DetailsText" Text="" TextWrapping="Wrap" FontFamily="Consolas"/>
+      </ScrollViewer>
+      <Button x:Name="CloseButton" Content="Закрыть" MinWidth="100" HorizontalAlignment="Right"/>
+    </StackPanel>
+  </Border>
+</Window>

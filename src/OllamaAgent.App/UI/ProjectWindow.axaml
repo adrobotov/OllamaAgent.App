@@ -1,0 +1,26 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="clr-namespace:OllamaAgent.App.UI.ViewModels"
+        x:Class="OllamaAgent.App.ProjectWindow"
+        x:DataType="vm:ProjectViewModel"
+        x:CompileBindings="True"
+        Title="Новый проект"
+        Width="520" Height="220"
+        VerticalAlignment="Stretch"
+        WindowStartupLocation="CenterOwner">
+  <StackPanel Spacing="10" Margin="20">
+    <TextBlock Text="Название"/>
+    <TextBox x:Name="NameBox" Text="{Binding Name}" PlaceholderText="Название проекта"/>
+
+    <TextBlock Text="Рабочая папка"/>
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+      <TextBox x:Name="PathBox" Text="{Binding Path}" PlaceholderText="Рабочая папка"/>
+      <Button x:Name="BrowseButton" Content="…" Width="36" Grid.Column="1"
+              HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+              VerticalAlignment="Stretch"/>
+    </Grid>
+
+    <TextBlock x:Name="StatusText" Text="{Binding Status}" TextWrapping="Wrap"/>
+    <Button x:Name="CreateButton" Content="Создать" HorizontalAlignment="Right"/>
+  </StackPanel>
+</Window>

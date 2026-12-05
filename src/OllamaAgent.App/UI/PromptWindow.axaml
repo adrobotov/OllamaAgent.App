@@ -1,0 +1,14 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="clr-namespace:OllamaAgent.App.UI.ViewModels"
+        x:Class="OllamaAgent.App.PromptWindow"
+        x:DataType="vm:PromptViewModel"
+        x:CompileBindings="True"
+        Title="Ввод"
+        Width="420" Height="150"
+        WindowStartupLocation="CenterOwner">
+  <StackPanel Spacing="12" Margin="18">
+    <TextBox x:Name="InputBox" Text="{Binding Text}" MinWidth="300"/>
+    <Button x:Name="OkButton" Content="OK" HorizontalAlignment="Right"/>
+  </StackPanel>
+</Window>
