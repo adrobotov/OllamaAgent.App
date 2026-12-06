@@ -18,7 +18,12 @@
     <PackageReference Include="Avalonia.Headless.XUnit" Version="12.1.5" />
     <PackageReference Include="coverlet.collector" Version="6.0.4" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
-    <PackageReference Include="xunit" Version="2.9.3" />
+    <!--
+      Avalonia.Headless.XUnit brings xunit.v3 on the compile side, so the project must reference v3 too.
+      With the v2 package the VSTest adapter launches the in-process v3 protocol against a v2 assembly and
+      discovery dies with "Test process did not return valid JSON (non-object)".
+    -->
+    <PackageReference Include="xunit.v3" Version="3.2.2" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
   </ItemGroup>
 

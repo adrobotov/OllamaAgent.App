@@ -4,5 +4,6 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/OllamaAgent.Tests/OllamaAgent.Tests.csproj" />
+    <Project Path="tests/OllamaAgent.Acceptance/OllamaAgent.Acceptance.csproj" />
   </Folder>
 </Solution>

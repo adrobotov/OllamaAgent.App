@@ -2,8 +2,17 @@ namespace OllamaAgent.App;
 
 public static class AppPaths
 {
-    public static string ApplicationDirectory => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OllamaAgent");
+    /// <summary>
+    /// Tests point this at a throwaway directory: the acceptance suite drives the real view model, whose
+    /// initialize and shutdown paths write settings and session, so an unrooted run would edit the
+    /// developer's own working state.
+    /// </summary>
+    private const string AppDataOverrideVariable = "OLLAMA_AGENT_APPDATA";
+
+    public static string ApplicationDirectory =>
+        Environment.GetEnvironmentVariable(AppDataOverrideVariable) is { Length: > 0 } root
+            ? root
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OllamaAgent");
 
     public static string SettingsPath => Path.Combine(ApplicationDirectory, "settings.json");
 
