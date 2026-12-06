@@ -325,39 +325,35 @@
 
 Заметка: `release-cli` читает описание релиза из файла, если значение `description` не содержит пробелов (`description: "./release_notes.md"`). Файл генерирует job `release_notes` из `git log <предыдущий тег>..<тег>`; для полной истории и тегов ему задан `GIT_DEPTH: "0"`.
 
-### GitVerse CI/CD
+### GitFlic CI/CD
 
 | Задача | Статус |
 |---|---|
-| Конфигурация `.gitverse/workflows/verify.yaml` | ✅ verify на push в master, pull request и ручной запуск |
-| Конфигурация `.gitverse/workflows/publish.yaml` | ✅ publish на тег `v[0-9]+.[0-9]+.[0-9]+` и ручной запуск с тегом |
-| Build + test + coverage gate 85% | ⏳ конфиг готов, запуск на облачном раннере не подтверждён |
-| Сверка тега с версией | ✅ в job `verify-version` (версия читается `sed`, а не `grep -oP`) |
-| Publish 5 платформ + sha256 | ⏳ собираются на одном `ubuntu-latest`, как в GitLab |
-| Создание релиза и загрузка вложений | ⏳ `actions/create-release@v1` с `api_key` |
-| Приоритет пути `.gitverse/workflows/` в настройках CI/CD | ❌ пока выбран GitHub, наши конфиги не читаются |
+| Конфигурация `gitflic-ci.yaml` | ✅ verify на push, publish и release на тег `v*` |
+| Build + test + coverage gate 85% | ⏳ конфиг готов, запуск не подтверждён: нужен CI/CD-агент |
+| Сверка тега с версией | ✅ в job `test` |
+| Publish 5 платформ + sha256 | ⏳ пять задач stage `publish`, артефакты через `needs` |
+| Создание релиза и загрузка вложений | ⏳ job `release` через REST API GitFlic |
 
-Заметки по платформе: облачные раннеры — только `ubuntu-latest` (ubuntu-24.04), 30 минут
-на job, кэширования нет, 500 минут/месяц для приватного репозитория; артефакты между
-job передаются только через `actions/upload-artifact`/`download-artifact`. Выходы шагов
-пишутся в `$GITVERSE_OUTPUT` (многострочные — heredoc-блоком), секреты создаются в
-настройках репозитория, но имена с префиксами `GITHUB_`, `GITLAB_`, `GITEA_` и
-`GITVERSE_` запрещены — поэтому ключ называется `RELEASE_API_TOKEN`.
-
-Проверено на запусках репозитория: GitVerse читает `.github/workflows` вместе с `.yml`
-файлами, так что GitHub-конфиги он выполняет тоже. Пока в Настройки → Репозиторий → CI/CD
-в приоритете пути выбран GitHub, каталог `.gitverse/workflows/` не читается, а
-GitHub-конфиги устроены иначе: `release.yml` собирается на `windows-latest` и
-`macos-latest`, раннеров с такими метками у GitVerse нет, и job навсегда остаётся
-«В ожидании» — именно так завис релиз `v0.6.1`. Чтобы GitVerse выполнял только наши
-конфиги, в приоритете пути нужно выбрать `.gitverse/workflows/`; до этого шага
-публикация невозможна, и зависшие запуски следует отменять вручную.
+Заметки по платформе: конфигурация читается из `gitflic-ci.yaml` в корне репозитория.
+Ключевых слов `default` и `interruptible` в GitFlic нет, поэтому `image` и `cache`
+перечислены в каждой задаче. `needs` — плоский массив имён задач, артефакты указанных
+задач подтягиваются автоматически; объектной формы `{job, artifacts}` нет. Из
+предопределённых переменных отсутствуют `CI_COMMIT_REF_SLUG` (поэтому ключ кэша
+фиксированный — `nuget`) и `GIT_DEPTH` (историю и теги для changelog job `release_notes`
+добирает `git fetch --tags --unshallow`). Релиз создаётся вызовом
+`POST /project/{owner}/{project}/release`, а архивы доливаются multipart-ом
+`POST .../release/{uuid}/file` с заголовком `Authorization: token $CI_JOB_TOKEN`:
+ключевое слово `release` требует образ `gcli` и умеет только `name`/`description`/`tag_name`
+без вложений. Агент подключается в настройках проекта или компании → CI/CD → Агенты;
+задачи рассчитаны на docker-тип (образ `mcr.microsoft.com/dotnet/sdk:10.0`), теги агенту
+не заданы.
 
 Удаление запусков из истории: GitHub — `DELETE /actions/runs/{id}` (есть в API); GitLab —
-`DELETE /projects/:id/pipelines/:id` (есть в API); GitVerse — Public API не поддерживает
-удаление запусков вообще (только `POST /cancel`); SourceCraft — CI-run endpoints не
-доступны в публичном API. Во всех платформах удаление через API требует права
-администратора/мэйнтенера.
+`DELETE /projects/:id/pipelines/:id` (есть в API); SourceCraft — CI-run endpoints не
+доступны в публичном API; GitFlic — раздел `cicd` публичного API описывает жизненный цикл
+конвейеров и задач, но удаление запуска в нём не заявлено. Во всех платформах операции
+через API требуют права администратора/мэйнтенера.
 
 ### SourceCraft CI/CD
 

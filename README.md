@@ -39,12 +39,12 @@
 
 ## Сборка и релиз
 
-- Готовые релизы: [GitHub Releases](https://github.com/adrobotov/OllamaAgent.App/releases), [MosHub Releases (hub.mos.ru)](https://hub.mos.ru/avdrobotov/ollamaagent-app/-/releases), [SourceCraft Releases (sourcecraft.dev)](https://sourcecraft.dev/alexdrobotov/ollamaagent-app/releases) и [GitVerse Releases (gitverse.ru)](https://gitverse.ru/adrobotov/ollamaagent-app/releases).
+- Готовые релизы: [GitHub Releases](https://github.com/adrobotov/OllamaAgent.App/releases), [MosHub Releases (hub.mos.ru)](https://hub.mos.ru/avdrobotov/ollamaagent-app/-/releases), [SourceCraft Releases (sourcecraft.dev)](https://sourcecraft.dev/alexdrobotov/ollamaagent-app/releases), [GitFlic Releases (gitflic.ru)](https://gitflic.ru/project/alexdrobotov/ollamaagent-app/releases) и [GitVerse Releases (gitverse.ru)](https://gitverse.ru/adrobotov/ollamaagent-app/releases).
 - `Build` и `Test` запускаются GitHub Actions для push в `master` и pull request.
 - Релиз создаётся автоматически при отправке тега вида `v0.6.0`; CI проверяет, что тег совпадает с версией в `Directory.Build.props`.
 - Релиз содержит self-contained архивы для Windows x64, Linux x64/ARM64 и macOS ARM64/x64 вместе с файлами `.sha256`.
 - Для GitLab CI/CD на `hub.mos.ru` используется `.gitlab-ci.yml`: push и merge request запускают формат-проверку и тесты с покрытием, а тег `v*` собирает пять платформ (Windows x64, Linux x64/ARM64, macOS ARM64/x64), публикует архивы и контрольные суммы в Package Registry и создаёт GitLab Release с changelog из истории коммитов.
-- Для GitVerse CI/CD используются `.gitverse/workflows/verify.yaml` (push в `master`, pull request и ручной запуск) и `.gitverse/workflows/publish.yaml` (тег `v*`): пять платформ собираются на одном облачном раннере `ubuntu-latest`, архивы передаются между заданиями как артефакты, а релиз создаётся через `actions/create-release`. Настройка делается один раз в веб-интерфейсе: включить CI/CD, выбрать в приоритете пути `.gitverse/workflows/` (иначе GitVerse выполняет GitHub-конфиги, а их windows- и macOS-раннеров нет — задания навсегда остаются «В ожидании») и добавить секрет `RELEASE_API_TOKEN` — публичный API-ключ с правом записи в репозитории. Пропущенный из-за отсутствия ключа релиз повторяется ручным запуском `Publish` с указанием тега.
+- Для GitFlic CI/CD используется `gitflic-ci.yaml`: push в ветку запускает формат-проверку и тесты с покрытием (coverage gate 85%), тег `v*` собирает пять платформ (Windows x64, Linux x64/ARM64, macOS ARM64/x64) с контрольными суммами, генерирует changelog из истории коммитов и создаёт релиз с загруженными архивами через REST API GitFlic. Требуется CI/CD-агент docker-типа: Настройки проекта → CI/CD → Агенты.
 
 ## Логи
 

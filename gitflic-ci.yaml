@@ -1,0 +1,217 @@
+# GitFlic CI/CD pipeline
+# Синтаксис близок к GitLab CI.
+# Не использует ключевые слова `default` и `interruptible` — они отсутствуют в GitFlic.
+# Имя файла: `gitflic-ci.yaml` (в корне репозитория).
+
+stages:
+  - verify
+  - publish
+  - release
+
+variables:
+  NUGET_PACKAGES: "$CI_PROJECT_DIR/.nuget/packages"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "true"
+
+# ---- Verify ----
+
+test:
+  stage: verify
+  image: mcr.microsoft.com/dotnet/sdk:10.0
+  cache:
+    key: "nuget"
+    paths:
+      - .nuget/packages/
+  script:
+    - dotnet restore OllamaAgent.slnx
+    - dotnet format OllamaAgent.slnx --verify-no-changes --no-restore --verbosity minimal
+    - git diff --check
+    - |
+      if [ -n "$CI_COMMIT_TAG" ]; then
+        version=$(grep -oP '(?<=<Version>)[^<]+' Directory.Build.props)
+        test "v${version}" = "$CI_COMMIT_TAG" || { echo "Tag $CI_COMMIT_TAG does not match v${version}"; exit 1; }
+      fi
+    - dotnet test OllamaAgent.slnx --configuration Release --no-restore --logger "console;verbosity=minimal" --collect:"XPlat Code Coverage" --results-directory coverage
+    - dotnet run tools/coverage-gate.cs -- coverage 85
+  artifacts:
+    when: always
+    expire_in: 1 week
+    paths:
+      - coverage/
+
+# ---- Publish ----
+
+publish_windows_x64:
+  stage: publish
+  image: mcr.microsoft.com/dotnet/sdk:10.0
+  needs: [test]
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v.*/
+  script:
+    - dotnet publish src/OllamaAgent.App/OllamaAgent.App.csproj --configuration Release --runtime win-x64 --self-contained true --output publish/win-x64 -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+    - apt-get update && apt-get install -y --no-install-recommends zip
+    - zip -r OllamaAgent-win-x64.zip publish/win-x64
+    - sha256sum OllamaAgent-win-x64.zip > OllamaAgent-win-x64.zip.sha256
+  artifacts:
+    name: OllamaAgent-win-x64
+    paths:
+      - OllamaAgent-win-x64.zip
+      - OllamaAgent-win-x64.zip.sha256
+    expire_in: 30 days
+
+publish_linux_x64:
+  stage: publish
+  image: mcr.microsoft.com/dotnet/sdk:10.0
+  needs: [test]
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v.*/
+  script:
+    - dotnet publish src/OllamaAgent.App/OllamaAgent.App.csproj --configuration Release --runtime linux-x64 --self-contained true --output publish/linux-x64 -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+    - tar -czf OllamaAgent-linux-x64.tar.gz -C publish/linux-x64 .
+    - sha256sum OllamaAgent-linux-x64.tar.gz > OllamaAgent-linux-x64.tar.gz.sha256
+  artifacts:
+    name: OllamaAgent-linux-x64
+    paths:
+      - OllamaAgent-linux-x64.tar.gz
+      - OllamaAgent-linux-x64.tar.gz.sha256
+    expire_in: 30 days
+
+publish_linux_arm64:
+  stage: publish
+  image: mcr.microsoft.com/dotnet/sdk:10.0
+  needs: [test]
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v.*/
+  script:
+    - dotnet publish src/OllamaAgent.App/OllamaAgent.App.csproj --configuration Release --runtime linux-arm64 --self-contained true --output publish/linux-arm64 -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+    - tar -czf OllamaAgent-linux-arm64.tar.gz -C publish/linux-arm64 .
+    - sha256sum OllamaAgent-linux-arm64.tar.gz > OllamaAgent-linux-arm64.tar.gz.sha256
+  artifacts:
+    name: OllamaAgent-linux-arm64
+    paths:
+      - OllamaAgent-linux-arm64.tar.gz
+      - OllamaAgent-linux-arm64.tar.gz.sha256
+    expire_in: 30 days
+
+publish_macos_arm64:
+  stage: publish
+  image: mcr.microsoft.com/dotnet/sdk:10.0
+  needs: [test]
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v.*/
+  script:
+    - dotnet publish src/OllamaAgent.App/OllamaAgent.App.csproj --configuration Release --runtime osx-arm64 --self-contained true --output publish/osx-arm64 -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+    - tar -czf OllamaAgent-osx-arm64.tar.gz -C publish/osx-arm64 .
+    - sha256sum OllamaAgent-osx-arm64.tar.gz > OllamaAgent-osx-arm64.tar.gz.sha256
+  artifacts:
+    name: OllamaAgent-osx-arm64
+    paths:
+      - OllamaAgent-osx-arm64.tar.gz
+      - OllamaAgent-osx-arm64.tar.gz.sha256
+    expire_in: 30 days
+
+publish_macos_x64:
+  stage: publish
+  image: mcr.microsoft.com/dotnet/sdk:10.0
+  needs: [test]
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v.*/
+  script:
+    - dotnet publish src/OllamaAgent.App/OllamaAgent.App.csproj --configuration Release --runtime osx-x64 --self-contained true --output publish/osx-x64 -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+    - tar -czf OllamaAgent-osx-x64.tar.gz -C publish/osx-x64 .
+    - sha256sum OllamaAgent-osx-x64.tar.gz > OllamaAgent-osx-x64.tar.gz.sha256
+  artifacts:
+    name: OllamaAgent-osx-x64
+    paths:
+      - OllamaAgent-osx-x64.tar.gz
+      - OllamaAgent-osx-x64.tar.gz.sha256
+    expire_in: 30 days
+
+# ---- Release notes ----
+
+release_notes:
+  stage: release
+  image: mcr.microsoft.com/dotnet/sdk:10.0
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v.*/
+  script:
+    - |
+      set -eu
+      # Если клон shallow — стягиваем полную историю и теги
+      git fetch --tags --unshallow 2>/dev/null || git fetch --tags
+      previous=$(git describe --tags --abbrev=0 --match 'v*' "${CI_COMMIT_TAG}^" 2>/dev/null || true)
+      {
+        echo "## Ollama Agent ${CI_COMMIT_TAG}"
+        echo ""
+        echo "Self-contained сборки: Windows (x64), Linux (x64/ARM64), macOS (ARM64/x64)."
+        echo "Рядом с каждым архивом приложена контрольная сумма SHA-256."
+        echo ""
+        if [ -n "${previous}" ]; then
+          echo "### Изменения с ${previous}"
+          echo ""
+          git log --no-merges --pretty=format:'- %s (%h)' "${previous}..${CI_COMMIT_TAG}"
+        else
+          echo "### Изменения"
+          echo ""
+          git log --no-merges --pretty=format:'- %s (%h)' "${CI_COMMIT_TAG}"
+        fi
+        echo ""
+      } > release_notes.md
+      echo "----- release_notes.md -----"
+      cat release_notes.md
+  artifacts:
+    paths:
+      - release_notes.md
+    expire_in: 30 days
+
+# ---- Release (create + attach files via REST API) ----
+
+# Создаёт релиз и загружает в него все артефакты.
+# Использует GitFlic REST API (Authorization: token $CI_JOB_TOKEN).
+# Не требует Docker-агента с gcli — работает на любом образе с dotnet SDK + curl.
+
+release:
+  stage: release
+  image: mcr.microsoft.com/dotnet/sdk:10.0
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v.*/
+  needs: [publish_windows_x64, publish_linux_x64, publish_linux_arm64, publish_macos_arm64, publish_macos_x64, release_notes]
+  script:
+    - apt-get update && apt-get install -y --no-install-recommends jq curl
+    - |
+      set -eu
+      api="https://api.gitflic.ru/project/${CI_PROJECT_NAMESPACE}/${CI_PROJECT_NAME}/release"
+      auth="Authorization: token ${CI_JOB_TOKEN}"
+
+      # 1. Найти существующий релиз по тегу (если есть — не создавать дубль)
+      uuid=$(curl --fail --silent --show-error --header "$auth" "${api}?size=100" \
+        | jq -r --arg tag "$CI_COMMIT_TAG" '._embedded.releaseTagModelList[]? | select(.tagName == $tag) | .id' | head -n1)
+
+      # 2. Если релиз не найден — создать
+      if [ -z "$uuid" ] || [ "$uuid" = "null" ]; then
+        description=$(jq -Rs . < release_notes.md)
+        uuid=$(jq -n --arg title "Ollama Agent ${CI_COMMIT_TAG}" --arg tag "$CI_COMMIT_TAG" --argjson desc "$description" \
+          '{title:$title, tagName:$tag, description:$desc, preRelease:false}' \
+          | curl --fail --silent --show-error --header "$auth" --header 'Content-Type: application/json' -d @- "${api}" | jq -r .id)
+      fi
+
+      test -n "$uuid" && test "$uuid" != "null"
+      echo "Release ${CI_COMMIT_TAG}: $uuid"
+
+      # 3. Загрузить все артефакты к релизу (multipart/form-data)
+      for file in \
+        OllamaAgent-win-x64.zip \
+        OllamaAgent-win-x64.zip.sha256 \
+        OllamaAgent-linux-x64.tar.gz \
+        OllamaAgent-linux-x64.tar.gz.sha256 \
+        OllamaAgent-linux-arm64.tar.gz \
+        OllamaAgent-linux-arm64.tar.gz.sha256 \
+        OllamaAgent-osx-arm64.tar.gz \
+        OllamaAgent-osx-arm64.tar.gz.sha256 \
+        OllamaAgent-osx-x64.tar.gz \
+        OllamaAgent-osx-x64.tar.gz.sha256; do
+        curl --fail --silent --show-error --header "$auth" -F "files=@${file}" "${api}/${uuid}/file" > /dev/null
+        echo "  uploaded $file"
+      done
+
+      echo "All files attached. Release ${CI_COMMIT_TAG} ready."
