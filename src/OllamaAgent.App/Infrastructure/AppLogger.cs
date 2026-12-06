@@ -26,7 +26,8 @@ public sealed class FileAppLogger(string path) : IAppLogger
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
 
-    private readonly object _sync = new();
+    // Static so the process-wide logger and the window's logger serialize into the same file.
+    private static readonly object _sync = new();
 
     public void Info(string message, string? category = null) => Write("info", message, null, category);
     public void Warning(string message, string? category = null) => Write("warning", message, null, category);

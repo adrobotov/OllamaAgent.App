@@ -47,8 +47,10 @@ public partial class MainWindow : Window, IUiInteraction
         {
             await _viewModel.InitializeAsync();
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or DirectoryNotFoundException or InvalidDataException)
+        catch (Exception ex)
         {
+            // An async void handler has no caller to rethrow into: anything escaping here takes the
+            // process down, so the filter stays wide and every startup failure ends up in the log.
             _logger.Error("Application initialization failed", ex, "app");
             _viewModel.ConnectionStatus = $"Ошибка инициализации: {ex.Message}";
         }
@@ -79,8 +81,20 @@ public partial class MainWindow : Window, IUiInteraction
         if (_closeRequested) return;
         e.Cancel = true;
         _closeRequested = true;
-        await _viewModel.ShutdownAsync();
-        Close();
+        try
+        {
+            await _viewModel.ShutdownAsync();
+        }
+        catch (Exception ex)
+        {
+            // A session that failed to persist is recoverable on the next start; an exception leaving an
+            // async void handler would abort the process instead of closing the window.
+            _logger.Error("Application shutdown failed", ex, "app");
+        }
+        finally
+        {
+            Close();
+        }
     }
 
     public void Post(Action action) => Dispatcher.UIThread.Post(action);
