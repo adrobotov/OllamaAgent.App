@@ -3,7 +3,7 @@
 План развития Ollama Agent — кроссплатформенного desktop-агента на C#/.NET 10 и Avalonia для локальных моделей Ollama.
 
 Текущая версия: **v0.6.1**
-Текущий статус: **сборка зелёная** (371 тест, 0 ошибок, 0 предупреждений, покрытие домена ~91%). Этапы 0, 1 и 3 закрыты полностью (включая UI-слой); этап 4 закрыт по пунктам 4.3–4.5.
+Текущий статус: **сборка зелёная** (526 unit-тестов + 7 acceptance, 0 ошибок, 0 предупреждений, покрытие домена 95.13%). Этапы 0, 1 и 3 закрыты полностью (включая UI-слой); этап 4 закрыт по пунктам 4.3–4.5.
 
 ## Этап F (гигиена после v0.6.1)
 
@@ -14,6 +14,12 @@
 - Реализован SQLite FTS5-индекс для `project_docs_search` (пункт 4.2).
 - Добавлен `HtmlSanitizer` для безопасной обработки HTML из ответов модели (пункт 4.1).
 - Создан acceptance-проект `tests/OllamaAgent.Acceptance` с 7-шаговым сценарием (пункт 5.1).
+- Acceptance-проект заработал и добавлен в `OllamaAgent.slnx`: `xunit 2.9.3` заменён на `xunit.v3 3.2.2`, потому что `Avalonia.Headless.XUnit` приносит v3-протокол, а адаптер запускал его против v2-сборки. Тесты больше не пишут в реальный `%APPDATA%\OllamaAgent`: `AppPaths` уважает переменную `OLLAMA_AGENT_APPDATA`, а `TestEnvironment` подменяет её временным каталогом.
+- `async void` в `MainWindow` больше не роняет процесс: `InitializeAsync` ловит любые исключения (узкий фильтр их пропускал), `OnClosing` завершает закрытие окна в `finally` даже при ошибке сохранения сессии.
+- Добавлен crash reporter в `Program.cs`: `AppDomain.UnhandledException` и `TaskScheduler.UnobservedTaskException` пишут в `app.ndjson` с категорией `crash`; замок `FileAppLogger` стал статическим, чтобы process-wide и оконный логгер не перебивали друг друга.
+- Fire-and-forget задачи из property-хуков (`OnSearchQueryChanged`, `OnSelectedConversationChanged`, `OnSelectedProjectChanged`) наблюдаются через `LogIfFaulted` — неожиданная ошибка попадает в лог, а не умирает вместе с задачей.
+- Имя модели по умолчанию вынесено в `AgentSettings.DefaultModel` (ранее литерал `"llama3.2"` в четырёх местах).
+- `Microsoft.Data.Sqlite` 9.0.0 → 11.0.0: транзитивная уязвимость `SQLitePCLRaw.lib.e_sqlite3` (GHSA-2m69-gcr7-jv3q) закрыта, подавление `NU1903` удалено, `dotnet list package --vulnerable --include-transitive` пусто. Avalonia 12.1.5 → 12.2.1, Markdig 1.1.2 → 1.6.0, LiveMarkdown.Avalonia(.Math) 2.7.0 → 2.8.0.
 
 ### Волна 2 — функциональность (v0.7.0)
 
@@ -21,7 +27,7 @@
 |---|---|---|---|
 | 4.2 | Индекс документации (SQLite FTS5) вместо линейного скана `project_docs_search`; инкрементальная переиндексация по mtime | `DocumentationIndex.cs`, `AgentTools.cs` | ✅ |
 | 4.1 | Safe-обработка HTML из ответов модели + fallback LaTeX | `HtmlSanitizer.cs` | ✅ |
-| 5.1 | Acceptance-проект на `Avalonia.Headless.XUnit` (7-шаговый сценарий) | `tests/OllamaAgent.Acceptance/` | ⚠️ known issue |
+| 5.1 | Acceptance-проект на `Avalonia.Headless.XUnit` (7-шаговый сценарий) | `tests/OllamaAgent.Acceptance/` | ✅ |
 
 ### Волна 3 — путь к v1.0 (v0.8.0)
 
@@ -34,7 +40,6 @@
 | 5.7 | SECURITY.md, CONTRIBUTING.md | ❌ |
 | 3.2 | DI через `Microsoft.Extensions.DependencyInjection` | ❌ |
 | 5.5 | Подпись артефактов — отложена до решения об инфраструктуре (sigstore/cosign) | ❌ |
-| 5.1 | Acceptance-тесты — проект создан, но не запускается из-за проблемы xunit.v3 runner (тестовый проект OllamaAgent.Tests работает нормально); требует расследования | ⚠️ |
 
 Этап A (v0.5.2): `.codeassistant/` добавлен в `.gitignore`; `ProjectStore` переживает повреждённый `projects.json` (карантин) и исчезнувший рабочий каталог (fallback на текущий); `AgentSettings` возвращает дефолты при ошибке чтения; настройки и проекты пишутся через общий `AtomicFileStore`; `project_analyzer` терпит дубликаты свойств в условных `PropertyGroup`; UI-обработчики логируют ошибки.
 
@@ -82,7 +87,7 @@
 - Списки диалогов, проектов, моделей, инструментов и журнала workflow привязаны к коллекциям VM.
 - Обработчики `Click`/`SelectionChanged` заменены командами (`SendCommand`, `NewChatCommand`, `RetryToolCommand`, …) и привязками `SelectedItem`/`Text`/`IsChecked`.
 - Привязки скомпилированы (`x:CompileBindings="True"`), поэтому имена свойств проверяются на этапе сборки.
-- `MainViewModel` исключён из coverage-gate как UI-оркестрация (нужен Avalonia-хост, ROADMAP 5.1); чистые item-модели покрыты unit-тестами.
+- `MainViewModel` исключён из coverage-gate как UI-оркестрация: строки покрываются acceptance-тестами на `Avalonia.Headless` (пункт 5.1 закрыт), а не unit-тестами; чистые item-модели покрыты unit-тестами.
 - Критерий этапа 3 выполнен: **нет ни одного файла > 400 строк**.
 
 **3.2 DI** и **3.4** (`ToolArgumentParser.argument`) — отложены намеренно.
@@ -99,7 +104,7 @@
 
 ## Текущее состояние
 
-### Что работает на HEAD (`74beb49`)
+### Что работает на HEAD (`3074a0d`)
 
 - Чат с Ollama через streaming API с индикатором токенов и скорости.
 - 24 инструмента: файловая система, процессы, shell/терминал (через allowlist), Git/GitHub (read-only + write с approval), компиляторы, web search, анализатор проекта.
@@ -527,4 +532,4 @@ src/OllamaAgent.App/
 
 ---
 
-*Новые инструменты не следует добавлять до завершения Этапа 0: функциональность растёт быстрее, чем контролируемость риска.*
+*Этап 0 закрыт, поэтому новые инструменты добавляются на общих основаниях — но только вместе с тестами: порогом входа остаются гейты (формат, whitespace, Release-сборка без предупреждений, 526 unit- и 7 acceptance-тестов, coverage-gate 85%).*
