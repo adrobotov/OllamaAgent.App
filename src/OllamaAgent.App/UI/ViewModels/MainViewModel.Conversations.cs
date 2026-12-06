@@ -21,12 +21,13 @@ public sealed partial class MainViewModel
         }
     }
 
-    partial void OnSearchQueryChanged(string value) => _ = LoadConversationListAsync();
+    partial void OnSearchQueryChanged(string value)
+        => LogIfFaulted(LoadConversationListAsync(), "Reloading the conversation list");
 
     partial void OnSelectedConversationChanged(ConversationSummary? value)
     {
         if (value is null || PathsEqual(value.Path, _conversation.ConversationFilePath)) return;
-        _ = OpenConversationAsync(value);
+        LogIfFaulted(OpenConversationAsync(value), $"Opening conversation '{value.DisplayName}'");
     }
 
     private async Task OpenConversationAsync(ConversationSummary summary)

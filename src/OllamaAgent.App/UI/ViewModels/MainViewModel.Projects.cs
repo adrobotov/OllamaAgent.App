@@ -23,7 +23,7 @@ public sealed partial class MainViewModel
     partial void OnSelectedProjectChanged(Project? value)
     {
         if (!_projectSelectionReady || value is null || value.Id == _project.Id) return;
-        _ = SwitchProjectAsync(value);
+        LogIfFaulted(SwitchProjectAsync(value), $"Switching to project '{value.Name}'");
     }
 
     [RelayCommand]
