@@ -4,7 +4,7 @@ namespace OllamaAgent.App;
 
 public sealed record AgentSettings(
     string OllamaEndpoint = OllamaAddress.Default,
-    string Model = "llama3.2",
+    string Model = AgentSettings.DefaultModel,
     int CommandTimeoutSeconds = 30,
     string WorkingDirectory = "",
     int MaxHistoryMessages = 100,
@@ -14,6 +14,9 @@ public sealed record AgentSettings(
 {
     /// <summary>Schema version written by the current build; older files are migrated on load.</summary>
     public const int CurrentSchemaVersion = 2;
+
+    /// <summary>Model selected when the user has not picked one and the settings file names none.</summary>
+    public const string DefaultModel = "llama3.2";
 
     public ToolPolicy ToolPolicy { get; init; } = ToolPolicy ?? new();
 
@@ -45,7 +48,7 @@ public sealed record AgentSettings(
         if (version < 2)
         {
             // v1 -> v2: the version field is now persisted, and a legacy empty model falls back to the default.
-            current = current with { Model = string.IsNullOrWhiteSpace(current.Model) ? "llama3.2" : current.Model };
+            current = current with { Model = string.IsNullOrWhiteSpace(current.Model) ? DefaultModel : current.Model };
         }
 
         return current with { SchemaVersion = CurrentSchemaVersion };

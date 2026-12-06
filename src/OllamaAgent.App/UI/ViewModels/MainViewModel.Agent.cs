@@ -27,7 +27,7 @@ public sealed partial class MainViewModel
         {
             var enabledTools = Tools.Where(x => x.IsChecked).Select(x => x.Name).ToArray();
             var answer = await ExecuteAgentRunAsync(cancellationToken =>
-                _agent.RunAsync(SelectedModel ?? "llama3.2", _conversation.History, enabledTools, cancellationToken));
+                _agent.RunAsync(SelectedModel ?? AgentSettings.DefaultModel, _conversation.History, enabledTools, cancellationToken));
             ResetStreamingCard();
             await AddMessageAsync(new(MessageRole.Assistant, answer, DateTimeOffset.Now));
         }
@@ -161,7 +161,7 @@ public sealed partial class MainViewModel
         {
             var answer = await ExecuteAgentRunAsync(cancellationToken =>
                 _agent.RetryToolAndContinueAsync(
-                    SelectedModel ?? "llama3.2",
+                    SelectedModel ?? AgentSettings.DefaultModel,
                     _conversation.History,
                     new ChatToolCall(card.CallId, card.Name, card.Arguments),
                     cancellationToken));
