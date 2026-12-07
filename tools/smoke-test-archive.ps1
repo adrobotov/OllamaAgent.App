@@ -1,37 +1,49 @@
-[CmdletBinding()]
 param(
-    [Parameter(Mandatory = true)]
     [string]$ArchivePath,
-    [Parameter(Mandatory = true)]
     [string]$ExpectedChecksumPath,
     [string]$Runtime = ""
 )
 
 $ErrorActionPreference = "Stop"
 
+if (-not $ArchivePath) {
+    Write-Error "ArchivePath is required"
+    exit 1
+}
+
 if (-not (Test-Path $ArchivePath)) {
-    throw "Archive not found: $ArchivePath"
+    Write-Error "Archive not found: $ArchivePath"
+    exit 1
+}
+
+if (-not $ExpectedChecksumPath) {
+    Write-Error "ExpectedChecksumPath is required"
+    exit 1
 }
 
 if (-not (Test-Path $ExpectedChecksumPath)) {
-    throw "Checksum file not found: $ExpectedChecksumPath"
+    Write-Error "Checksum file not found: $ExpectedChecksumPath"
+    exit 1
 }
 
-# Verify checksum if possible
-if (Get-Command Get-FileHash -ErrorAction SilentlyContinue) {
-    $actualHash = (Get-FileHash -Path $ArchivePath -Algorithm SHA256).Hash.ToLowerInvariant()
-    $expectedHash = (Get-Content $ExpectedChecksumPath -Raw).Trim().ToLowerInvariant()
-    
-    # Extract just the hash from the checksum file (format: "hash  filename")
-    if ($expectedHash -match '^([a-f0-9]{64})') {
-        $expectedHash = $Matches[1]
-    }
-    
-    if ($actualHash -ne $expectedHash) {
-        throw "Checksum mismatch for $ArchivePath"
-    }
-    Write-Host "Checksum verified: $ArchivePath"
+# Verify checksum
+$actualHash = (Get-FileHash -Path $ArchivePath -Algorithm SHA256).Hash.ToLowerInvariant()
+$checksumContent = (Get-Content $ExpectedChecksumPath -Raw).Trim().ToLowerInvariant()
+
+# Extract hash from checksum file (format: "hash  filename" or just "hash")
+if ($checksumContent -match '^([a-f0-9]{64})') {
+    $expectedHash = $Matches[1]
+} else {
+    Write-Error "Could not parse checksum from: $ExpectedChecksumPath"
+    exit 1
 }
+
+if ($actualHash -ne $expectedHash) {
+    Write-Error "Checksum mismatch for $ArchivePath"
+    exit 1
+}
+
+Write-Host "Checksum verified: $ArchivePath"
 
 # Extract archive
 $extractPath = Join-Path ([System.IO.Path]::GetTempPath()) "OllamaAgent-smoke-$([System.Guid]::NewGuid().ToString('N'))"
@@ -43,16 +55,18 @@ try {
     } elseif ($ArchivePath -like "*.tar.gz") {
         tar -xzf $ArchivePath -C $extractPath
     } else {
-        throw "Unsupported archive format: $ArchivePath"
+        Write-Error "Unsupported archive format: $ArchivePath"
+        exit 1
     }
 
     # Verify main assembly exists
     $mainDll = Join-Path $extractPath "OllamaAgent.App.dll"
     if (-not (Test-Path $mainDll)) {
-        throw "Main assembly not found in archive: $mainDll"
+        Write-Error "Main assembly not found in archive: $mainDll"
+        exit 1
     }
 
-    # Verify version file or assembly version
+    # Verify version
     $assembly = [System.Reflection.AssemblyName]::GetAssemblyName($mainDll)
     Write-Host "Smoke test passed: $($assembly.Name) v$($assembly.Version)"
 
@@ -66,7 +80,8 @@ try {
     foreach ($file in $requiredFiles) {
         $filePath = Join-Path $extractPath $file
         if (-not (Test-Path $filePath)) {
-            throw "Required file missing from archive: $file"
+            Write-Error "Required file missing from archive: $file"
+            exit 1
         }
     }
 
