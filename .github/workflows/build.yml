@@ -31,5 +31,8 @@ jobs:
       - name: Check whitespace
         run: git diff --check
 
+      - name: Dependency vulnerability scan
+        run: sh tools/security-audit.sh OllamaAgent.slnx
+
       - name: Build
         run: dotnet build OllamaAgent.slnx --configuration Release --no-restore

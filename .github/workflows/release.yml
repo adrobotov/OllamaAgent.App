@@ -84,11 +84,22 @@ jobs:
         shell: bash
         run: sha256sum "${{ matrix.archive }}" > "${{ matrix.archive }}.sha256"
 
+      - name: Smoke test archive
+        shell: pwsh
+        run: pwsh -NoProfile -File tools/smoke-test-archive.ps1 -ArchivePath "${{ matrix.archive }}" -ExpectedChecksumPath "${{ matrix.archive }}.sha256" -Runtime "${{ matrix.runtime }}"
+
+      - name: Generate SBOM
+        shell: pwsh
+        run: pwsh -NoProfile -File tools/generate-sbom.ps1 -Project src/OllamaAgent.App/OllamaAgent.App.csproj -OutputDirectory artifacts/sbom -Format Json
+
       - name: Upload artifact
         uses: actions/upload-artifact@v5
         with:
           name: OllamaAgent-${{ matrix.runtime }}
-          path: ${{ matrix.archive }}*
+          path: |
+            ${{ matrix.archive }}
+            ${{ matrix.archive }}.sha256
+            artifacts/sbom/*
 
   create-release:
     needs: publish

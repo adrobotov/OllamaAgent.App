@@ -31,6 +31,9 @@ jobs:
       - name: Check whitespace
         run: git diff --check
 
+      - name: Dependency vulnerability scan
+        run: sh tools/security-audit.sh OllamaAgent.slnx
+
       - name: Test
         run: >-
           dotnet test OllamaAgent.slnx
@@ -38,6 +41,7 @@ jobs:
           --no-restore
           --verbosity normal
           --collect:"XPlat Code Coverage"
+          --settings coverlet.runsettings
           --results-directory ./coverage
 
       - name: Coverage gate

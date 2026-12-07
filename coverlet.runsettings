@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Coverage configuration for `dotnet test` with the XPlat Code Coverage collector.
+  Pass it with the settings option pointing at this file.
+
+  On Linux the XPlat collector reads the Avalonia-generated Build_* methods of a
+  compiled XAML view with their raw metadata name, which contains control characters.
+  Cobertura writes that name into an XML attribute and the whole report dies with
+  "'\u0001', hexadecimal value 0x01, is an invalid character", so no
+  coverage.cobertura.xml is produced and the coverage gate fails on a green test run.
+  Generated code is not something we intend to measure anyway.
+-->
+<RunSettings>
+  <DataCollectionRunSettings>
+    <DataCollectors>
+      <DataCollector friendlyName="XPlat code coverage">
+        <Configuration>
+          <Format>cobertura</Format>
+          <!-- The compiled XAML view emits nested Build_* methods whose metadata name
+               carries control characters; drop the whole generated type before Cobertura
+               serialises it. MainWindow and its nested types are already outside the gate. -->
+          <Exclude>[OllamaAgent.App]OllamaAgent.App.MainWindow*</Exclude>
+        </Configuration>
+      </DataCollector>
+    </DataCollectors>
+  </DataCollectionRunSettings>
+</RunSettings>
