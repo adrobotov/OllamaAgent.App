@@ -17,6 +17,8 @@
     <PackageReference Include="Avalonia.Desktop" Version="12.2.1" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />
     <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.1" />
+    <!-- Markdig is used transitively by LiveMarkdown.Avalonia; pinned explicitly so a Livemarkdown update
+         cannot silently downgrade the parser the UI renders with. -->
     <PackageReference Include="Markdig" Version="1.6.0" />
     <PackageReference Include="LiveMarkdown.Avalonia" Version="2.8.0" />
     <PackageReference Include="LiveMarkdown.Avalonia.Math" Version="2.8.0" />
@@ -25,6 +27,7 @@
       <PrivateAssets Condition="'$(Configuration)' != 'Debug'">All</PrivateAssets>
     </PackageReference>
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.1" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0" />
     <PackageReference Include="AngleSharp" Version="1.11.0" />
   </ItemGroup>

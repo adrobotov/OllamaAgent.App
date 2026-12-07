@@ -6,6 +6,7 @@ using Avalonia.Media;
 using Avalonia.Layout;
 using Avalonia.Threading;
 using Avalonia.Platform.Storage;
+using Microsoft.Extensions.DependencyInjection;
 using OllamaAgent.App.UI.ViewModels;
 
 namespace OllamaAgent.App;
@@ -26,11 +27,13 @@ public partial class MainWindow : Window, IUiInteraction
     public MainWindow()
     {
         InitializeComponent();
-        _logger = new FileAppLogger(AppPaths.LogPath);
         _approvalPrompt = new UiToolApproval(this);
         _planApproval = new UiPlanApproval(this);
-        var httpClientProvider = new HttpClientProvider();
-        _viewModel = new MainViewModel(_logger, new AgentRuntimeFactory(httpClientProvider, _logger), this, httpClientProvider);
+        var services = new ServiceCollection();
+        services.AddAgentServices(this);
+        var provider = services.BuildServiceProvider();
+        _logger = provider.GetRequiredService<IAppLogger>();
+        _viewModel = provider.GetRequiredService<MainViewModel>();
         DataContext = _viewModel;
         // Auto-scroll stays disabled while the saved session is being restored so the stored offset wins.
         _viewModel.ScrollToEndRequested += (_, _) => { if (_sessionRestored) MessagesScroll.ScrollToEnd(); };
