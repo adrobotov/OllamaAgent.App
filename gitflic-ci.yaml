@@ -156,11 +156,11 @@ release_notes:
         if [ -n "${previous}" ]; then
           echo "### Изменения с ${previous}"
           echo ""
-          git log --no-merges --pretty=format:'- %s (%h)' "${previous}..${CI_COMMIT_TAG}"
+          sh tools/generate-changelog.sh "${previous}" "${CI_COMMIT_TAG}"
         else
           echo "### Изменения"
           echo ""
-          git log --no-merges --pretty=format:'- %s (%h)' "${CI_COMMIT_TAG}"
+          sh tools/generate-changelog.sh "" "${CI_COMMIT_TAG}"
         fi
         echo ""
       } > release_notes.md

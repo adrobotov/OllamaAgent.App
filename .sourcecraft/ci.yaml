@@ -76,12 +76,15 @@ workflows:
               - |
                 set -eu
                 apt-get update && apt-get install -y --no-install-recommends curl ca-certificates
+                git fetch --tags --unshallow 2>/dev/null || git fetch --tags || true
+                previous=$(git describe --tags --abbrev=0 --match 'v*' "${SOURCECRAFT_COMMIT_REF_NAME}^" 2>/dev/null || true)
+                changelog=$(sh tools/generate-changelog.sh "$previous" "$SOURCECRAFT_COMMIT_REF_NAME" 2>/dev/null || echo "Release $SOURCECRAFT_COMMIT_REF_NAME")
                 api="https://api.sourcecraft.tech/repos/alexdrobotov/ollamaagent-app/releases"
                 curl --fail --silent --show-error \
                   --request POST \
                   --header "Authorization: Bearer $SOURCECRAFT_TOKEN" \
                   --header "Content-Type: application/json" \
-                  --data "{\"tag\":\"$SOURCECRAFT_COMMIT_REF_NAME\",\"title\":\"OllamaAgent $SOURCECRAFT_COMMIT_REF_NAME\",\"release_notes\":\"Release $SOURCECRAFT_COMMIT_REF_NAME\",\"publish\":true}" \
+                  --data "{\"tag\":\"$SOURCECRAFT_COMMIT_REF_NAME\",\"title\":\"OllamaAgent $SOURCECRAFT_COMMIT_REF_NAME\",\"release_notes\":\"$changelog\",\"publish\":true}" \
                   "$api"
               - |
                 set -eu
