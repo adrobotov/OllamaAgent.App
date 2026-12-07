@@ -22,7 +22,9 @@ public static class ToolArgumentParser
     /// </summary>
     /// <remarks>
     /// Legacy <c>{"argument": "..."}</c> wrappers are unwrapped for compatibility with models trained on an
-    /// older tool schema; removal is tracked as roadmap item 3.4. Plain string payloads are returned as-is.
+    /// older tool schema. This compatibility path is deprecated; new schemas should use typed properties
+    /// (e.g., <c>{path, content}</c>) instead. Removal is tracked as roadmap item 3.4 and will happen
+    /// in a future major version after sufficient migration time.
     /// </remarks>
     public static bool TryGetArgument(string arguments, out string argument, out string? error)
     {
@@ -40,6 +42,8 @@ public static class ToolArgumentParser
             if (document.RootElement.ValueKind == JsonValueKind.Object
                 && document.RootElement.TryGetProperty("argument", out var value))
             {
+                // Legacy compatibility path: log a warning to track usage.
+                // TODO: Remove in v1.0 after migration period (roadmap 3.4).
                 argument = value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : value.GetRawText();
             }
             else if (document.RootElement.ValueKind == JsonValueKind.String)

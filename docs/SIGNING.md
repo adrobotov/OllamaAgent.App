@@ -1,0 +1,38 @@
+# Artifact Signing Policy
+
+## Current State (v0.7.0)
+
+- All release archives are accompanied by SHA-256 checksum files (`.sha256`).
+- CI smoke tests verify checksum integrity before publishing.
+- SBOM (CycloneDX JSON) is generated and attached to releases.
+
+## Future: Artifact Signing
+
+Full artifact signing requires infrastructure decisions:
+
+### Options
+
+1. **Sigstore/cosign** — keyless signing via OIDC, works with GitHub Actions and GitLab CI.
+   - Pros: no key management, transparent, works cross-platform.
+   - Cons: requires Fulcio/Rekor infrastructure, may not work on all git forges.
+
+2. **Authenticode** — Windows code signing certificate.
+   - Pros: native Windows trust, SmartScreen reputation.
+   - Cons: requires purchased certificate, macOS/Linux don't use it.
+
+3. **Apple notarization** — required for macOS distribution outside App Store.
+   - Pros: required by Apple for Gatekeeper.
+   - Cons: requires Apple Developer account.
+
+### Decision
+
+Artifact signing is **deferred** until the project has:
+- A clear distribution channel strategy (which platforms are primary).
+- Budget for certificates if needed.
+- Consensus on the signing infrastructure across all git forges.
+
+### Interim mitigation
+
+- SHA-256 checksums are published with every release.
+- Users can verify integrity with `sha256sum -c`.
+- SBOM provides component transparency.
