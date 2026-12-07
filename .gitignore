@@ -6,6 +6,7 @@
 [Ll]ogs/
 TestResults/
 coverage/
+cov*/
 .artifacts/
 artifacts/
 

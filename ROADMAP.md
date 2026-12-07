@@ -3,7 +3,26 @@
 План развития Ollama Agent — кроссплатформенного desktop-агента на C#/.NET 10 и Avalonia для локальных моделей Ollama.
 
 Текущая версия: **v0.6.1**
-Текущий статус: **сборка зелёная** (526 unit-тестов + 7 acceptance, 0 ошибок, 0 предупреждений, покрытие домена 95.13%). Этапы 0, 1 и 3 закрыты полностью (включая UI-слой); этап 4 закрыт по пунктам 4.3–4.5.
+Текущий статус: рабочая копия содержит незакоммиченные изменения этапа F; acceptance-проект починен в Sprint 1 (7/7), полный прогон гейтов выполняется перед коммитами. Этапы 0, 1 и 3 закрыты полностью (включая UI-слой); этап 4 закрыт по пунктам 4.1–4.5 в рабочем дереве, но ещё не зафиксирован релизом.
+
+## Sprint 1 — стабилизация рабочего дерева
+
+- ✅ `FakeOllamaHandler` больше не добавляет дефолтный ответ в очередь; каждый acceptance-тест явно задаёт ответы.
+- ✅ Acceptance-сценарии изолируют `OLLAMA_AGENT_APPDATA`, поэтому session/project state не перетекает между тестами.
+- ✅ `dotnet test tests/OllamaAgent.Acceptance/OllamaAgent.Acceptance.csproj --configuration Release` → 7/7 зелёных.
+- ✅ Полный прогон гейтов: format, whitespace, Release build, все тесты, vulnerable packages.
+- ⏳ Разбить незакоммиченный diff на атомарные коммиты.
+
+## Sprint 2 — CI hardening и документация
+
+- ✅ Dependency vulnerability scan в CI (GitHub, GitLab, GitFlic, SourceCraft)
+- ✅ SBOM (CycloneDX) генерация в релизных пайплайнах
+- ✅ Smoke test опубликованных архивов (checksum verification, assembly validation)
+- ✅ SECURITY.md и CONTRIBUTING.md созданы
+- ✅ Все CI-пайплайны синхронизированы: vulnerability scan в verify, smoke+SBOM в publish
+- ⏳ Авто-changelog из conventional commits (отложено)
+- ⏳ DI через Microsoft.Extensions.DependencyInjection (отложено)
+- ⏳ Подпись артефактов (отложено до решения об инфраструктуре)
 
 ## Этап F (гигиена после v0.6.1)
 
@@ -33,11 +52,11 @@
 
 | # | Задача | Статус |
 |---|---|---|
-| 5.2 | `dotnet audit` в CI | ❌ |
-| 5.4 | SBOM (CycloneDX) | ❌ |
+| 5.2 | `dotnet audit` в CI | ✅ Sprint 2 |
+| 5.4 | SBOM (CycloneDX) | ✅ Sprint 2 |
 | 5.6 | Авто-changelog из conventional commits (унифицировать все платформы) | ❌ |
-| 5.3 | Smoke test опубликованных архивов | ❌ |
-| 5.7 | SECURITY.md, CONTRIBUTING.md | ❌ |
+| 5.3 | Smoke test опубликованных архивов | ✅ Sprint 2 |
+| 5.7 | SECURITY.md, CONTRIBUTING.md | ✅ Sprint 2 |
 | 3.2 | DI через `Microsoft.Extensions.DependencyInjection` | ❌ |
 | 5.5 | Подпись артефактов — отложена до решения об инфраструктуре (sigstore/cosign) | ❌ |
 
