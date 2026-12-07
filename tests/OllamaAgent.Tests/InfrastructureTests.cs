@@ -103,6 +103,33 @@ public sealed class InfrastructureTests
     }
 
     [Fact]
+    public async Task AgentRuntimeFactory_WiresProjectDocumentationIndex()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"ollama-project-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        await File.WriteAllTextAsync(Path.Combine(root, "README.md"), "indexedmarker lives here");
+        try
+        {
+            var project = Project.Create("Indexed", root);
+            var factory = new AgentRuntimeFactory(new RecordingHttpClientProvider(), NullAppLogger.Instance);
+
+            using (var runtime = factory.Create(new AgentSettings(), project, new RecordingApproval(true), new RecordingPlanApproval(true)))
+            {
+                var result = await runtime.Tools.ExecuteAsync("project_docs_search", "{\"query\":\"indexedmarker\"}");
+
+                Assert.True(result.Success, result.Output);
+                Assert.Contains("README.md:1", result.Output);
+            }
+
+            Assert.True(File.Exists(AppPaths.DocsIndexPath(project)));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task AgentRuntime_DisposeDisposesHttpClient()
     {
         var root = Path.Combine(Path.GetTempPath(), $"ollama-project-{Guid.NewGuid():N}");

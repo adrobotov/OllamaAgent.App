@@ -16,6 +16,7 @@ public static class Constants
     public const int MaxProjectEntries = 200;
     public const int MaxDocsSearchResults = 500;
     public const int MaxDocsSearchMatches = 50;
+    public const int MaxIndexedDocumentBytes = 1024 * 1024; // 1 MB per document in the FTS index
     public const int MaxFilesystemListing = 100;
     public const int MaxProcessListing = 200;
     public const int MaxWebSearchTopics = 8;

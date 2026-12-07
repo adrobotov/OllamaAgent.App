@@ -287,7 +287,7 @@ public sealed class AgentTools : IDisposable
             try
             {
                 await EnsureIndexUpToDateAsync(allowed.FullPath, cancellationToken);
-                var matches = _docsIndex.Search(query, 50);
+                var matches = _docsIndex.Search(query, Constants.MaxDocsSearchMatches);
                 return matches.Count == 0
                     ? new(true, "No matching documentation found.")
                     : new(true, string.Join(Environment.NewLine, matches.Select(m => $"{Path.GetRelativePath(allowed.FullPath, m.Path)}:{m.LineNumber}: {m.Line}")));
@@ -304,13 +304,21 @@ public sealed class AgentTools : IDisposable
     private async Task EnsureIndexUpToDateAsync(string root, CancellationToken cancellationToken)
     {
         if (_docsIndex is null) return;
-        var indexed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var current = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var file in ProjectScanner.EnumerateProjectEntries(root, cancellationToken).Where(File.Exists).Where(ProjectScanner.IsDocumentationFile))
         {
             cancellationToken.ThrowIfCancellationRequested();
+            current.Add(file);
             var info = new FileInfo(file);
             var lastWrite = new DateTimeOffset(info.LastWriteTimeUtc, TimeSpan.Zero);
-            if (_docsIndex.IndexFile(file, lastWrite)) indexed.Add(file);
+            _docsIndex.IndexFile(file, lastWrite);
+        }
+
+        // Deleted or renamed files would otherwise stay searchable forever: the index is per project, so
+        // anything absent from the current walk is stale by definition.
+        foreach (var indexedPath in _docsIndex.IndexedPaths())
+        {
+            if (!current.Contains(indexedPath)) _docsIndex.RemoveFile(indexedPath);
         }
     }
 
@@ -377,6 +385,6 @@ public sealed class AgentTools : IDisposable
             : new(false, "No search results found.");
     }
 
-    private static string CleanExternalText(string value)
-        => System.Text.RegularExpressions.Regex.Replace(value, "<[^>]+>", string.Empty).Trim();
+    /// <summary>External text is untrusted: markup is reduced to text instead of being shown as-is.</summary>
+    private static string CleanExternalText(string value) => HtmlSanitizer.ExtractPlainText(value);
 }

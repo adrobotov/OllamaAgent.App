@@ -23,7 +23,8 @@ public sealed class AgentRuntimeFactory(IHttpClientProvider httpClientProvider, 
             commandTimeout: TimeSpan.FromSeconds(settings.CommandTimeoutSeconds),
             policy: policy,
             approval: approval,
-            logger: logger);
+            logger: logger,
+            docsIndex: TryCreateDocsIndex(project));
         var agent = new AgentOrchestrator(ollama, tools, settings.MaxHistoryMessages, planApproval, logger)
         {
             Journal = new WorkflowJournal(AppPaths.WorkflowPath(project))
@@ -31,5 +32,19 @@ public sealed class AgentRuntimeFactory(IHttpClientProvider httpClientProvider, 
 
         logger.Info($"Agent runtime created for project '{project.Name}'", "agent");
         return new AgentRuntime(ollama, tools, agent, http);
+    }
+
+    /// <summary>
+    /// Opens the per-project FTS5 documentation index. A corrupt database or a missing SQLite native library
+    /// must not stop the runtime: <c>project_docs_search</c> falls back to a linear scan when the index is null.
+    /// </summary>
+    private DocumentationIndex? TryCreateDocsIndex(Project project)
+    {
+        try { return new DocumentationIndex(AppPaths.DocsIndexPath(project)); }
+        catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException)
+        {
+            logger.Warning($"Documentation index unavailable for project '{project.Name}', using linear scan: {ex.Message}", "agent");
+            return null;
+        }
     }
 }

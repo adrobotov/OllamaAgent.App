@@ -110,4 +110,59 @@ public sealed class DocumentationIndexTests : IDisposable
         index.Dispose();
         Assert.Throws<ObjectDisposedException>(() => index.IndexFile("x", DateTimeOffset.UtcNow));
     }
+
+    [Fact]
+    public void IndexedPaths_And_Count_ListWhatTheIndexHolds()
+    {
+        var first = CreateTempFile("first document");
+        var second = CreateTempFile("second document");
+        using var index = new DocumentationIndex(_databasePath);
+        index.IndexFile(first, DateTimeOffset.UtcNow);
+        index.IndexFile(second, DateTimeOffset.UtcNow);
+
+        Assert.Equal(2, index.Count);
+        Assert.Equal(new[] { first, second }.OrderBy(p => p).ToArray(), index.IndexedPaths().OrderBy(p => p).ToArray());
+
+        index.RemoveFile(first);
+        Assert.Equal(new[] { second }, index.IndexedPaths());
+    }
+
+    [Fact]
+    public void IndexFile_StoresOnlyTheFirstMegabyteOfALargeDocument()
+    {
+        var padding = new string('x', 8192);
+        var builder = new System.Text.StringBuilder();
+        builder.AppendLine("headmarker line");
+        while (builder.Length <= Constants.MaxIndexedDocumentBytes) builder.AppendLine(padding);
+        builder.AppendLine("tailmarker line");
+        var file = CreateTempFile(builder.ToString());
+        Assert.True(new FileInfo(file).Length > Constants.MaxIndexedDocumentBytes);
+
+        using var index = new DocumentationIndex(_databasePath);
+        index.IndexFile(file, DateTimeOffset.UtcNow);
+
+        Assert.NotEmpty(index.Search("headmarker", 5));
+        Assert.Empty(index.Search("tailmarker", 5));
+    }
+
+    [Fact]
+    public void Search_ZeroLimitReturnsNothingWithoutTouchingTheQuery()
+    {
+        var file = CreateTempFile("keyword here");
+        using var index = new DocumentationIndex(_databasePath);
+        index.IndexFile(file, DateTimeOffset.UtcNow);
+
+        Assert.Empty(index.Search("keyword", 0));
+        Assert.Empty(index.Search("keyword", -1));
+    }
+
+    [Fact]
+    public void Search_CapsTheLimitAtTheDocumentedMaximum()
+    {
+        var file = CreateTempFile(string.Join('\n', Enumerable.Range(1, Constants.MaxDocsSearchMatches + 20).Select(i => $"row {i} keyword")));
+        using var index = new DocumentationIndex(_databasePath);
+        index.IndexFile(file, DateTimeOffset.UtcNow);
+
+        Assert.Equal(Constants.MaxDocsSearchMatches, index.Search("keyword", 10_000).Count);
+    }
 }

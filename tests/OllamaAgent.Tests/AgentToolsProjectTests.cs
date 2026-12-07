@@ -107,6 +107,41 @@ public sealed class AgentToolsProjectTests
     }
 
     [Fact]
+    public async Task AgentTools_ProjectDocsSearchUsesTheIndexAndDropsDeletedFiles()
+    {
+        var directory = Directory.CreateTempSubdirectory("ollama-agent-docs-fts-");
+        var readme = Path.Combine(directory.FullName, "README.md");
+        var dbPath = Path.Combine(Path.GetTempPath(), "ollama-agent-fts-" + Guid.NewGuid().ToString("N") + ".db");
+        var index = new DocumentationIndex(dbPath);
+        var tools = new AgentTools(
+            policy: new ToolPolicy(AllowedDirectories: [directory.FullName]) { WorkingDirectory = directory.FullName },
+            docsIndex: index);
+
+        try
+        {
+            await File.WriteAllTextAsync(readme, "Local notes\nquantumfizz marker line");
+
+            var first = await tools.ExecuteAsync("project_docs_search", "{\"query\":\"quantumfizz\"}");
+            Assert.True(first.Success, first.Output);
+            Assert.Contains("README.md:2", first.Output);
+            Assert.Equal(1, index.Count);
+
+            File.Delete(readme);
+            var second = await tools.ExecuteAsync("project_docs_search", "{\"query\":\"quantumfizz\"}");
+            Assert.True(second.Success, second.Output);
+            Assert.Contains("No matching documentation found", second.Output);
+            Assert.Equal(0, index.Count);
+        }
+        finally
+        {
+            try { index.Dispose(); } catch { }
+            try { tools.Dispose(); } catch { }
+            try { File.Delete(dbPath); } catch { }
+            try { directory.Delete(true); } catch { }
+        }
+    }
+
+    [Fact]
     public async Task AgentTools_ProjectTestRequiresApprovalBeforeExecuting()
     {
         var approval = new RecordingApproval(false);
