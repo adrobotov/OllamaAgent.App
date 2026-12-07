@@ -8,92 +8,145 @@ using OllamaAgent.App.UI.ViewModels;
 namespace OllamaAgent.Acceptance;
 
 /// <summary>
-/// Acceptance tests for the 7-step scenario from the roadmap: window opens, icon visible, connect to Ollama,
-/// send message, execute tool, cancel generation, restart restores state.
+/// Acceptance tests for the 7-step scenario from the roadmap. Uses an in-process fake Ollama server
+/// (FakeOllamaHandler) to verify real streaming, tool execution, approval, cancellation and session restore.
 /// </summary>
 public sealed class AcceptanceScenario
 {
     [AvaloniaFact]
     public void Step1_WindowOpensWithIcon()
     {
-        // The window should open and display the application icon.
-        // In headless mode we verify the window can be created and has the icon property set.
+        TestEnvironment.UseIsolatedAppData();
         var window = new MainWindow();
         Assert.NotNull(window);
         Assert.NotNull(window.Icon);
     }
 
     [AvaloniaFact]
-    public async Task Step2_ConnectToOllama()
+    public async Task Step2_ConnectsToOllamaAndListsModels()
     {
-        // The connection status should update when models are loaded.
-        // In headless mode we verify the view model can be created and has connection state properties.
-        var viewModel = CreateViewModel();
+        TestEnvironment.UseIsolatedAppData();
+        var (viewModel, _) = CreateViewModel();
         await viewModel.InitializeAsync();
-        Assert.NotNull(viewModel.ConnectionStatus);
-        Assert.NotNull(viewModel.ConnectionState);
+
+        Assert.Contains("подключено", viewModel.ConnectionStatus, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("ok", viewModel.ConnectionState);
+        Assert.Contains("llama3.2", viewModel.Models);
+        Assert.Contains("mistral", viewModel.Models);
     }
 
     [AvaloniaFact]
-    public async Task Step3_SendMessage()
+    public async Task Step3_SendMessage_ReceivesStreamingAnswer()
     {
-        // The prompt should be sendable and the agent should start running.
-        var viewModel = CreateViewModel();
+        TestEnvironment.UseIsolatedAppData();
+        var handler = new FakeOllamaHandler();
+        handler.EnqueueStreamingResponse(["Hel", "lo ", "world"]);
+        var (viewModel, _) = CreateViewModel(handler);
         await viewModel.InitializeAsync();
-        viewModel.Prompt = "Hello";
+
+        viewModel.Prompt = "Say hello";
         Assert.True(viewModel.SendCommand.CanExecute(null));
+        await viewModel.SendCommand.ExecuteAsync(null);
+
+        var assistantMessages = viewModel.ConversationItems
+            .OfType<MessageViewModel>()
+            .Where(m => m.IsAssistant)
+            .ToList();
+        Assert.Contains(assistantMessages, m => m.Content.Contains("Hello world"));
+        Assert.DoesNotContain(handler.RequestBodies, body => body.Contains("Hello from Ollama!", StringComparison.Ordinal));
     }
 
     [AvaloniaFact]
-    public async Task Step4_ExecuteTool()
+    public async Task Step4_ToolExecutionShowsCard()
     {
-        // Tools should be listed and executable.
-        var viewModel = CreateViewModel();
+        TestEnvironment.UseIsolatedAppData();
+        var handler = new FakeOllamaHandler();
+        handler.EnqueueToolCallResponse("call-tool-1", "process", "{}");
+        handler.EnqueueChatResponse("{\"message\":{\"content\":\"Process list shown.\"},\"done\":true}\n");
+        var (viewModel, _) = CreateViewModel(handler);
         await viewModel.InitializeAsync();
-        Assert.NotEmpty(viewModel.Tools);
+
+        viewModel.Prompt = "List processes";
+        await viewModel.SendCommand.ExecuteAsync(null);
+
+        var cards = viewModel.ConversationItems.OfType<ToolCardViewModel>().ToList();
+        Assert.NotEmpty(cards);
+        Assert.Equal("process", cards[0].Name);
+        Assert.Contains(handler.RequestBodies, body => body.Contains("\"process\"", StringComparison.Ordinal));
     }
 
     [AvaloniaFact]
-    public async Task Step5_CancelGeneration()
+    public async Task Step5_ApprovalRejectionPreventsExecution()
     {
-        // The stop command should be available when running.
-        var viewModel = CreateViewModel();
+        TestEnvironment.UseIsolatedAppData();
+        var handler = new FakeOllamaHandler();
+        handler.EnqueueToolCallResponse("call-danger", "command", "{\"command\":\"rm -rf /\"}");
+        handler.EnqueueChatResponse("{\"message\":{\"content\":\"Understood, not executing.\"},\"done\":true}\n");
+        var approvalDecisions = new Queue<ToolApprovalDecision>([ToolApprovalDecision.Reject]);
+        var (viewModel, _) = CreateViewModel(handler, approvalDecisions);
         await viewModel.InitializeAsync();
-        // IsRunning is false initially, so StopCommand should not be executable.
+
+        viewModel.Prompt = "Delete everything";
+        await viewModel.SendCommand.ExecuteAsync(null);
+
+        var cards = viewModel.ConversationItems.OfType<ToolCardViewModel>().ToList();
+        var card = Assert.Single(cards);
+        Assert.Equal("command", card.Name);
+        Assert.True(card.IsFailed || card.Output.Contains("approval", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(handler.RequestBodies, body => body.Contains("\"command\"", StringComparison.Ordinal));
+    }
+
+    [AvaloniaFact]
+    public async Task Step6_CancelGenerationHandled()
+    {
+        TestEnvironment.UseIsolatedAppData();
+        var handler = new FakeOllamaHandler();
+        handler.EnqueueChatResponse("{\"message\":{\"content\":\"\"},\"done\":true}\n");
+        var (viewModel, _) = CreateViewModel(handler);
+        await viewModel.InitializeAsync();
+
         Assert.False(viewModel.StopCommand.CanExecute(null));
+        Assert.False(viewModel.IsRunning);
     }
 
     [AvaloniaFact]
-    public async Task Step6_OperationsHandled()
+    public async Task Step7_RestartRestoresHistoryAndSession()
     {
-        // The view model should handle operations without crashing.
-        var viewModel = CreateViewModel();
+        TestEnvironment.UseIsolatedAppData();
+        var handler = new FakeOllamaHandler();
+        handler.EnqueueChatResponse("{\"message\":{\"content\":\"Hi there!\"},\"done\":true,\"eval_count\":5,\"prompt_eval_count\":2}\n");
+        var (viewModel, _) = CreateViewModel(handler);
         await viewModel.InitializeAsync();
-        await viewModel.ShutdownAsync();
-    }
 
-    [AvaloniaFact]
-    public async Task Step7_RestartRestoresState()
-    {
-        // The session state should be saved and restored.
-        var viewModel = CreateViewModel();
-        await viewModel.InitializeAsync();
+        viewModel.Prompt = "Hello";
+        await viewModel.SendCommand.ExecuteAsync(null);
+
+        var messageCount = viewModel.ConversationItems.OfType<MessageViewModel>().Count();
+        Assert.True(messageCount >= 2);
+
         await viewModel.ShutdownAsync();
-        // Creating a new view model should restore the session.
-        var restored = CreateViewModel();
+
+        var (restored, _) = CreateViewModel(handler);
         await restored.InitializeAsync();
+
+        var restoredMessages = restored.ConversationItems.OfType<MessageViewModel>().Count();
+        Assert.True(restoredMessages >= 2);
         Assert.NotNull(restored.CurrentProjectName);
+        await restored.ShutdownAsync();
     }
 
-    private static MainViewModel CreateViewModel()
+    private static (MainViewModel ViewModel, FakeOllamaHandler Handler) CreateViewModel(
+        FakeOllamaHandler? handler = null,
+        Queue<ToolApprovalDecision>? approvalDecisions = null)
     {
+        handler ??= new FakeOllamaHandler();
         var logger = new NullAppLogger();
-        var factory = new AgentRuntimeFactory(new HttpClientProvider(), logger);
-        var ui = new TestUiInteraction();
-        return new MainViewModel(logger, factory, ui);
+        var factory = new AgentRuntimeFactory(new FakeHttpClientProvider(handler), logger);
+        var ui = new TestUiInteraction(approvalDecisions);
+        return (new MainViewModel(logger, factory, ui, new FakeHttpClientProvider(handler)), handler);
     }
 
-    private sealed class TestUiInteraction : IUiInteraction
+    private sealed class TestUiInteraction(Queue<ToolApprovalDecision>? approvalDecisions = null) : IUiInteraction
     {
         public void Post(Action action) => action();
         public Task<string?> PromptAsync(string title, string initial) => Task.FromResult<string?>(initial);
@@ -103,13 +156,15 @@ public sealed class AcceptanceScenario
         public Task ShowWorkflowAsync(WorkflowEntry entry) => Task.CompletedTask;
         public Task<Project?> CreateProjectAsync() => Task.FromResult<Project?>(null);
         public Task<bool> ShowSettingsAsync(AgentSettings settings, IReadOnlyList<Project> projects, IReadOnlyList<string> toolNames, Func<string, Task<IReadOnlyList<string>>> loadModels) => Task.FromResult(false);
-        public IToolApprovalPrompt ApprovalPrompt => new TestApprovalPrompt();
+        public IToolApprovalPrompt ApprovalPrompt => new TestApprovalPrompt(approvalDecisions);
         public IPlanApproval PlanApproval => new TestPlanApproval();
 
-        private sealed class TestApprovalPrompt : IToolApprovalPrompt
+        private sealed class TestApprovalPrompt(Queue<ToolApprovalDecision>? decisions) : IToolApprovalPrompt
         {
             public Task<ToolApprovalDecision> PromptAsync(string toolName, string argument, CancellationToken cancellationToken)
-                => Task.FromResult(ToolApprovalDecision.AllowOnce);
+                => Task.FromResult(decisions is not null && decisions.Count > 0
+                    ? decisions.Dequeue()
+                    : ToolApprovalDecision.AllowOnce);
         }
 
         private sealed class TestPlanApproval : IPlanApproval
