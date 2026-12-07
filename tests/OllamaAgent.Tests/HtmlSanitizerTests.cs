@@ -76,4 +76,65 @@ public sealed class HtmlSanitizerTests
         Assert.Contains("alt=", result);
         Assert.DoesNotContain("width=", result);
     }
+
+    [Fact]
+    public void Sanitize_DeletesScriptAndStyleTogetherWithTheirContent()
+    {
+        var html = "<p>before</p><script>stealCookies()</script><style>body{display:none}</style><p>after</p>";
+
+        var result = HtmlSanitizer.Sanitize(html);
+
+        Assert.DoesNotContain("stealCookies", result, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("display:none", result, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("before", result);
+        Assert.Contains("after", result);
+    }
+
+    [Fact]
+    public void Sanitize_DropsScriptUrlAttributesButKeepsSafeOnes()
+    {
+        var link = HtmlSanitizer.Sanitize("<a href=\"javascript:alert(1)\">click</a>");
+        var image = HtmlSanitizer.Sanitize("<img src=\"data:text/html,<script>1</script>\">");
+        var safe = HtmlSanitizer.Sanitize("<a href=\"https://example.com\">ok</a><img src=\"data:image/png;base64,AAA\">");
+
+        Assert.DoesNotContain("javascript:", link, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("click", link);
+        Assert.DoesNotContain("data:text/html", image, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("https://example.com", safe);
+        Assert.Contains("data:image/png", safe);
+    }
+
+    [Theory]
+    [InlineData("https://example.com", true)]
+    [InlineData("http://example.com", true)]
+    [InlineData("mailto:a@b.c", true)]
+    [InlineData("/relative/path", true)]
+    [InlineData("#anchor", true)]
+    [InlineData("", true)]
+    [InlineData("javascript:alert(1)", false)]
+    [InlineData("JaVaScRiPt:alert(1)", false)]
+    [InlineData("data:text/html,<script>alert(1)</script>", false)]
+    [InlineData("file:///C:/Windows/win.ini", false)]
+    [InlineData("javascript&#58;alert(1)", true)]
+    public void IsSafeUrl_AllowsOnlyHttpHttpsMailtoAndRelative(string url, bool expected)
+        => Assert.Equal(expected, HtmlSanitizer.IsSafeUrl(url));
+
+    [Theory]
+    [InlineData("https://host/img.png", true)]
+    [InlineData("data:image/png;base64,AAA", true)]
+    [InlineData("img/local.png", true)]
+    [InlineData("data:text/html,hi", false)]
+    [InlineData("data:image/svg+xml,<svg onload=alert(1)>", false)]
+    [InlineData("file:///C:/secret.png", false)]
+    [InlineData("javascript:alert(1)", false)]
+    public void IsSafeImageUrl_AllowsHttpHttpsAndDataImages(string url, bool expected)
+        => Assert.Equal(expected, HtmlSanitizer.IsSafeImageUrl(url));
+
+    [Fact]
+    public void ExtractPlainText_RemovesMarkupAndScriptContent()
+    {
+        var text = HtmlSanitizer.ExtractPlainText("Result <b>42</b><script>boom()</script>");
+
+        Assert.Equal("Result 42", text);
+    }
 }

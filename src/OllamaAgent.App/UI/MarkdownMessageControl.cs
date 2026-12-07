@@ -52,7 +52,9 @@ public sealed class MarkdownMessageControl : UserControl
     private void Rebuild()
     {
         _panel.Children.Clear();
-        var markdown = Markdown ?? string.Empty;
+        // Model output is untrusted: unsafe link targets and raw <script>/<style> markup are removed before the
+        // renderer sees them, so a click can never hand the OS a javascript: or file: target.
+        var markdown = MarkdownOutputSanitizer.Sanitize(Markdown);
         _panel.Children.Add(new LiveMarkdown.Avalonia.MarkdownRenderer
         {
             MarkdownBuilder = new ObservableStringBuilder(markdown)
