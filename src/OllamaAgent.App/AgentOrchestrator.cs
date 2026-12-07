@@ -256,8 +256,12 @@ public sealed class AgentOrchestrator(IOllamaClient ollama, AgentTools tools, in
         var maximum = Math.Max(Constants.MinimumHistoryMessages, maxHistoryMessages);
         if (history.Count <= maximum) return history.ToArray();
 
+        // The window is a contiguous tail of the history, so the only way to split a tool exchange is to cut
+        // between an assistant turn that asked for tools and the tool answers that follow it. Walking the
+        // boundary backwards to the start of that turn keeps the pair whole and preserves the context a
+        // forward skip would throw away.
         var start = history.Count - maximum;
-        while (start < history.Count && history[start].Role == MessageRole.Tool) start++;
+        while (start > 0 && !IsSafeWindowStart(history, start)) start--;
 
         var window = history.Skip(start).ToList();
         if (start > 0)
@@ -268,6 +272,17 @@ public sealed class AgentOrchestrator(IOllamaClient ollama, AgentTools tools, in
         }
 
         return window;
+    }
+
+    /// <summary>
+    /// A window may only begin with a message that does not belong to the previous turn: never a tool answer,
+    /// and never the message that follows an assistant turn which asked for tools.
+    /// </summary>
+    private static bool IsSafeWindowStart(IList<ChatMessage> history, int index)
+    {
+        if (history[index].Role == MessageRole.Tool) return false;
+        if (index == 0) return true;
+        return history[index - 1].ToolCalls is not { Count: > 0 };
     }
 
     private static string Summarize(IEnumerable<ChatMessage> messages)
