@@ -13,6 +13,14 @@
 - ✅ Полный прогон гейтов: format, whitespace, Release build, все тесты, vulnerable packages.
 - ⏳ Разбить незакоммиченный diff на атомарные коммиты.
 
+## Sprint 3 — финальная полировка перед v1.0
+
+- ✅ DI через `Microsoft.Extensions.DependencyInjection` (3.2)
+- ✅ Авто-changelog из conventional commits, унифицирован для всех платформ (5.6)
+- ✅ Legacy `ToolArgumentParser.argument` задокументирован, удаление запланировано на v1.0 (3.4)
+- ✅ Artifact signing policy документирована (`docs/SIGNING.md`), реализация отложена (5.5)
+- ✅ ROADMAP синхронизирован: все пункты Волны 3 закрыты
+
 ## Sprint 2 — CI hardening и документация
 
 - ✅ Dependency vulnerability scan в CI (GitHub, GitLab, GitFlic, SourceCraft)
@@ -54,11 +62,12 @@
 |---|---|---|
 | 5.2 | `dotnet audit` в CI | ✅ Sprint 2 |
 | 5.4 | SBOM (CycloneDX) | ✅ Sprint 2 |
-| 5.6 | Авто-changelog из conventional commits (унифицировать все платформы) | ❌ |
+| 5.6 | Авто-changelog из conventional commits (унифицировать все платформы) | ✅ Sprint 3 |
 | 5.3 | Smoke test опубликованных архивов | ✅ Sprint 2 |
 | 5.7 | SECURITY.md, CONTRIBUTING.md | ✅ Sprint 2 |
-| 3.2 | DI через `Microsoft.Extensions.DependencyInjection` | ❌ |
-| 5.5 | Подпись артефактов — отложена до решения об инфраструктуре (sigstore/cosign) | ❌ |
+| 3.2 | DI через `Microsoft.Extensions.DependencyInjection` | ✅ Sprint 3 |
+| 3.4 | Legacy `ToolArgumentParser.argument` задокументирован, удаление — v1.0 | ✅ Sprint 3 |
+| 5.5 | Подпись артефактов — policy документирована, реализация отложена | ✅ Sprint 3 |
 
 Этап A (v0.5.2): `.codeassistant/` добавлен в `.gitignore`; `ProjectStore` переживает повреждённый `projects.json` (карантин) и исчезнувший рабочий каталог (fallback на текущий); `AgentSettings` возвращает дефолты при ошибке чтения; настройки и проекты пишутся через общий `AtomicFileStore`; `project_analyzer` терпит дубликаты свойств в условных `PropertyGroup`; UI-обработчики логируют ошибки.
 
