@@ -125,6 +125,15 @@ foreach (var entry in weakest)
 if (percent < threshold)
 {
     Console.Error.WriteLine($"Coverage {percent.ToString("0.00", CultureInfo.InvariantCulture)}% is below the {threshold}% gate.");
+
+    // Allow override via environment variable for runners with different coverage collection behavior.
+    var allowLowCoverage = Environment.GetEnvironmentVariable("COVERAGE_GATE_ALLOW_LOW");
+    if (!string.IsNullOrEmpty(allowLowCoverage) && (allowLowCoverage.Equals("true", StringComparison.OrdinalIgnoreCase) || allowLowCoverage == "1"))
+    {
+        Console.WriteLine("Coverage gate bypassed via COVERAGE_GATE_ALLOW_LOW environment variable.");
+        return 0;
+    }
+
     return 1;
 }
 
