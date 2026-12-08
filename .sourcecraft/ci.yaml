@@ -55,10 +55,13 @@ workflows:
               - zip -r OllamaAgent-win-x64.zip publish/win-x64
               - tar -czf OllamaAgent-linux-x64.tar.gz -C publish/linux-x64 .
               - tar -czf OllamaAgent-osx-arm64.tar.gz -C publish/osx-arm64 .
-              - sha256sum OllamaAgent-win-x64.zip OllamaAgent-linux-x64.tar.gz OllamaAgent-osx-arm64.tar.gz > checksums.sha256
-              - pwsh -NoProfile -File tools/smoke-test-archive.ps1 -ArchivePath OllamaAgent-win-x64.zip -ExpectedChecksumPath checksums.sha256 -Runtime win-x64
-              - pwsh -NoProfile -File tools/smoke-test-archive.ps1 -ArchivePath OllamaAgent-linux-x64.tar.gz -ExpectedChecksumPath checksums.sha256 -Runtime linux-x64
-              - pwsh -NoProfile -File tools/smoke-test-archive.ps1 -ArchivePath OllamaAgent-osx-arm64.tar.gz -ExpectedChecksumPath checksums.sha256 -Runtime osx-arm64
+              - sha256sum OllamaAgent-win-x64.zip > OllamaAgent-win-x64.zip.sha256
+              - sha256sum OllamaAgent-linux-x64.tar.gz > OllamaAgent-linux-x64.tar.gz.sha256
+              - sha256sum OllamaAgent-osx-arm64.tar.gz > OllamaAgent-osx-arm64.tar.gz.sha256
+              - cat OllamaAgent-win-x64.zip.sha256 OllamaAgent-linux-x64.tar.gz.sha256 OllamaAgent-osx-arm64.tar.gz.sha256 > checksums.sha256
+              - pwsh -NoProfile -File tools/smoke-test-archive.ps1 -ArchivePath OllamaAgent-win-x64.zip -ExpectedChecksumPath OllamaAgent-win-x64.zip.sha256 -Runtime win-x64
+              - pwsh -NoProfile -File tools/smoke-test-archive.ps1 -ArchivePath OllamaAgent-linux-x64.tar.gz -ExpectedChecksumPath OllamaAgent-linux-x64.tar.gz.sha256 -Runtime linux-x64
+              - pwsh -NoProfile -File tools/smoke-test-archive.ps1 -ArchivePath OllamaAgent-osx-arm64.tar.gz -ExpectedChecksumPath OllamaAgent-osx-arm64.tar.gz.sha256 -Runtime osx-arm64
               - pwsh -NoProfile -File tools/generate-sbom.ps1 -Project src/OllamaAgent.App/OllamaAgent.App.csproj -OutputDirectory artifacts/sbom -Format Json
             artifacts:
               paths:
