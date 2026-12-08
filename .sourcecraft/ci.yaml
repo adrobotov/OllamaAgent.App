@@ -72,22 +72,27 @@ workflows:
                 - OllamaAgent-osx-arm64.tar.gz
                 - OllamaAgent-osx-arm64.tar.gz.sha256
                 - checksums.sha256
-                - artifacts/sbom/*
           - name: publish-release
             image: mcr.microsoft.com/dotnet/sdk:10.0
             script:
               - |
                 set -eu
-                apt-get update && apt-get install -y --no-install-recommends curl ca-certificates
+                apt-get update && apt-get install -y --no-install-recommends curl ca-certificates jq
                 git fetch --tags --unshallow 2>/dev/null || git fetch --tags || true
                 previous=$(git describe --tags --abbrev=0 --match 'v*' "${SOURCECRAFT_COMMIT_REF_NAME}^" 2>/dev/null || true)
                 changelog=$(sh tools/generate-changelog.sh "$previous" "$SOURCECRAFT_COMMIT_REF_NAME" 2>/dev/null || echo "Release $SOURCECRAFT_COMMIT_REF_NAME")
                 api="https://api.sourcecraft.tech/repos/alexdrobotov/ollamaagent-app/releases"
+                # Use jq to safely escape the changelog into JSON
+                payload=$(jq -n \
+                  --arg tag "$SOURCECRAFT_COMMIT_REF_NAME" \
+                  --arg title "OllamaAgent $SOURCECRAFT_COMMIT_REF_NAME" \
+                  --arg notes "$changelog" \
+                  '{tag: $tag, title: $title, release_notes: $notes, publish: true}')
                 curl --fail --silent --show-error \
                   --request POST \
                   --header "Authorization: Bearer $SOURCECRAFT_TOKEN" \
                   --header "Content-Type: application/json" \
-                  --data "{\"tag\":\"$SOURCECRAFT_COMMIT_REF_NAME\",\"title\":\"OllamaAgent $SOURCECRAFT_COMMIT_REF_NAME\",\"release_notes\":\"$changelog\",\"publish\":true}" \
+                  --data "$payload" \
                   "$api"
               - |
                 set -eu
