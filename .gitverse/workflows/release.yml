@@ -1,0 +1,70 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Publish all platforms
+        run: |
+          dotnet publish src/OllamaAgent.App/OllamaAgent.App.csproj --configuration Release --runtime win-x64 --self-contained true --output publish/win-x64 -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+          dotnet publish src/OllamaAgent.App/OllamaAgent.App.csproj --configuration Release --runtime linux-x64 --self-contained true --output publish/linux-x64 -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+          dotnet publish src/OllamaAgent.App/OllamaAgent.App.csproj --configuration Release --runtime linux-arm64 --self-contained true --output publish/linux-arm64 -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+          dotnet publish src/OllamaAgent.App/OllamaAgent.App.csproj --configuration Release --runtime osx-arm64 --self-contained true --output publish/osx-arm64 -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+          dotnet publish src/OllamaAgent.App/OllamaAgent.App.csproj --configuration Release --runtime osx-x64 --self-contained true --output publish/osx-x64 -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+
+      - name: Package
+        run: |
+          apt-get update && apt-get install -y --no-install-recommends zip
+          cd publish/win-x64 && zip -r ../../OllamaAgent-win-x64.zip . && cd ../..
+          cd publish/linux-x64 && tar -czf ../../OllamaAgent-linux-x64.tar.gz . && cd ../..
+          cd publish/linux-arm64 && tar -czf ../../OllamaAgent-linux-arm64.tar.gz . && cd ../..
+          cd publish/osx-arm64 && tar -czf ../../OllamaAgent-osx-arm64.tar.gz . && cd ../..
+          cd publish/osx-x64 && tar -czf ../../OllamaAgent-osx-x64.tar.gz . && cd ../..
+
+      - name: Generate checksums
+        run: |
+          sha256sum OllamaAgent-win-x64.zip > OllamaAgent-win-x64.zip.sha256
+          sha256sum OllamaAgent-linux-x64.tar.gz > OllamaAgent-linux-x64.tar.gz.sha256
+          sha256sum OllamaAgent-linux-arm64.tar.gz > OllamaAgent-linux-arm64.tar.gz.sha256
+          sha256sum OllamaAgent-osx-arm64.tar.gz > OllamaAgent-osx-arm64.tar.gz.sha256
+          sha256sum OllamaAgent-osx-x64.tar.gz > OllamaAgent-osx-x64.tar.gz.sha256
+
+      - name: Create release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create ${{ github.ref_name }} \
+            OllamaAgent-win-x64.zip OllamaAgent-win-x64.zip.sha256 \
+            OllamaAgent-linux-x64.tar.gz OllamaAgent-linux-x64.tar.gz.sha256 \
+            OllamaAgent-linux-arm64.tar.gz OllamaAgent-linux-arm64.tar.gz.sha256 \
+            OllamaAgent-osx-arm64.tar.gz OllamaAgent-osx-arm64.tar.gz.sha256 \
+            OllamaAgent-osx-x64.tar.gz OllamaAgent-osx-x64.tar.gz.sha256 \
+            --title "Ollama Agent ${{ github.ref_name }}" \
+            --notes-file release_notes.md || true
+
+      - name: Generate changelog
+        run: |
+          previous=$(git describe --tags --abbrev=0 --match 'v*' "${{ github.ref_name }}^" 2>/dev/null || true)
+          if [ -n "$previous" ]; then
+            echo "### Changes since $previous" > release_notes.md
+            echo "" >> release_notes.md
+            git log --no-merges --pretty=format:'- %s (%h)' "$previous..${{ github.ref_name }}" >> release_notes.md
+          else
+            echo "### Changes" > release_notes.md
+            echo "" >> release_notes.md
+            git log --no-merges --pretty=format:'- %s (%h)' "${{ github.ref_name }}" >> release_notes.md
+          fi
