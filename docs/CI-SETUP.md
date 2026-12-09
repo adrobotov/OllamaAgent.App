@@ -30,6 +30,25 @@ GitVerse использует GitHub-совместимый формат workflo
     release.yml
 ```
 
+### Секреты
+
+Релизный workflow `.gitverse/workflows/release.yml` создаёт релиз через
+[Public API](https://gitverse.ru/docs/developers/public-api/releases)
+(`https://api.gitverse.ru/repos/{owner}/{repo}/releases`) и требует секрет
+`GITVERSE_API_KEY` с правами **Репозитории → Запись**:
+
+1. **Настройки** → **Секреты и переменные** → **Секреты** → **Добавить**.
+2. Имя — `GITVERSE_API_KEY`, значение — токен из **Настройки профиля** → **Управление токенами**.
+
+Без секрета шаг создания релиза падает с сообщением
+`Secret GITVERSE_API_KEY is not set for this repository`.
+
+Ограничения облачного раннера, на которые рассчитан workflow: 30 минут на job,
+отсутствие кеша и Docker. Поэтому пять платформ публикуются в одном job, а не через
+matrix: перенос ~400 МБ архивов между job'ами упирается в квоту артефактов 500 МБ.
+Контрольные суммы отгружаются файлом `SHA256SUMS.txt`, потому что расширение `.sha256`
+не входит в список допустимых форматов ассетов релиза.
+
 ## GitFlic
 
 GitFlic использует файл `gitflic-ci.yaml` в корне репозитория.

@@ -1,15 +1,54 @@
 name: Release
 
+# Publishes five self-contained archives and creates a GitVerse release on a version tag.
+#
+# Behaviour this workflow relies on (https://gitverse.ru/docs/):
+#   * workflows live in .gitverse/workflows/ and use GitHub Actions syntax
+#     (/docs/cicd/docs/workflow);
+#   * cloud runners are single ubuntu-24.04 containers with a 30 minute cap per job,
+#     no cache and no Docker socket (/docs/cicd/docs/runners/cloud-hosted), so all five
+#     platforms are cross-published inside one job instead of a matrix: passing ~400 MB of
+#     archives between jobs would eat the 500 MB artifact quota (/docs/cicd/docs/limits);
+#   * the default job timeout on a cloud runner is 15 minutes, hence the explicit cap;
+#   * the expression context is `gitverse.*` (/docs/cicd/docs/context);
+#   * releases are created through the Public API (/docs/developers/public-api/releases):
+#     `Authorization: Bearer <token>`, `Accept: application/vnd.gitverse.object+json`,
+#     assets uploaded as multipart `attachment` with the file name in `?name=`;
+#   * the allowed asset formats do not include `.sha256`, so checksums ship as SHA256SUMS.txt.
+#
+# Requires the repository secret GITVERSE_API_KEY with Repository write access.
+
 on:
   push:
     tags:
       - 'v*'
 
 jobs:
-  release:
+  verify-version:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+
     steps:
-      - uses: actions/checkout@v5
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Check version matches tag
+        run: |
+          set -eu
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props | head -n1)
+          if [ "v${version}" != "${{ gitverse.ref_name }}" ]; then
+            echo "Tag ${{ gitverse.ref_name }} does not match project version v${version}" >&2
+            exit 1
+          fi
+
+  release:
+    needs: verify-version
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
@@ -18,53 +57,128 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
+      - name: Install packaging tools
+        run: |
+          set -eu
+          if [ "$(id -u)" -eq 0 ]; then
+            apt-get update
+            apt-get install -y --no-install-recommends zip jq
+          else
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends zip jq
+          fi
+
       - name: Publish all platforms
         run: |
-          dotnet publish src/OllamaAgent.App/OllamaAgent.App.csproj --configuration Release --runtime win-x64 --self-contained true --output publish/win-x64 -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
-          dotnet publish src/OllamaAgent.App/OllamaAgent.App.csproj --configuration Release --runtime linux-x64 --self-contained true --output publish/linux-x64 -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
-          dotnet publish src/OllamaAgent.App/OllamaAgent.App.csproj --configuration Release --runtime linux-arm64 --self-contained true --output publish/linux-arm64 -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
-          dotnet publish src/OllamaAgent.App/OllamaAgent.App.csproj --configuration Release --runtime osx-arm64 --self-contained true --output publish/osx-arm64 -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
-          dotnet publish src/OllamaAgent.App/OllamaAgent.App.csproj --configuration Release --runtime osx-x64 --self-contained true --output publish/osx-x64 -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+          set -eu
+          for runtime in win-x64 linux-x64 linux-arm64 osx-arm64 osx-x64; do
+            echo "Publishing ${runtime}"
+            dotnet publish src/OllamaAgent.App/OllamaAgent.App.csproj \
+              --configuration Release \
+              --runtime "${runtime}" \
+              --self-contained true \
+              --output "publish/${runtime}" \
+              -p:PublishSingleFile=true \
+              -p:IncludeNativeLibrariesForSelfExtract=true
+          done
 
       - name: Package
         run: |
-          apt-get update && apt-get install -y --no-install-recommends zip
-          cd publish/win-x64 && zip -r ../../OllamaAgent-win-x64.zip . && cd ../..
-          cd publish/linux-x64 && tar -czf ../../OllamaAgent-linux-x64.tar.gz . && cd ../..
-          cd publish/linux-arm64 && tar -czf ../../OllamaAgent-linux-arm64.tar.gz . && cd ../..
-          cd publish/osx-arm64 && tar -czf ../../OllamaAgent-osx-arm64.tar.gz . && cd ../..
-          cd publish/osx-x64 && tar -czf ../../OllamaAgent-osx-x64.tar.gz . && cd ../..
+          set -eu
+          ( cd publish/win-x64 && zip -rq ../../OllamaAgent-win-x64.zip . )
+          for runtime in linux-x64 linux-arm64 osx-arm64 osx-x64; do
+            tar -czf "OllamaAgent-${runtime}.tar.gz" -C "publish/${runtime}" .
+          done
+          ls -l OllamaAgent-*
 
       - name: Generate checksums
         run: |
-          sha256sum OllamaAgent-win-x64.zip > OllamaAgent-win-x64.zip.sha256
-          sha256sum OllamaAgent-linux-x64.tar.gz > OllamaAgent-linux-x64.tar.gz.sha256
-          sha256sum OllamaAgent-linux-arm64.tar.gz > OllamaAgent-linux-arm64.tar.gz.sha256
-          sha256sum OllamaAgent-osx-arm64.tar.gz > OllamaAgent-osx-arm64.tar.gz.sha256
-          sha256sum OllamaAgent-osx-x64.tar.gz > OllamaAgent-osx-x64.tar.gz.sha256
+          set -eu
+          sha256sum OllamaAgent-*.zip OllamaAgent-*.tar.gz > SHA256SUMS.txt
+          cat SHA256SUMS.txt
 
-      - name: Create release
+      - name: Generate release notes
+        run: |
+          set -eu
+          previous=$(git describe --tags --abbrev=0 --match 'v*' "${{ gitverse.ref_name }}^" 2>/dev/null || true)
+          {
+            echo "## Ollama Agent ${{ gitverse.ref_name }}"
+            echo ""
+            echo "Self-contained сборки: Windows (x64), Linux (x64/ARM64), macOS (ARM64/x64)."
+            echo "Контрольные суммы SHA-256 приложены файлом \`SHA256SUMS.txt\`."
+            echo ""
+            if [ -n "${previous}" ]; then
+              echo "### Изменения с ${previous}"
+              echo ""
+              sh tools/generate-changelog.sh "${previous}" "${{ gitverse.ref_name }}"
+            else
+              echo "### Изменения"
+              echo ""
+              sh tools/generate-changelog.sh "" "${{ gitverse.ref_name }}"
+            fi
+          } > release_notes.md
+          cat release_notes.md
+
+      - name: Create release and upload assets
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITVERSE_TOKEN: ${{ secrets.GITVERSE_API_KEY }}
         run: |
-          gh release create ${{ github.ref_name }} \
-            OllamaAgent-win-x64.zip OllamaAgent-win-x64.zip.sha256 \
-            OllamaAgent-linux-x64.tar.gz OllamaAgent-linux-x64.tar.gz.sha256 \
-            OllamaAgent-linux-arm64.tar.gz OllamaAgent-linux-arm64.tar.gz.sha256 \
-            OllamaAgent-osx-arm64.tar.gz OllamaAgent-osx-arm64.tar.gz.sha256 \
-            OllamaAgent-osx-x64.tar.gz OllamaAgent-osx-x64.tar.gz.sha256 \
-            --title "Ollama Agent ${{ github.ref_name }}" \
-            --notes-file release_notes.md || true
+          set -eu
+          repository="${{ gitverse.repository }}"
+          tag="${{ gitverse.ref_name }}"
 
-      - name: Generate changelog
-        run: |
-          previous=$(git describe --tags --abbrev=0 --match 'v*' "${{ github.ref_name }}^" 2>/dev/null || true)
-          if [ -n "$previous" ]; then
-            echo "### Changes since $previous" > release_notes.md
-            echo "" >> release_notes.md
-            git log --no-merges --pretty=format:'- %s (%h)' "$previous..${{ github.ref_name }}" >> release_notes.md
-          else
-            echo "### Changes" > release_notes.md
-            echo "" >> release_notes.md
-            git log --no-merges --pretty=format:'- %s (%h)' "${{ github.ref_name }}" >> release_notes.md
+          case "${repository}" in
+            */*) ;;
+            *)
+              echo "Unexpected gitverse.repository value (owner/repo expected): '${repository}'" >&2
+              exit 1
+              ;;
+          esac
+
+          if [ -z "${GITVERSE_TOKEN:-}" ]; then
+            echo "Secret GITVERSE_API_KEY is not set for this repository" >&2
+            exit 1
           fi
+
+          api="https://api.gitverse.ru/repos/${repository}/releases"
+          accept="Accept: application/vnd.gitverse.object+json;version=1"
+
+          # -c keeps the payload on one line: curl --data strips raw newlines.
+          release_json=$(jq -c -n \
+            --arg tag_name "${tag}" \
+            --arg name "Ollama Agent ${tag}" \
+            --arg body "$(cat release_notes.md)" \
+            '{tag_name: $tag_name, name: $name, body: $body, draft: false, prerelease: false}')
+
+          echo "Creating release ${tag} in ${repository}"
+          response=$(curl --silent --show-error --fail-with-body \
+            --header "Authorization: Bearer ${GITVERSE_TOKEN}" \
+            --header "${accept}" \
+            --header "Content-Type: application/json" \
+            --data "${release_json}" \
+            "${api}")
+
+          release_id=$(printf '%s' "${response}" | jq -r '.id')
+          if [ -z "${release_id}" ] || [ "${release_id}" = "null" ]; then
+            echo "Failed to create release: ${response}" >&2
+            exit 1
+          fi
+          echo "Release created with id ${release_id}"
+
+          for file in \
+            OllamaAgent-win-x64.zip \
+            OllamaAgent-linux-x64.tar.gz \
+            OllamaAgent-linux-arm64.tar.gz \
+            OllamaAgent-osx-arm64.tar.gz \
+            OllamaAgent-osx-x64.tar.gz \
+            SHA256SUMS.txt; do
+            echo "Uploading ${file}"
+            curl --silent --show-error --fail-with-body \
+              --header "Authorization: Bearer ${GITVERSE_TOKEN}" \
+              --header "${accept}" \
+              --form "attachment=@${file}" \
+              "${api}/${release_id}/assets?name=${file}"
+            echo
+          done
+
+          echo "Release ${tag} published: https://gitverse.ru/${repository}/releases/tag/${tag}"
