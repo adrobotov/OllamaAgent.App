@@ -6,9 +6,9 @@
 
 | Проверка | Результат |
 |---|---|
-| Unit-тесты (`tests/OllamaAgent.Tests`) | 568 зелёных |
+| Unit-тесты (`tests/OllamaAgent.Tests`) | 571 зелёных |
 | Acceptance-тесты (`tests/OllamaAgent.Acceptance`) | 7 зелёных |
-| Покрытие домена (coverage-gate 85%) | 95.07% — 4400 из 4628 строк |
+| Покрытие домена (coverage-gate 85%) | 95.59% — 4424 из 4628 строк |
 | Исключено из гейта (Avalonia-слой) | 1592 строки, 11 типов |
 | Release build | 0 ошибок, 0 предупреждений |
 | Уязвимые пакеты | нет |
@@ -44,13 +44,13 @@ pwsh -NoProfile -File tools/uncovered-detail.ps1     # непокрытые ст
 
 | Тип | Покрытие | Строк |
 |---|---|---|
-| `ServiceCollectionExtensions` | 0.0% | 24 |
 | `AgentRuntime` | 85.7% | 28 |
 | `AtomicFileStore` | 86.7% | 30 |
 | `ToolCardViewModel` | 87.0% | 92 |
 | `ProjectStore` | 87.2% | 78 |
+| `SessionStore` | 87.5% | 32 |
 
-`ServiceCollectionExtensions` — DI composition root; тест запланирован в текущем цикле работ.
+`ServiceCollectionExtensions` (DI composition root) покрыт `ServiceCollectionExtensionsTests`.
 
 ## Исключения из гейта
 

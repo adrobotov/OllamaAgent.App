@@ -19,6 +19,7 @@ public partial class MainWindow : Window, IUiInteraction
 {
     private readonly IAppLogger _logger;
     private readonly MainViewModel _viewModel;
+    private readonly ServiceProvider _services;
     private readonly IToolApprovalPrompt _approvalPrompt;
     private readonly IPlanApproval _planApproval;
     private bool _closeRequested;
@@ -29,11 +30,13 @@ public partial class MainWindow : Window, IUiInteraction
         InitializeComponent();
         _approvalPrompt = new UiToolApproval(this);
         _planApproval = new UiPlanApproval(this);
+        // The container is kept for the window lifetime: disposing it releases every singleton the
+        // window created, so it must outlive the first service resolution.
         var services = new ServiceCollection();
         services.AddAgentServices(this);
-        var provider = services.BuildServiceProvider();
-        _logger = provider.GetRequiredService<IAppLogger>();
-        _viewModel = provider.GetRequiredService<MainViewModel>();
+        _services = services.BuildServiceProvider();
+        _logger = _services.GetRequiredService<IAppLogger>();
+        _viewModel = _services.GetRequiredService<MainViewModel>();
         DataContext = _viewModel;
         // Auto-scroll stays disabled while the saved session is being restored so the stored offset wins.
         _viewModel.ScrollToEndRequested += (_, _) => { if (_sessionRestored) MessagesScroll.ScrollToEnd(); };
@@ -96,6 +99,9 @@ public partial class MainWindow : Window, IUiInteraction
         }
         finally
         {
+            // Dispose before closing so singletons (logger, HTTP provider) are released exactly once,
+            // including on the path where ShutdownAsync threw.
+            _services.Dispose();
             Close();
         }
     }

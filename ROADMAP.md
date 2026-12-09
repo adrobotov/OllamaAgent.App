@@ -4,7 +4,7 @@
 
 Текущая версия: **v0.7.0**
 Текущий статус: все этапы 0–5 закрыты. Sprint 1–3 выполнены, CI-пайплайны hardened, DI внедрён, changelog автоматизирован.
-Проверено на HEAD `69cc6af`: 568 unit- и 7 acceptance-тестов, покрытие домена 95.07%, уязвимых пакетов нет.
+Проверено на HEAD `69cc6af`: 571 unit- и 7 acceptance-тестов, покрытие домена 95.59%, уязвимых пакетов нет.
 
 ## Sprint 1 — стабилизация рабочего дерева
 
@@ -145,7 +145,7 @@
 - NDJSON-логирование.
 - CI: GitHub Actions (build, test, release со smoke-тестом и SBOM), GitLab CI/CD (сверка тега, coverage, checksums, publish), SourceCraft, GitFlic, GitVerse (релиз через Public API платформы).
 - Self-contained релизы для Windows x64, Linux x64/ARM64, macOS ARM64/x64.
-- Гейты на HEAD: format ✅, whitespace ✅, Release build 0/0 ✅, 568 unit + 7 acceptance ✅, coverage 95.07% при пороге 85% ✅, уязвимых пакетов нет ✅.
+- Гейты на HEAD: format ✅, whitespace ✅, Release build 0/0 ✅, 571 unit + 7 acceptance ✅, coverage 95.59% при пороге 85% ✅, уязвимых пакетов нет ✅.
 
 ### Актуальные риски и долги
 
