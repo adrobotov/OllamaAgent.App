@@ -564,6 +564,7 @@ src/OllamaAgent.App/
 ## Связанные файлы
 
 - `README.md` — документация пользователя.
+- `CHANGELOG.md` — история релизов из conventional commits (релизные заметки платформ строятся из того же диапазона тегов).
 - `Directory.Build.props` — единый источник версии.
 - `.github/workflows/` — GitHub Actions (build, test, release).
 - `.gitlab-ci.yml` — GitLab CI/CD.

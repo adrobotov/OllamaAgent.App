@@ -2,9 +2,13 @@
 
 ## Current State (v0.7.0)
 
-- All release archives are accompanied by SHA-256 checksum files (`.sha256`).
+- All release archives are accompanied by SHA-256 checksums: a `.sha256` file next to each
+  archive on GitHub, GitLab, SourceCraft and GitFlic, and a single `SHA256SUMS.txt` on
+  GitVerse (the platform rejects `.sha256` as a release asset).
 - CI smoke tests verify checksum integrity before publishing.
-- SBOM (CycloneDX JSON) is generated and attached to releases.
+- SBOM (CycloneDX JSON) is generated and attached to releases on GitHub.
+- `CHANGELOG.md` in the repository mirrors the conventional-commit notes that every
+  platform generates for a release.
 
 ## Future: Artifact Signing
 
@@ -27,6 +31,7 @@ Full artifact signing requires infrastructure decisions:
 ### Decision
 
 Artifact signing is **deferred** until the project has:
+
 - A clear distribution channel strategy (which platforms are primary).
 - Budget for certificates if needed.
 - Consensus on the signing infrastructure across all git forges.
@@ -34,5 +39,8 @@ Artifact signing is **deferred** until the project has:
 ### Interim mitigation
 
 - SHA-256 checksums are published with every release.
-- Users can verify integrity with `sha256sum -c`.
+- Users can verify integrity with `sha256sum -c SHA256SUMS.txt` (GitVerse) or
+  `sha256sum -c <archive>.sha256` (other platforms).
 - SBOM provides component transparency.
+- Archives are built from the tagged commit by dedicated CI jobs, not on a developer
+  machine, so the published bytes are reproducible from the tag.
