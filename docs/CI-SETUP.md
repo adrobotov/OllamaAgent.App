@@ -35,13 +35,19 @@ GitVerse использует GitHub-совместимый формат workflo
 Релизный workflow `.gitverse/workflows/release.yml` создаёт релиз через
 [Public API](https://gitverse.ru/docs/developers/public-api/releases)
 (`https://api.gitverse.ru/repos/{owner}/{repo}/releases`) и требует секрет
-`GITVERSE_API_KEY` с правами **Репозитории → Запись**:
+`RELEASE_API_KEY` с правами **Репозитории → Запись**:
 
-1. **Настройки** → **Секреты и переменные** → **Секреты** → **Добавить**.
-2. Имя — `GITVERSE_API_KEY`, значение — токен из **Настройки профиля** → **Управление токенами**.
+1. **Настройки профиля** → **Управление токенами** → имя токена, чекбокс **Репозитории**,
+   **Генерировать токен**. Значение показывается один раз, копируйте его сразу.
+2. Репозиторий → **Настройки** → **Секреты и переменные** → **Секреты** → **Добавить**.
+3. Имя — `RELEASE_API_KEY`, значение — скопированный токен.
+
+Имя выбрано без префикса `GITVERSE_`: раздел
+[Секреты и переменные](https://gitverse.ru/docs/cicd/docs/secrets-and-variables)
+резервирует префиксы `GITHUB_`, `GITLAB_`, `GITEA_` и `GITVERSE_` за платформой.
 
 Без секрета шаг создания релиза падает с сообщением
-`Secret GITVERSE_API_KEY is not set for this repository`.
+`Secret RELEASE_API_KEY is not set for this repository`.
 
 Ограничения облачного раннера, на которые рассчитан workflow: 30 минут на job,
 отсутствие кеша и Docker. Поэтому пять платформ публикуются в одном job, а не через

@@ -16,7 +16,8 @@ name: Release
 #     assets uploaded as multipart `attachment` with the file name in `?name=`;
 #   * the allowed asset formats do not include `.sha256`, so checksums ship as SHA256SUMS.txt.
 #
-# Requires the repository secret GITVERSE_API_KEY with Repository write access.
+# Requires the repository secret RELEASE_API_KEY with Repository write access. The name avoids the
+# GITVERSE_ prefix that /docs/cicd/docs/secrets-and-variables reserves for the platform.
 
 on:
   push:
@@ -121,7 +122,7 @@ jobs:
 
       - name: Create release and upload assets
         env:
-          GITVERSE_TOKEN: ${{ secrets.GITVERSE_API_KEY }}
+          GITVERSE_TOKEN: ${{ secrets.RELEASE_API_KEY }}
         run: |
           set -eu
           repository="${{ gitverse.repository }}"
@@ -136,7 +137,7 @@ jobs:
           esac
 
           if [ -z "${GITVERSE_TOKEN:-}" ]; then
-            echo "Secret GITVERSE_API_KEY is not set for this repository" >&2
+            echo "Secret RELEASE_API_KEY is not set for this repository" >&2
             exit 1
           fi
 
