@@ -21,13 +21,13 @@ public sealed class AgentTools : IDisposable
     private readonly IReadOnlyDictionary<string, ToolRegistration> _registry;
     private readonly IReadOnlyDictionary<string, PluginTool> _plugins;
     private readonly ToolOutputLimiter _output;
-    private readonly ProcessRunner _process;
+    private readonly IProcessRunner _process;
     private readonly ToolPathPolicy _paths;
     private readonly BuildTools _build;
-    private readonly FileSystemTools _filesystem;
+    private readonly IFileSystemService _filesystem;
     private readonly DocumentationIndex? _docsIndex;
 
-    public AgentTools(HttpClient? http = null, TimeSpan? commandTimeout = null, ToolPolicy? policy = null, IToolApproval? approval = null, TimeSpan? webSearchTimeout = null, IAppLogger? logger = null, IEnumerable<IToolPlugin>? plugins = null, DocumentationIndex? docsIndex = null)
+    public AgentTools(HttpClient? http = null, TimeSpan? commandTimeout = null, ToolPolicy? policy = null, IToolApproval? approval = null, TimeSpan? webSearchTimeout = null, IAppLogger? logger = null, IEnumerable<IToolPlugin>? plugins = null, DocumentationIndex? docsIndex = null, IProcessRunner? processRunner = null, IFileSystemService? filesystem = null)
     {
         _ownsHttp = http is null;
         _http = http ?? new HttpClient();
@@ -38,10 +38,10 @@ public sealed class AgentTools : IDisposable
         _approval = approval;
         _logger = logger ?? NullAppLogger.Instance;
         _output = new ToolOutputLimiter(_policy.MaxOutputLength);
-        _process = new ProcessRunner(_policy.WorkingDirectory, _commandTimeout, _output);
+        _process = processRunner ?? new ProcessRunner(_policy.WorkingDirectory, _commandTimeout, _output);
         _paths = new ToolPathPolicy(_policy);
         _build = new BuildTools(_process, _policy, _paths);
-        _filesystem = new FileSystemTools(_paths.Resolve, _output);
+        _filesystem = filesystem ?? new FileSystemTools(_paths.Resolve, _output);
         _docsIndex = docsIndex;
         _registry = CreateRegistry();
         _plugins = CreatePluginRegistry(plugins);

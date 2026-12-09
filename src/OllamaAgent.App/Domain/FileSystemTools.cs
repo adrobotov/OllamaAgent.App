@@ -4,6 +4,21 @@ using static OllamaAgent.App.ToolArgumentParser;
 namespace OllamaAgent.App;
 
 /// <summary>
+/// The filesystem tool handlers. The seam that lets tool-dispatch tests check how a tool name maps onto a
+/// filesystem operation without touching a real disk.
+/// </summary>
+public interface IFileSystemService
+{
+    Task<ToolResult> ListOrReadAsync(string argument, CancellationToken cancellationToken);
+
+    Task<ToolResult> ReadAsync(string argument, CancellationToken cancellationToken);
+
+    Task<ToolResult> WriteAsync(string argument, CancellationToken cancellationToken);
+
+    Task<ToolResult> MakeDirectoryAsync(string argument, CancellationToken cancellationToken);
+}
+
+/// <summary>
 /// The filesystem/file tools: list a directory, read and write text files, create directories.
 /// </summary>
 /// <remarks>
@@ -13,7 +28,7 @@ namespace OllamaAgent.App;
 /// </remarks>
 internal sealed class FileSystemTools(
     Func<string, (string FullPath, string? Error)> resolvePath,
-    ToolOutputLimiter output)
+    ToolOutputLimiter output) : IFileSystemService
 {
     private const int DirectoryListingLimit = 100;
 

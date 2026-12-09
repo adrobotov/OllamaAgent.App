@@ -4,6 +4,16 @@ using System.Runtime.InteropServices;
 namespace OllamaAgent.App;
 
 /// <summary>
+/// Runs one executable and reports the outcome as text. The seam that lets tool tests assert which
+/// executable and arguments a tool decided to start without spawning a real process.
+/// </summary>
+public interface IProcessRunner
+{
+    /// <summary>Runs <paramref name="executable"/>; failure is reported through <see cref="ToolResult"/>, never thrown.</summary>
+    Task<ToolResult> RunAsync(string executable, IReadOnlyList<string> arguments, CancellationToken cancellationToken);
+}
+
+/// <summary>
 /// Starts one executable directly, with no shell in between, and returns its combined output.
 /// </summary>
 /// <remarks>
@@ -11,7 +21,7 @@ namespace OllamaAgent.App;
 /// Batch scripts are refused on Windows because the only way to run them is through a shell, which would
 /// reintroduce exactly the parsing this class avoids.
 /// </remarks>
-internal sealed class ProcessRunner(string? workingDirectory, TimeSpan commandTimeout, ToolOutputLimiter output)
+internal sealed class ProcessRunner(string? workingDirectory, TimeSpan commandTimeout, ToolOutputLimiter output) : IProcessRunner
 {
     /// <summary>
     /// Runs <paramref name="executable"/> and reports failure through <see cref="ToolResult"/> rather than

@@ -16,7 +16,7 @@ namespace OllamaAgent.App;
 /// rather than by prefix even though the setting is called a prefix list, because a prefix match would let
 /// an entry like "dot" admit "dotnet".
 /// </remarks>
-internal sealed class BuildTools(ProcessRunner process, ToolPolicy policy, ToolPathPolicy paths)
+internal sealed class BuildTools(IProcessRunner process, ToolPolicy policy, ToolPathPolicy paths)
 {
     private static readonly string[] TestProjectExtensions = [".csproj", ".sln", ".slnx"];
 
