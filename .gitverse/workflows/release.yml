@@ -145,26 +145,54 @@ jobs:
           accept="Accept: application/vnd.gitverse.object+json;version=1"
 
           # -c keeps the payload on one line: curl --data strips raw newlines.
-          release_json=$(jq -c -n \
+          payload=$(jq -c -n \
             --arg tag_name "${tag}" \
             --arg name "Ollama Agent ${tag}" \
             --arg body "$(cat release_notes.md)" \
             '{tag_name: $tag_name, name: $name, body: $body, draft: false, prerelease: false}')
 
-          echo "Creating release ${tag} in ${repository}"
-          response=$(curl --silent --show-error --fail-with-body \
+          # Re-running the pipeline for the same tag must not fail: POST answers 409 when the release
+          # already exists, so an existing release is updated through PATCH by its id instead.
+          # GET /releases/tags/{tag} is the documented lookup; the list endpoint answers 404 when the
+          # repository has no releases at all.
+          existing=$(curl --silent --output /dev/null --write-out "%{http_code}" \
             --header "Authorization: Bearer ${GITVERSE_TOKEN}" \
             --header "${accept}" \
-            --header "Content-Type: application/json" \
-            --data "${release_json}" \
-            "${api}")
+            "${api}/tags/${tag}")
 
-          release_id=$(printf '%s' "${response}" | jq -r '.id')
-          if [ -z "${release_id}" ] || [ "${release_id}" = "null" ]; then
-            echo "Failed to create release: ${response}" >&2
-            exit 1
+          if [ "${existing}" = "200" ]; then
+            release_id=$(curl --silent \
+              --header "Authorization: Bearer ${GITVERSE_TOKEN}" \
+              --header "${accept}" \
+              "${api}/tags/${tag}" | jq -r '.id')
+            echo "Updating release ${tag} (id ${release_id})"
+            curl --fail --silent --show-error --request PATCH \
+              --header "Authorization: Bearer ${GITVERSE_TOKEN}" \
+              --header "${accept}" \
+              --header "Content-Type: application/json" \
+              --data "${payload}" \
+              "${api}/${release_id}" > /dev/null
+          else
+            echo "Creating release ${tag} in ${repository}"
+            response=$(curl --fail --silent --show-error \
+              --header "Authorization: Bearer ${GITVERSE_TOKEN}" \
+              --header "${accept}" \
+              --header "Content-Type: application/json" \
+              --data "${payload}" \
+              "${api}")
+            release_id=$(printf '%s' "${response}" | jq -r '.id')
+            if [ -z "${release_id}" ] || [ "${release_id}" = "null" ]; then
+              echo "Failed to create release: ${response}" >&2
+              exit 1
+            fi
+            echo "Release created with id ${release_id}"
           fi
-          echo "Release created with id ${release_id}"
+
+          # Uploading an asset twice creates a duplicate, so names the release already carries are skipped.
+          present=$(curl --silent \
+            --header "Authorization: Bearer ${GITVERSE_TOKEN}" \
+            --header "${accept}" \
+            "${api}/${release_id}/assets" | jq -r '.[].name' 2>/dev/null || true)
 
           for file in \
             OllamaAgent-win-x64.zip \
@@ -173,13 +201,16 @@ jobs:
             OllamaAgent-osx-arm64.tar.gz \
             OllamaAgent-osx-x64.tar.gz \
             SHA256SUMS.txt; do
+            if printf '%s\n' "${present}" | grep -Fxq "${file}"; then
+              echo "asset exists: ${file}"
+              continue
+            fi
             echo "Uploading ${file}"
-            curl --silent --show-error --fail-with-body \
+            curl --fail --silent --show-error \
               --header "Authorization: Bearer ${GITVERSE_TOKEN}" \
               --header "${accept}" \
               --form "attachment=@${file}" \
-              "${api}/${release_id}/assets?name=${file}"
-            echo
+              "${api}/${release_id}/assets?name=${file}" > /dev/null
           done
 
           echo "Release ${tag} published: https://gitverse.ru/${repository}/releases/tag/${tag}"
