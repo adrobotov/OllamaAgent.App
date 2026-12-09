@@ -30,7 +30,10 @@ public sealed class ToolSeamTests
     [Fact]
     public async Task ProjectTestPassesDotnetTestWithTheProjectPathToTheRunner()
     {
-        var directory = Directory.CreateTempSubdirectory("ollama-tool-seam-");
+        // Not the temp directory: on macOS it resolves through the /var -> /private/var symlink, so the
+        // path the guard hands to the runner is the resolved one and would never equal the literal path
+        // this test created. A directory next to the test assembly has no reparse point in it.
+        var directory = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, $"tool-seam-{Guid.NewGuid():N}"));
         try
         {
             var project = Path.Combine(directory.FullName, "Sample.csproj");
