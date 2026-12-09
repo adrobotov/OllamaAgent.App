@@ -115,5 +115,10 @@ jobs:
       - name: Create GitHub release
         uses: softprops/action-gh-release@v2
         with:
+          # The v0.7.0 release was left as a draft without these flags set, so the artifacts existed
+          # but the release stayed invisible; the values are spelled out to keep that from recurring.
+          name: OllamaAgent ${{ github.ref_name }}
+          draft: false
+          prerelease: false
           generate_release_notes: true
           files: artifacts/*

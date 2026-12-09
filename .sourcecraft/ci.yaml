@@ -82,26 +82,52 @@ workflows:
                 previous=$(git describe --tags --abbrev=0 --match 'v*' "${SOURCECRAFT_COMMIT_REF_NAME}^" 2>/dev/null || true)
                 changelog=$(sh tools/generate-changelog.sh "$previous" "$SOURCECRAFT_COMMIT_REF_NAME" 2>/dev/null || echo "Release $SOURCECRAFT_COMMIT_REF_NAME")
                 api="https://api.sourcecraft.tech/repos/alexdrobotov/ollamaagent-app/releases"
-                # Use jq to safely escape the changelog into JSON
-                payload=$(jq -n \
-                  --arg tag "$SOURCECRAFT_COMMIT_REF_NAME" \
-                  --arg title "OllamaAgent $SOURCECRAFT_COMMIT_REF_NAME" \
-                  --arg notes "$changelog" \
-                  '{tag: $tag, title: $title, release_notes: $notes, publish: true}')
-                curl --fail --silent --show-error \
-                  --request POST \
-                  --header "Authorization: Bearer $SOURCECRAFT_TOKEN" \
-                  --header "Content-Type: application/json" \
-                  --data "$payload" \
-                  "$api"
-              - |
-                set -eu
-                api="https://api.sourcecraft.tech/repos/alexdrobotov/ollamaagent-app/releases"
+                tag="${SOURCECRAFT_COMMIT_REF_NAME}"
+                auth="Authorization: Bearer $SOURCECRAFT_TOKEN"
+
+                # Re-running the pipeline for an existing tag must not fail, so an existing release is
+                # updated instead of posted again (POST answers 409 for a duplicate tag).
+                status=$(curl --silent --output /dev/null --write-out "%{http_code}" --header "$auth" "$api/tag/$tag")
+                if [ "$status" = "200" ]; then
+                  payload=$(jq -n --arg title "OllamaAgent $tag" --arg notes "$changelog" '{title: $title, release_notes: $notes}')
+                  curl --fail --silent --show-error --request PATCH \
+                    --header "$auth" --header "Content-Type: application/json" \
+                    --data "$payload" "$api/tag/$tag" > /dev/null
+                  echo "Release $tag updated."
+                else
+                  payload=$(jq -n \
+                    --arg tag "$tag" \
+                    --arg title "OllamaAgent $tag" \
+                    --arg notes "$changelog" \
+                    '{tag: $tag, title: $title, release_notes: $notes, publish: false}')
+                  curl --fail --silent --show-error --request POST \
+                    --header "$auth" --header "Content-Type: application/json" \
+                    --data "$payload" "$api" > /dev/null
+                  echo "Release $tag created."
+                fi
+
+                # The create call leaves the release in draft on this API build even with publish=true,
+                # so the publish endpoint is called explicitly; it refuses a non-draft release.
+                current=$(curl --silent --header "$auth" "$api/tag/$tag" | jq -r .status)
+                if [ "$current" = "draft" ]; then
+                  curl --fail --silent --show-error --request POST --header "$auth" "$api/tag/$tag/publish" > /dev/null
+                  echo "Release $tag published."
+                else
+                  echo "Release $tag already $current."
+                fi
+
+                # Attach one asset per file, skipping names the release already carries.
+                existing=$(curl --silent --header "$auth" "$api/tag/$tag" | jq -r '.assets[]?.name' || true)
                 for asset in OllamaAgent-win-x64.zip OllamaAgent-linux-x64.tar.gz OllamaAgent-osx-arm64.tar.gz checksums.sha256; do
+                  if echo "$existing" | grep -Fxq "$asset"; then
+                    echo "asset exists: $asset"
+                    continue
+                  fi
                   curl --fail --silent --show-error \
                     --request POST \
-                    --header "Authorization: Bearer $SOURCECRAFT_TOKEN" \
+                    --header "$auth" \
                     --form "file=@$asset" \
                     --form "name=$asset" \
-                    "$api/tag/$SOURCECRAFT_COMMIT_REF_NAME/attachments"
+                    "$api/tag/$tag/attachments" > /dev/null
+                  echo "uploaded $asset"
                 done

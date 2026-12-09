@@ -6,11 +6,16 @@
 
 ## Unreleased
 
+## v0.7.1 (2026-12-09)
+
 ### Исправления
 
 - ui: dispose the window service provider on close
 - ci: read the release token from RELEASE_API_KEY
 - ci: rebuild gitverse release workflow against documented api and runner limits
+- ci: gitlab release authenticates with JOB-TOKEN and updates an existing release instead of failing
+- ci: sourcecraft publishes a draft release through the explicit publish endpoint
+- ci: github release is created with draft and prerelease explicitly disabled
 
 ### Документация
 

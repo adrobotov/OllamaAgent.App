@@ -187,32 +187,62 @@ release:
     - apt-get update && apt-get install -y --no-install-recommends jq curl
     - |
       set -eu
-      # Use GitLab API to create release and upload assets
       api="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/releases"
-      auth_header="PRIVATE-TOKEN: ${CI_JOB_TOKEN}"
-
-      # Create release
-      release_json=$(jq -n \
-        --arg tag_name "$CI_COMMIT_TAG" \
-        --arg description "$(cat release_notes.md)" \
-        '{tag_name: $tag_name, description: $description}')
-
-      release_response=$(curl --fail --silent --show-error \
-        --header "$auth_header" \
-        --header "Content-Type: application/json" \
-        --data "$release_json" \
-        "$api")
-
-      echo "Release created: $release_response"
-
-      # Upload assets
       package_url="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/ollamaagent/${CI_COMMIT_TAG}"
-      for file in \
-        OllamaAgent-win-x64.zip \
-        OllamaAgent-linux-x64.tar.gz \
-        OllamaAgent-linux-arm64.tar.gz \
-        OllamaAgent-osx-arm64.tar.gz \
-        OllamaAgent-osx-x64.tar.gz; do
+
+      # The Releases API reads a job token from JOB-TOKEN; PRIVATE-TOKEN expects a personal or
+      # project access token and answers 401/403 to a job token. Self-hosted builds that reject
+      # the job token here fall back to a RELEASE_API_KEY secret when one is configured.
+      if [ -n "${RELEASE_API_KEY:-}" ]; then
+        token_header="PRIVATE-TOKEN: ${RELEASE_API_KEY}"
+      else
+        token_header="JOB-TOKEN: ${CI_JOB_TOKEN}"
+      fi
+
+      files="OllamaAgent-win-x64.zip
+      OllamaAgent-win-x64.zip.sha256
+      OllamaAgent-linux-x64.tar.gz
+      OllamaAgent-linux-x64.tar.gz.sha256
+      OllamaAgent-linux-arm64.tar.gz
+      OllamaAgent-linux-arm64.tar.gz.sha256
+      OllamaAgent-osx-arm64.tar.gz
+      OllamaAgent-osx-arm64.tar.gz.sha256
+      OllamaAgent-osx-x64.tar.gz
+      OllamaAgent-osx-x64.tar.gz.sha256"
+
+      # Upload every asset to the generic package registry first, so the release can link to it.
+      for file in $files; do
         curl --fail --silent --show-error --header "JOB-TOKEN: ${CI_JOB_TOKEN}" --upload-file "${file}" "${package_url}/${file}"
-        curl --fail --silent --show-error --header "JOB-TOKEN: ${CI_JOB_TOKEN}" --upload-file "${file}.sha256" "${package_url}/${file}.sha256"
+        echo "uploaded ${file}"
       done
+
+      # Re-running a pipeline for the same tag must not fail: an existing release is updated
+      # instead of posted again, because POST answers 409 Conflict for a duplicate tag.
+      payload=$(jq -n --arg tag_name "$CI_COMMIT_TAG" --arg description "$(cat release_notes.md)" \
+        '{tag_name: $tag_name, description: $description}')
+      status=$(curl --silent --output /dev/null --write-out "%{http_code}" --header "$token_header" "${api}/${CI_COMMIT_TAG}")
+      if [ "$status" = "200" ]; then
+        curl --fail --silent --show-error --request PUT --header "$token_header" \
+          --header "Content-Type: application/json" --data "$payload" "${api}/${CI_COMMIT_TAG}" > /dev/null
+        echo "Release ${CI_COMMIT_TAG} updated."
+      else
+        curl --fail --silent --show-error --request POST --header "$token_header" \
+          --header "Content-Type: application/json" --data "$payload" "$api" > /dev/null
+        echo "Release ${CI_COMMIT_TAG} created."
+      fi
+
+      # Attach one link per asset, skipping names the release already carries.
+      existing=$(curl --silent --header "$token_header" "${api}/${CI_COMMIT_TAG}/assets/links" | jq -r '.[].name' 2>/dev/null || true)
+      for file in $files; do
+        if echo "$existing" | grep -Fxq "$file"; then
+          echo "link exists: ${file}"
+          continue
+        fi
+        curl --fail --silent --show-error --header "$token_header" \
+          --header "Content-Type: application/json" \
+          --data "$(jq -n --arg name "$file" --arg url "${package_url}/${file}" '{name: $name, url: $url, link_type: "package"}')" \
+          "${api}/${CI_COMMIT_TAG}/assets/links" > /dev/null
+        echo "linked ${file}"
+      done
+
+      echo "Release ${CI_COMMIT_TAG} ready."
