@@ -27,6 +27,16 @@
 
 Проверка: `dotnet test OllamaAgent.slnx`.
 
+Покрытие снимается только с настройками коллектора:
+
+```bash
+dotnet test OllamaAgent.slnx --configuration Release \
+  --collect:"XPlat Code Coverage" --settings coverlet.runsettings --results-directory coverage
+dotnet run tools/coverage-gate.cs -- coverage 85
+```
+
+Без `--settings coverlet.runsettings` отчёт не создаётся: Cobertura падает на управляющих символах в именах сгенерированных XAML-методов.
+
 ## Архитектура и качество
 
 - Слои: `Infrastructure` (`AppLogger`, `HttpClientProvider`), `Application` (`AgentRuntime`, `AgentRuntimeFactory`), доменные сервисы (`OllamaClient`, `AgentTools`, `AgentOrchestrator`, `ConversationStore`, `SessionStore`) и Avalonia UI.
@@ -42,9 +52,10 @@
 - Готовые релизы: [GitHub Releases](https://github.com/adrobotov/OllamaAgent.App/releases), [MosHub Releases (hub.mos.ru)](https://hub.mos.ru/avdrobotov/ollamaagent-app/-/releases), [SourceCraft Releases (sourcecraft.dev)](https://sourcecraft.dev/alexdrobotov/ollamaagent-app/releases), [GitFlic Releases (gitflic.ru)](https://gitflic.ru/project/alexdrobotov/ollamaagent-app/releases) и [GitVerse Releases (gitverse.ru)](https://gitverse.ru/adrobotov/ollamaagent-app/releases).
 - `Build` и `Test` запускаются GitHub Actions для push в `master` и pull request.
 - Релиз создаётся автоматически при отправке тега вида `v0.6.0`; CI проверяет, что тег совпадает с версией в `Directory.Build.props`.
-- Релиз содержит self-contained архивы для Windows x64, Linux x64/ARM64 и macOS ARM64/x64 вместе с файлами `.sha256`.
+- Релиз содержит self-contained архивы для Windows x64, Linux x64/ARM64 и macOS ARM64/x64 вместе с контрольными суммами SHA-256 (`SHA256SUMS.txt` в GitVerse, `.sha256` рядом с архивом на остальных платформах).
 - Для GitLab CI/CD на `hub.mos.ru` используется `.gitlab-ci.yml`: push и merge request запускают формат-проверку и тесты с покрытием, а тег `v*` собирает пять платформ (Windows x64, Linux x64/ARM64, macOS ARM64/x64), публикует архивы и контрольные суммы в Package Registry и создаёт GitLab Release с changelog из истории коммитов.
 - Для GitFlic CI/CD используется `gitflic-ci.yaml`: push в ветку запускает формат-проверку и тесты с покрытием (coverage gate 85%), тег `v*` собирает пять платформ (Windows x64, Linux x64/ARM64, macOS ARM64/x64) с контрольными суммами, генерирует changelog из истории коммитов и создаёт релиз с загруженными архивами через REST API GitFlic. Требуется CI/CD-агент docker-типа: Настройки проекта → CI/CD → Агенты.
+- Для GitVerse используется `.gitverse/workflows/release.yml`: тег `v*` проверяет версию, собирает пять платформ в одном job (лимит облачного раннера — 30 минут, кеша и Docker нет), публикует архивы и `SHA256SUMS.txt` через Public API платформы. Требуется секрет `RELEASE_API_KEY` с правом записи в репозиторий; настройка описана в `docs/CI-SETUP.md`.
 
 ## Логи
 

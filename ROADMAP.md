@@ -4,6 +4,7 @@
 
 Текущая версия: **v0.7.0**
 Текущий статус: все этапы 0–5 закрыты. Sprint 1–3 выполнены, CI-пайплайны hardened, DI внедрён, changelog автоматизирован.
+Проверено на HEAD `69cc6af`: 568 unit- и 7 acceptance-тестов, покрытие домена 95.07%, уязвимых пакетов нет.
 
 ## Sprint 1 — стабилизация рабочего дерева
 
@@ -11,7 +12,7 @@
 - ✅ Acceptance-сценарии изолируют `OLLAMA_AGENT_APPDATA`, поэтому session/project state не перетекает между тестами.
 - ✅ `dotnet test tests/OllamaAgent.Acceptance/OllamaAgent.Acceptance.csproj --configuration Release` → 7/7 зелёных.
 - ✅ Полный прогон гейтов: format, whitespace, Release build, все тесты, vulnerable packages.
-- ⏳ Разбить незакоммиченный diff на атомарные коммиты.
+- ✅ Рабочее дерево чистое: диф разложен по коммитам, GitVerse release-workflow переписан по документации платформы.
 
 ## Sprint 3 — финальная полировка перед v1.0
 
@@ -132,7 +133,7 @@
 
 ## Текущее состояние
 
-### Что работает на HEAD (`3074a0d`)
+### Что работает на HEAD (`69cc6af`)
 
 - Чат с Ollama через streaming API с индикатором токенов и скорости.
 - 24 инструмента: файловая система, процессы, shell/терминал (через allowlist), Git/GitHub (read-only + write с approval), компиляторы, web search, анализатор проекта.
@@ -142,10 +143,22 @@
 - Workflow-журнал и подтверждение плана.
 - Окно настроек с валидацией; `AgentSettings` + `ToolPolicy`.
 - NDJSON-логирование.
-- CI: GitHub Actions (build, test, release), GitLab CI/CD (сверка тега, coverage, checksums, publish).
+- CI: GitHub Actions (build, test, release со smoke-тестом и SBOM), GitLab CI/CD (сверка тега, coverage, checksums, publish), SourceCraft, GitFlic, GitVerse (релиз через Public API платформы).
 - Self-contained релизы для Windows x64, Linux x64/ARM64, macOS ARM64/x64.
+- Гейты на HEAD: format ✅, whitespace ✅, Release build 0/0 ✅, 568 unit + 7 acceptance ✅, coverage 95.07% при пороге 85% ✅, уязвимых пакетов нет ✅.
 
-### Что сломано в рабочей копии
+### Актуальные риски и долги
+
+| # | Проблема | Файлы | Статус |
+|---|---|---|---|
+| 1 | Сбор покрытия без `--settings coverlet.runsettings` падает на скомпилированном XAML (`'\u0001' is an invalid character`), отчёт не создаётся | `coverlet.runsettings`, `.gitlab-ci.yml` | ❌ Все CI-пайплайны передают настройки; локальный запуск из README — нет. Задокументировать. |
+| 2 | `ServiceCollectionExtensions` (DI composition root) не покрыт тестами — 0% из 24 строк | `Application/ServiceCollectionExtensions.cs` | ❌ Запланировано на этот цикл. |
+| 3 | `ServiceProvider` в `MainWindow` создаётся локально и не диспозится при закрытии окна | `UI/MainWindow.axaml.cs` | ❌ Запланировано на этот цикл. |
+| 4 | Легаси-обёртка `ToolArgumentParser.argument` жива, удаление обещано в v1.0 | `Domain/Models.cs` | ⏳ Roadmap 3.4. |
+| 5 | Подпись артефактов описана политикой, но не реализована | `docs/SIGNING.md` | ⏳ Roadmap 5.5. |
+| 6 | Ветка `test` полностью влита в `master`, но остаётся на всех шести ремоутах | — | ❌ Запланировано на этот цикл. |
+
+### Закрытые проблемы рабочей копии
 
 | # | Проблема | Файлы | Статус |
 |---|---|---|---|
@@ -154,6 +167,7 @@
 | 3 | ~~**Иконка не резолвится** — `Icon="avares://..."` в XAML, но `Assets/` не были включены в `AvaloniaResource`~~ | `MainWindow.axaml`, `OllamaAgent.App.csproj` | ✅ `AvaloniaResource` + `ApplicationIcon` добавлены; регрессия покрыта `ApplicationEmbedsWindowIconAsset`. |
 | 4 | ~~**Синхронный `await using` в `SaveValueAsync`** — `DisposeAsync()` без `ConfigureAwait(false)` постит continuation в SyncContext, убивая тестовый хост на Windows~~ | `ConversationStore.cs`, `Project.cs`, `AgentSettings.cs`, `AgentTools.cs` | ✅ Заменено на синхронный `using var` для локальных файлов. |
 | 5 | ~~**Незакоммиченный рефакторинг** — изменённые/удалённые файлы, неотслеживаемые директории (`Domain/`, `UI/`, `Assets/`)~~ | Рабочая копия | ✅ Закоммичено и отправлено в `mos-hub` и `origin` (этап 0). |
+| 6 | ~~**GitVerse release-workflow не соответствовал документации платформы** — `gh`/`GITHUB_*`, неверный host и схема авторизации, `.sha256` как ассеты, вызов функции до объявления~~ | `.gitverse/workflows/release.yml` | ✅ Переписан по Public API, секрет `RELEASE_API_KEY`, `SHA256SUMS.txt`, лимит 30 минут (шаг P0). |
 
 ---
 
@@ -266,7 +280,7 @@
 
 ## Тестовая стратегия
 
-### Unit-тесты (350 запусков, зонные файлы и `TestHelpers.cs`)
+### Unit-тесты (568 методов, зонные файлы и `TestHelpers.cs`)
 
 Числа в таблице — методы; `[Theory]` разворачиваются в несколько запусков.
 
@@ -556,4 +570,4 @@ src/OllamaAgent.App/
 
 ---
 
-*Этап 0 закрыт, поэтому новые инструменты добавляются на общих основаниях — но только вместе с тестами: порогом входа остаются гейты (формат, whitespace, Release-сборка без предупреждений, 526 unit- и 7 acceptance-тестов, coverage-gate 85%).*
+*Этап 0 закрыт, поэтому новые инструменты добавляются на общих основаниях — но только вместе с тестами: порогом входа остаются гейты (формат, whitespace, Release-сборка без предупреждений, 568 unit- и 7 acceptance-тестов, coverage-gate 85%).*

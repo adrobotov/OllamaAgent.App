@@ -1,106 +1,71 @@
-# Test Coverage Improvement Summary
+# Test Coverage Summary
 
-## Progress
+Актуальные числа на HEAD `69cc6af` (проверено `dotnet test` + `tools/coverage-gate.cs`).
 
-**Before:** 65.4% line coverage (1315 lines uncovered)  
-**After:** 72.73% line coverage (1036 lines uncovered)  
-**Improvement:** +7.33% coverage, -279 uncovered lines
+## Гейты
 
-## Test Files Added
+| Проверка | Результат |
+|---|---|
+| Unit-тесты (`tests/OllamaAgent.Tests`) | 568 зелёных |
+| Acceptance-тесты (`tests/OllamaAgent.Acceptance`) | 7 зелёных |
+| Покрытие домена (coverage-gate 85%) | 95.07% — 4400 из 4628 строк |
+| Исключено из гейта (Avalonia-слой) | 1592 строки, 11 типов |
+| Release build | 0 ошибок, 0 предупреждений |
+| Уязвимые пакеты | нет |
 
-### 1. DomainCoverageTests.cs
-Tests for Domain classes focusing on:
-- Catch blocks and exception handling paths
-- Edge cases in file operations (IOException, UnauthorizedAccessException)
-- JSON parsing errors
-- Git command policy validation
-- Process execution error handling
+## Запуск с покрытием
 
-**Key tests:**
-- `ConversationStore` - corrupt file handling
-- `ProjectStore` - JSON exception handling
-- `SessionStore` - invalid JSON
-- `AgentSettings` - load errors
-- `ProcessRunner` - batch script rejection, exception handling
-- `FileSystemTools` - missing arguments
-- `GitCommandPolicy` - write operation detection
-- `DocumentationIndex` - file indexing
-- `AgentTools` - unknown tools, git commands, project analyzer
-- `WorkflowJournal` - exception handling
-- `AtomicFileStore` - write errors
-
-### 2. ViewModelCoverageTests.cs
-Integration tests for UI ViewModels:
-- `MainViewModel` - initialization, commands, properties
-- `MessageViewModel` - content and role
-- `ToolCardViewModel` - status updates
-- `ConversationViewModel` - reset and state
-- `PromptViewModel` - accept/cancel
-- `ToolApprovalViewModel` - decisions
-- `StreamingMessageViewModel` - content appending
-- `WorkflowItemViewModel` - entry properties
-- `ToolOptionViewModel` - checked state
-- `SettingsViewModel` - save and refresh commands
-
-**Stub implementations:**
-- `StubRuntimeFactory` - test factory for AgentRuntime
-- `StubUiInteraction` - mock UI interaction
-- `StubApprovalPrompt` - test approval prompt
-- `StubPlanApproval` - test plan approval
-
-## Coverage Breakdown
-
-### Well-Covered (>90%)
-- Domain classes with proper exception handling
-- ViewModels with integration tests
-- Utility classes (GitCommandPolicy, ShellArgumentParser)
-
-### Partially Covered (50-90%)
-- AgentOrchestrator - async paths
-- ConversationStore - some exception paths
-- UI ViewModels - some conditional branches
-
-### Poorly Covered (<50%)
-- **Avalonia XAML views** (MainWindow.axaml, ProjectWindow.axaml, etc.)
-  - These are compiled to BAML and cannot be unit tested without GUI
-  - ~500+ lines across all .axaml files
-- **App.axaml.cs** - application lifecycle
-- **Program.cs** - Main entry point
-- **DialogWindows.cs** - modal dialogs
-- **Window code-behind** (MainWindow.axaml.cs, etc.)
-
-## Remaining Challenges
-
-1. **Avalonia XAML views** cannot be tested without a full GUI environment
-2. **Window lifecycle events** (Opened, Closing, Loaded) require actual windows
-3. **UI-specific code** (scroll handling, clipboard, file dialogs) needs mocking
-4. **Async/await exception paths** in AgentOrchestrator are hard to reproduce
-
-## Recommendations for 100% Coverage
-
-To achieve 100% coverage, you would need:
-
-1. **UI testing framework** - Use Avalonia Headless testing or UI automation
-2. **Integration tests** - Full application lifecycle tests
-3. **E2E tests** - End-to-end scenario tests with real windows
-4. **Conditional compilation** - Exclude UI code from coverage if not testable
-
-## Running Coverage Reports
+Покрытие снимается **только** с настройками `coverlet.runsettings`:
 
 ```powershell
-# Run tests with coverage
-dotnet test tests/OllamaAgent.Tests/OllamaAgent.Tests.csproj --collect:"XPlat Code Coverage" --results-directory coverage
+dotnet test OllamaAgent.slnx --configuration Release `
+  --collect:"XPlat Code Coverage" `
+  --settings coverlet.runsettings `
+  --results-directory coverage
 
-# Generate summary report
-pwsh -NoProfile -File tools/coverage-report.ps1
-
-# View detailed uncovered lines
-pwsh -NoProfile -File tools/uncovered-detail.ps1
+dotnet run tools/coverage-gate.cs -- coverage 85
 ```
 
-## Notes
+Без `--settings coverlet.runsettings` сбор отчёта падает: скомпилированный XAML
+содержит управляющие символы в имени сгенерированного метода, и Cobertura пишет
+`'\u0001', hexadecimal value 0x01, is an invalid character`. `coverage.cobertura.xml`
+не появляется, гейт по пустому каталогу завершается ошибкой.
 
-- 526 total tests passing
-- All tests complete in ~1 second
-- No flaky tests detected
-- Coverage measurement via coverlet.collector 6.0.4
+Вспомогательные отчёты:
+
+```powershell
+pwsh -NoProfile -File tools/coverage-report.ps1      # таблица по классам
+pwsh -NoProfile -File tools/uncovered-detail.ps1     # непокрытые строки
+```
+
+## Слабые места гейта
+
+Типы с наименьшим покрытием среди учитываемых (`>=10` строк):
+
+| Тип | Покрытие | Строк |
+|---|---|---|
+| `ServiceCollectionExtensions` | 0.0% | 24 |
+| `AgentRuntime` | 85.7% | 28 |
+| `AtomicFileStore` | 86.7% | 30 |
+| `ToolCardViewModel` | 87.0% | 92 |
+| `ProjectStore` | 87.2% | 78 |
+
+`ServiceCollectionExtensions` — DI composition root; тест запланирован в текущем цикле работ.
+
+## Исключения из гейта
+
+`tools/coverage-gate.cs` исключает Avalonia-слой и точки входа: `MainWindow`,
+`SettingsWindow`, `ProjectWindow`, `App`, `Program`, `MainViewModel`, окна диалогов.
+Причина в комментарии гейта: они управляют окнами и диалогами через `IUiInteraction`
+и требуют Avalonia-хоста. Поведение этих классов покрывают acceptance-тесты на
+`Avalonia.Headless`; чистые item-модели (`MessageViewModel`, `ToolCardViewModel`, …)
+остаются в гейте и покрыты unit-тестами.
+
+## История
+
+Кампания по повышению покрытия (домен 65.4% → 72.73%) добавила
+`DomainCoverageTests.cs` и `ViewModelCoverageTests.cs`: обработка ошибок и кодировок в
+`ConversationStore`/`ProjectStore`/`SessionStore`/`AgentSettings`, `ProcessRunner`
+(отказ от batch-скриптов), `FileSystemTools`, `GitCommandPolicy`, `DocumentationIndex`,
+`WorkflowJournal`, `AtomicFileStore`, item-модели и `SettingsViewModel`. Шаги запуска из
+той кампании устарели; актуальные команды — выше.
