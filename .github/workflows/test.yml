@@ -16,6 +16,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          # verify-docs resolves the commit quoted in the docs, so the history must not be shallow.
+          fetch-depth: 0
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v5
@@ -46,6 +49,13 @@ jobs:
 
       - name: Coverage gate
         run: dotnet run tools/coverage-gate.cs -- coverage 85
+
+      # Keeps ROADMAP.md and TEST_COVERAGE_SUMMARY.md honest. The counts are passed explicitly
+      # because that is the whole point: adding tests without updating the docs fails here.
+      # Bump them together with the docs when the numbers change.
+      - name: Verify documentation numbers
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        run: pwsh -NoProfile -File tools/verify-docs.ps1 -UnitCount 583 -AcceptanceCount 7
 
       - name: Upload coverage
         if: always()
