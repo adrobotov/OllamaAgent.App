@@ -5,6 +5,9 @@
 - All release archives are accompanied by SHA-256 checksums: a `.sha256` file next to each
   archive on GitHub, GitLab, hub.mos.ru and SourceCraft, and a single `SHA256SUMS.txt` on
   GitVerse (the platform rejects `.sha256` as a release asset).
+- The Windows MSIX and the Debian package (built by `.github/workflows/packaging.yml`) are
+  published on GitHub Releases **unsigned**: the MSIX installs with `Add-AppxPackage -AllowUnsigned`
+  or on a machine with developer mode, the `.deb` carries no maintainer signature.
 - GitFlic publishes no release yet: its pipelines stay `PENDING` until a CI/CD agent is
   attached to the project, so the checksums above do not exist there.
 - CI smoke tests verify checksum integrity before publishing.
@@ -32,11 +35,14 @@ Full artifact signing requires infrastructure decisions:
 
 ### Decision
 
-Artifact signing is **deferred** until the project has:
+Artifact signing is **deferred**: Sigstore/cosign is postponed until the project has a
+stable distribution channel — one platform that is primary and the rest mirrors — because
+keyless signing ties the workflow to a specific forge's OIDC issuer, and committing to one
+before the channel is settled would mean re-doing it when the channel moves.
 
-- A clear distribution channel strategy (which platforms are primary).
-- Budget for certificates if needed.
-- Consensus on the signing infrastructure across all git forges.
+Until then the trust story is: **checksums + SBOM**, published with every release from the
+tagged commit by CI. The unsigned MSIX and `.deb` follow the same rule: their integrity is
+verifiable by checksum, their authenticity is not.
 
 ### Interim mitigation
 

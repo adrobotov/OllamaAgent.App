@@ -47,6 +47,17 @@ dotnet run tools/coverage-gate.cs -- coverage 85
 - В CI проверяются форматирование (`dotnet format --verify-no-changes`), сборка без предупреждений, тесты и покрытие (`XPlat Code Coverage`).
 - Пути приложения централизованы в `AppPaths`: настройки, проекты, логи и workflow-журналы.
 
+## Установка
+
+- Готовые установщики публикуются в [GitHub Releases](https://github.com/adrobotov/OllamaAgent.App/releases):
+  - `OllamaAgent-<version>-win-x64.msix` — Windows 10 1809 и новее. Пакет не подписан: `Add-AppxPackage`
+    принимает его с `-AllowUnsigned` либо на машине с включённым режимом разработчика.
+  - `ollama-agent_<version>_amd64.deb` — Debian/Ubuntu: `sudo apt install ./ollama-agent_<version>_amd64.deb`,
+    запуск через меню или командой `ollama-agent`.
+- Рядом с каждым файлом публикуется контрольная сумма SHA-256 (`.sha256` или `SHA256SUMS.txt`),
+  порядок проверки — в `docs/SIGNING.md`.
+- portable-архивы (без установщика) — см. раздел «Сборка и релиз» ниже.
+
 ## Сборка и релиз
 
 - Готовые релизы: [GitHub Releases](https://github.com/adrobotov/OllamaAgent.App/releases), [MosHub Releases (hub.mos.ru)](https://hub.mos.ru/avdrobotov/ollamaagent-app/-/releases), [SourceCraft Releases (sourcecraft.dev)](https://sourcecraft.dev/alexdrobotov/ollamaagent-app/releases), [GitFlic Releases (gitflic.ru)](https://gitflic.ru/project/alexdrobotov/ollamaagent-app/releases) и [GitVerse Releases (gitverse.ru)](https://gitverse.ru/adrobotov/ollamaagent-app/releases).
