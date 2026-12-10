@@ -6,6 +6,14 @@
 
 ## Unreleased
 
+## v0.7.2 (2026-12-10)
+
+### Исправления
+
+- markdown output sanitizer dropped the newline between lines, so the whole answer reached the
+  renderer as a single paragraph and headings, lists, code fences, tables and math blocks lost
+  their structure
+
 ## v0.7.1 (2026-12-09)
 
 ### Исправления
