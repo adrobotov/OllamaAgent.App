@@ -6,6 +6,13 @@
     <EnableNETAnalyzers>true</EnableNETAnalyzers>
     <AnalysisLevel>latest</AnalysisLevel>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- NU1900 means "the vulnerability index could not be fetched", not "a package is vulnerable".
+         With TreatWarningsAsErrors it becomes a build failure, which leaves an offline machine and a
+         self-hosted runner without a route to nuget.org unable to build at all. Findings keep their
+         own codes (NU1901-NU1904) and still fail the build, and every pipeline runs
+         tools/security-audit.sh as a separate step, so the audit stays a gate where the index is
+         actually reachable. -->
+    <NoWarn>$(NoWarn);NU1900</NoWarn>
     <Deterministic>true</Deterministic>
     <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
 
