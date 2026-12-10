@@ -1,16 +1,18 @@
 # Test Coverage Summary
 
-Актуальные числа на HEAD `69cc6af` (проверено `dotnet test` + `tools/coverage-gate.cs`).
+Актуальные числа на HEAD `6420379` (проверено `dotnet test` + `tools/coverage-gate.cs`).
 
 ## Гейты
 
 | Проверка | Результат |
 |---|---|
-| Unit-тесты (`tests/OllamaAgent.Tests`) | 571 зелёных |
+| Unit-тесты (`tests/OllamaAgent.Tests`) | 583 зелёных |
 | Acceptance-тесты (`tests/OllamaAgent.Acceptance`) | 7 зелёных |
 | Покрытие домена (coverage-gate 85%) | 95.59% — 4424 из 4628 строк |
 | Исключено из гейта (Avalonia-слой) | 1592 строки, 11 типов |
 | Release build | 0 ошибок, 0 предупреждений |
+| Release build офлайн (индекс уязвимостей недоступен) | 0 ошибок, 0 предупреждений: `NU1900` подавлен в `Directory.Build.props` |
+| `tools/verify-docs.ps1` | 0 — числа и коммит в документации совпадают с деревом |
 | Уязвимые пакеты | нет |
 
 ## Запуск с покрытием

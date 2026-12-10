@@ -1,10 +1,12 @@
 # Artifact Signing Policy
 
-## Current State (v0.7.0)
+## Current State (v0.7.2)
 
 - All release archives are accompanied by SHA-256 checksums: a `.sha256` file next to each
-  archive on GitHub, GitLab, SourceCraft and GitFlic, and a single `SHA256SUMS.txt` on
+  archive on GitHub, GitLab, hub.mos.ru and SourceCraft, and a single `SHA256SUMS.txt` on
   GitVerse (the platform rejects `.sha256` as a release asset).
+- GitFlic publishes no release yet: its pipelines stay `PENDING` until a CI/CD agent is
+  attached to the project, so the checksums above do not exist there.
 - CI smoke tests verify checksum integrity before publishing.
 - SBOM (CycloneDX JSON) is generated and attached to releases on GitHub.
 - `CHANGELOG.md` in the repository mirrors the conventional-commit notes that every
