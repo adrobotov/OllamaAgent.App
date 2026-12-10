@@ -2,9 +2,9 @@
 
 План развития Ollama Agent — кроссплатформенного desktop-агента на C#/.NET 10 и Avalonia для локальных моделей Ollama.
 
-Текущая версия: **v0.7.0**
+Текущая версия: **v0.7.2**
 Текущий статус: все этапы 0–5 закрыты. Sprint 1–3 выполнены, CI-пайплайны hardened, DI внедрён, changelog автоматизирован.
-Проверено на HEAD `69cc6af`: 571 unit- и 7 acceptance-тестов, покрытие домена 95.59%, уязвимых пакетов нет.
+Проверено на HEAD `6420379`: 583 unit- и 7 acceptance-тестов, покрытие домена 95.59%, уязвимых пакетов нет.
 
 ## Sprint 1 — стабилизация рабочего дерева
 
@@ -29,9 +29,6 @@
 - ✅ Smoke test опубликованных архивов (checksum verification, assembly validation)
 - ✅ SECURITY.md и CONTRIBUTING.md созданы
 - ✅ Все CI-пайплайны синхронизированы: vulnerability scan в verify, smoke+SBOM в publish
-- ⏳ Авто-changelog из conventional commits (отложено)
-- ⏳ DI через Microsoft.Extensions.DependencyInjection (отложено)
-- ⏳ Подпись артефактов (отложено до решения об инфраструктуре)
 
 ## Этап F (гигиена после v0.6.1)
 
@@ -133,7 +130,7 @@
 
 ## Текущее состояние
 
-### Что работает на HEAD (`69cc6af`)
+### Что работает на HEAD (`6420379`)
 
 - Чат с Ollama через streaming API с индикатором токенов и скорости.
 - 24 инструмента: файловая система, процессы, shell/терминал (через allowlist), Git/GitHub (read-only + write с approval), компиляторы, web search, анализатор проекта.
@@ -145,18 +142,16 @@
 - NDJSON-логирование.
 - CI: GitHub Actions (build, test, release со smoke-тестом и SBOM), GitLab CI/CD (сверка тега, coverage, checksums, publish), SourceCraft, GitFlic, GitVerse (релиз через Public API платформы).
 - Self-contained релизы для Windows x64, Linux x64/ARM64, macOS ARM64/x64.
-- Гейты на HEAD: format ✅, whitespace ✅, Release build 0/0 ✅, 571 unit + 7 acceptance ✅, coverage 95.59% при пороге 85% ✅, уязвимых пакетов нет ✅.
+- Гейты на HEAD: format ✅, whitespace ✅, Release build 0/0 ✅, 583 unit + 7 acceptance ✅, coverage 95.59% при пороге 85% ✅, уязвимых пакетов нет ✅.
 
 ### Актуальные риски и долги
 
 | # | Проблема | Файлы | Статус |
 |---|---|---|---|
-| 1 | Сбор покрытия без `--settings coverlet.runsettings` падает на скомпилированном XAML (`'\u0001' is an invalid character`), отчёт не создаётся | `coverlet.runsettings`, `.gitlab-ci.yml` | ❌ Все CI-пайплайны передают настройки; локальный запуск из README — нет. Задокументировать. |
-| 2 | `ServiceCollectionExtensions` (DI composition root) не покрыт тестами — 0% из 24 строк | `Application/ServiceCollectionExtensions.cs` | ❌ Запланировано на этот цикл. |
-| 3 | `ServiceProvider` в `MainWindow` создаётся локально и не диспозится при закрытии окна | `UI/MainWindow.axaml.cs` | ❌ Запланировано на этот цикл. |
-| 4 | Легаси-обёртка `ToolArgumentParser.argument` жива, удаление обещано в v1.0 | `Domain/Models.cs` | ⏳ Roadmap 3.4. |
-| 5 | Подпись артефактов описана политикой, но не реализована | `docs/SIGNING.md` | ⏳ Roadmap 5.5. |
-| 6 | Ветка `test` полностью влита в `master`, но остаётся на всех шести ремоутах | — | ❌ Запланировано на этот цикл. |
+| 1 | Легаси-обёртка `ToolArgumentParser.argument` жива, удаление обещано в v1.0 | `Domain/Models.cs` | ⏳ Roadmap 3.4. |
+| 2 | Подпись артефактов описана политикой, но не реализована | `docs/SIGNING.md` | ⏳ Roadmap 5.5. |
+| 3 | Установщиков нет: пользователь получает архив, а не `.msix`/`.deb` | `packaging/` | ⏳ Бэклог. |
+| 4 | Автообновление не реализовано: о новой версии узнают только из релизов | `Domain/UpdateChecker.cs` | ⏳ Бэклог. |
 
 ### Закрытые проблемы рабочей копии
 
@@ -256,8 +251,8 @@
 
 | # | Задача | Статус |
 |---|---|---|
-| 4.1 | Fallback LaTeX + безопасная обработка HTML (хвост v0.3.0) | ❌ отложено |
-| 4.2 | Индекс локальной документации (SQLite FTS) вместо линейного скана `project_docs_search` | ❌ отложено |
+| 4.1 | Fallback LaTeX + безопасная обработка HTML (хвост v0.3.0) | ✅ v0.7.0 |
+| 4.2 | Индекс локальной документации (SQLite FTS) вместо линейного скана `project_docs_search` | ✅ v0.7.0 |
 | 4.3 | Стабильный API расширений: `IToolPlugin` + регистрация схем | ✅ v0.6.0 |
 | 4.4 | Восстановление сессии: активный проект/диалог/позиция скролла | ✅ v0.6.0 |
 | 4.5 | `SchemaVersion` + миграции для `AgentSettings` | ✅ v0.6.0 |
@@ -268,19 +263,19 @@
 
 | # | Задача | CI-задача |
 |---|---|---|
-| 5.1 | Acceptance-проект на `Avalonia.Headless` по 7-шаговому сценарию | — |
-| 5.2 | Dependency-vulnerability scan (`dotnet audit`) | ❌ |
-| 5.3 | Smoke test опубликованных архивов | ❌ |
-| 5.4 | SBOM (`CycloneDX`) | ❌ |
-| 5.5 | Подпись артефактов | ❌ |
-| 5.6 | Авто-changelog из conventional commits | ❌ |
-| 5.7 | Пользовательская документация (README, SECURITY.md, CONTRIBUTING.md) | — |
+| 5.1 | Acceptance-проект на `Avalonia.Headless` по 7-шаговому сценарию | ✅ v0.7.0 |
+| 5.2 | Dependency-vulnerability scan (`dotnet audit`) | ✅ Sprint 2 |
+| 5.3 | Smoke test опубликованных архивов | ✅ Sprint 2 |
+| 5.4 | SBOM (`CycloneDX`) | ✅ Sprint 2 |
+| 5.5 | Подпись артефактов | ❌ отложено до решения об инфраструктуре |
+| 5.6 | Авто-changelog из conventional commits | ✅ Sprint 3 |
+| 5.7 | Пользовательская документация (README, SECURITY.md, CONTRIBUTING.md) | ✅ Sprint 2 |
 
 ---
 
 ## Тестовая стратегия
 
-### Unit-тесты (568 методов, зонные файлы и `TestHelpers.cs`)
+### Unit-тесты (583 запуска, зонные файлы и `TestHelpers.cs`)
 
 Числа в таблице — методы; `[Theory]` разворачиваются в несколько запусков.
 
@@ -347,12 +342,13 @@
 | `dotnet format --verify-no-changes` | ✅ |
 | `git diff --check` | ✅ |
 | Coverage report upload | ✅ |
-| .NET analyzers (дополнительные) | ❌ |
-| Dependency vulnerability scan | ❌ |
-| Smoke test архивов | ❌ |
+| .NET analyzers (дополнительные) | ✅ |
+| Dependency vulnerability scan | ✅ |
+| Smoke test архивов | ✅ |
 | Linux ARM64 + macOS x64 | ✅ |
-| SBOM и подпись артефактов | ❌ |
-| Авто-changelog | ❌ |
+| SBOM | ✅ |
+| Подпись артефактов | ❌ |
+| Авто-changelog | ✅ |
 
 ### GitLab CI/CD
 
@@ -524,11 +520,11 @@ src/OllamaAgent.App/
 ### Рекомендуемые интерфейсы
 
 - `IOllamaClient` — ✅ (уже есть)
-- `IProcessRunner` — ❌ (нет, вызов `Process.Start` в `AgentTools`)
-- `IFileSystemService` — ❌ (нет, `AgentTools`)
-- `IWebSearchClient` — ❌ (нет, `AgentTools`)
+- `IProcessRunner` — ✅ (внедряется через `AddAgentServices`)
+- `IFileSystemService` — ✅ (внедряется через `AddAgentServices`)
+- `IWebSearchClient` — ❌ (нет, `WebSearchTools`)
 - `IToolRegistry` — ❌ (нет, статический словарь)
-- `IToolApprovalPrompt` — ❌ (нет, `UiToolApproval` в `MainWindow`)
+- `IToolApprovalPrompt` — ✅ (внедряется через `AddAgentServices`)
 - `ISettingsStore` — ❌ (нет, `AgentSettings` + `File`)
 - `IConversationStore` — ❌ (нет, `ConversationStore` — статика)
 
@@ -571,4 +567,4 @@ src/OllamaAgent.App/
 
 ---
 
-*Этап 0 закрыт, поэтому новые инструменты добавляются на общих основаниях — но только вместе с тестами: порогом входа остаются гейты (формат, whitespace, Release-сборка без предупреждений, 568 unit- и 7 acceptance-тестов, coverage-gate 85%).*
+*Этап 0 закрыт, поэтому новые инструменты добавляются на общих основаниях — но только вместе с тестами: порогом входа остаются гейты (формат, whitespace, Release-сборка без предупреждений, 583 unit- и 7 acceptance-тестов, coverage-gate 85%).*
