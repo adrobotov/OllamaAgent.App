@@ -2,7 +2,12 @@ default:
   image: mcr.microsoft.com/dotnet/sdk:10.0
   interruptible: true
   cache:
+    # Packages are immutable, so a tag pipeline may safely reuse the cache built on master. Without
+    # the fallback every new ref starts cold and has to reach nuget.org, which a self-hosted runner
+    # (hub.mos.ru) cannot do: its restore fails with NU1301 before a single test runs.
     key: "nuget-${CI_COMMIT_REF_SLUG}"
+    fallback_keys:
+      - "nuget-master"
     paths:
       - .nuget/packages/
 
