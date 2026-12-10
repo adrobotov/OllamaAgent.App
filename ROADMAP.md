@@ -4,7 +4,7 @@
 
 Текущая версия: **v0.7.2**
 Текущий статус: все этапы 0–5 закрыты. Sprint 1–3 выполнены, CI-пайплайны hardened, DI внедрён, changelog автоматизирован.
-Проверено на HEAD `6420379`: 583 unit- и 7 acceptance-тестов, покрытие домена 95.59%, уязвимых пакетов нет.
+Проверено на HEAD `99b251a`: 601 unit- и 7 acceptance-тестов, покрытие домена 95.59%, уязвимых пакетов нет.
 
 ## Sprint 1 — стабилизация рабочего дерева
 
@@ -130,7 +130,7 @@
 
 ## Текущее состояние
 
-### Что работает на HEAD (`6420379`)
+### Что работает на HEAD (`99b251a`)
 
 - Чат с Ollama через streaming API с индикатором токенов и скорости.
 - 24 инструмента: файловая система, процессы, shell/терминал (через allowlist), Git/GitHub (read-only + write с approval), компиляторы, web search, анализатор проекта.
@@ -140,18 +140,20 @@
 - Workflow-журнал и подтверждение плана.
 - Окно настроек с валидацией; `AgentSettings` + `ToolPolicy`.
 - NDJSON-логирование.
-- CI: GitHub Actions (build, test, release со smoke-тестом и SBOM), GitLab CI/CD (сверка тега, coverage, checksums, publish), SourceCraft, GitFlic, GitVerse (релиз через Public API платформы).
-- Self-contained релизы для Windows x64, Linux x64/ARM64, macOS ARM64/x64.
-- Гейты на HEAD: format ✅, whitespace ✅, Release build 0/0 ✅, 583 unit + 7 acceptance ✅, coverage 95.59% при пороге 85% ✅, уязвимых пакетов нет ✅.
+- CI: GitHub Actions (build, test, release со smoke-тестом и SBOM, packaging с MSIX и `.deb`), GitLab CI/CD (сверка тега, coverage, checksums, publish), SourceCraft, GitFlic, GitVerse (релиз через Public API платформы).
+- Self-contained релизы для Windows x64, Linux x64/ARM64, macOS ARM64/x64; поверх них — установщики `.msix` (Windows 10 1809+) и `.deb` (Debian/Ubuntu), собираемые workflow `packaging.yml` и прикрепляемые к опубликованному релизу GitHub.
+- Проверка обновлений: `UpdateChecker` читает GitHub Releases API при старте и показывает баннер со ссылкой на скачивание; при любой сетевой ошибке проверка молча отключается.
+- UI-подписи главного окна вынесены в `UI/Resources/Strings.ru.axaml`/`Strings.en.axaml`; язык выбирается по `CultureInfo.CurrentUICulture`, fallback — русский.
+- Гейты на HEAD: format ✅, whitespace ✅, Release build 0/0 ✅, 601 unit + 7 acceptance ✅, coverage 95.59% при пороге 85% ✅, уязвимых пакетов нет ✅.
 
 ### Актуальные риски и долги
 
 | # | Проблема | Файлы | Статус |
 |---|---|---|---|
 | 1 | Легаси-обёртка `ToolArgumentParser.argument` жива, удаление обещано в v1.0 | `Domain/Models.cs` | ⏳ Roadmap 3.4. |
-| 2 | Подпись артефактов описана политикой, но не реализована | `docs/SIGNING.md` | ⏳ Roadmap 5.5. |
-| 3 | Установщиков нет: пользователь получает архив, а не `.msix`/`.deb` | `packaging/` | ⏳ Бэклог. |
-| 4 | Автообновление не реализовано: о новой версии узнают только из релизов | `Domain/UpdateChecker.cs` | ⏳ Бэклог. |
+| 2 | Подпись артефактов описана политикой, но не реализована; MSIX и `.deb` публикуются без подписи | `docs/SIGNING.md` | ⏳ Roadmap 5.5. |
+| 3 | ~~Установщиков нет: пользователь получает архив, а не `.msix`/`.deb`~~ | `packaging/` | ✅ MSIX и `.deb` собираются `packaging.yml` и прикрепляются к релизу GitHub. |
+| 4 | ~~Автообновление не реализовано: о новой версии узнают только из релизов~~ | `Domain/UpdateChecker.cs` | ✅ `UpdateChecker` проверяет GitHub Releases при старте и показывает баннер. |
 
 ### Закрытые проблемы рабочей копии
 
@@ -275,7 +277,7 @@
 
 ## Тестовая стратегия
 
-### Unit-тесты (583 запуска, зонные файлы и `TestHelpers.cs`)
+### Unit-тесты (601 запуск, зонные файлы и `TestHelpers.cs`)
 
 Числа в таблице — методы; `[Theory]` разворачиваются в несколько запусков.
 
@@ -302,6 +304,9 @@
 | ChatHistoryActions | 2 | ✅ |
 | FileAppLogger | 2 | ✅ |
 | MarkdownRenderer | 2 | ✅ |
+| UpdateChecker | 10 | ✅ (нет сети / API-ошибка / чужое тело → `null`; отмена вызывающего пробрасывается) |
+| MainViewModel (обновление) | 3 | ✅ (баннер появляется после ответа фида; кнопка открывает страницу релиза) |
+| UiStrings | 4 | ✅ (наборы ключей ru/en совпадают; в окне не осталось литералов) |
 | Прочее (runtime, factory, provider, assets, constants) | 11 | ✅ |
 
 
@@ -347,6 +352,8 @@
 | Smoke test архивов | ✅ |
 | Linux ARM64 + macOS x64 | ✅ |
 | SBOM | ✅ |
+| Установщики MSIX + `.deb` (`packaging.yml`) | ✅ |
+| Сверка чисел в документации с деревом (`verify-docs.ps1`) | ✅ |
 | Подпись артефактов | ❌ |
 | Авто-changelog | ✅ |
 
@@ -525,6 +532,7 @@ src/OllamaAgent.App/
 - `IWebSearchClient` — ❌ (нет, `WebSearchTools`)
 - `IToolRegistry` — ❌ (нет, статический словарь)
 - `IToolApprovalPrompt` — ✅ (внедряется через `AddAgentServices`)
+- `IUpdateChecker` — ✅ (внедряется через `AddAgentServices`, проверка GitHub Releases при старте)
 - `ISettingsStore` — ❌ (нет, `AgentSettings` + `File`)
 - `IConversationStore` — ❌ (нет, `ConversationStore` — статика)
 
@@ -562,9 +570,9 @@ src/OllamaAgent.App/
 - `README.md` — документация пользователя.
 - `CHANGELOG.md` — история релизов из conventional commits (релизные заметки платформ строятся из того же диапазона тегов).
 - `Directory.Build.props` — единый источник версии.
-- `.github/workflows/` — GitHub Actions (build, test, release).
+- `.github/workflows/` — GitHub Actions (build, test, release, packaging).
 - `.gitlab-ci.yml` — GitLab CI/CD.
 
 ---
 
-*Этап 0 закрыт, поэтому новые инструменты добавляются на общих основаниях — но только вместе с тестами: порогом входа остаются гейты (формат, whitespace, Release-сборка без предупреждений, 583 unit- и 7 acceptance-тестов, coverage-gate 85%).*
+*Этап 0 закрыт, поэтому новые инструменты добавляются на общих основаниях — но только вместе с тестами: порогом входа остаются гейты (формат, whitespace, Release-сборка без предупреждений, 601 unit- и 7 acceptance-тестов, coverage-gate 85%).*

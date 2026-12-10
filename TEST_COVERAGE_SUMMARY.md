@@ -1,12 +1,12 @@
 # Test Coverage Summary
 
-Актуальные числа на HEAD `6420379` (проверено `dotnet test` + `tools/coverage-gate.cs`).
+Актуальные числа на HEAD `99b251a` (проверено `dotnet test` + `tools/coverage-gate.cs`).
 
 ## Гейты
 
 | Проверка | Результат |
 |---|---|
-| Unit-тесты (`tests/OllamaAgent.Tests`) | 583 зелёных |
+| Unit-тесты (`tests/OllamaAgent.Tests`) | 601 зелёный |
 | Acceptance-тесты (`tests/OllamaAgent.Acceptance`) | 7 зелёных |
 | Покрытие домена (coverage-gate 85%) | 95.59% — 4424 из 4628 строк |
 | Исключено из гейта (Avalonia-слой) | 1592 строки, 11 типов |

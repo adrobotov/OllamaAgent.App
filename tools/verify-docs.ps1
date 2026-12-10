@@ -9,7 +9,7 @@ param(
 # equality: the commit that updates the docs cannot itself contain its own hash.
 #
 # Usage:
-#   pwsh -NoProfile -File tools/verify-docs.ps1 -UnitCount 582 -AcceptanceCount 7
+#   pwsh -NoProfile -File tools/verify-docs.ps1 -UnitCount 601 -AcceptanceCount 7
 #
 # Exit codes: 0 when every quoted number and commit agrees with the tree, 1 otherwise.
 

@@ -55,7 +55,7 @@ jobs:
       # Bump them together with the docs when the numbers change.
       - name: Verify documentation numbers
         if: github.event_name == 'push' && github.ref == 'refs/heads/master'
-        run: pwsh -NoProfile -File tools/verify-docs.ps1 -UnitCount 583 -AcceptanceCount 7
+        run: pwsh -NoProfile -File tools/verify-docs.ps1 -UnitCount 601 -AcceptanceCount 7
 
       - name: Upload coverage
         if: always()
