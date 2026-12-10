@@ -47,7 +47,9 @@ $versionPattern = 'Текущая версия:\s*\*\*v?(?<value>\d+\.\d+\.\d+)\
 # Any commit reachable from HEAD would satisfy a plain ancestry test, including commits from before
 # the last release. Numbers are re-measured per release, so a quoted commit must also come after the
 # commit that last changed the version: that is the point where every previous measurement expired.
-$versionFloor = (& git -C $root log -1 --format=%H -- Directory.Build.props).Trim()
+# The search is by content (-S) rather than by file, because unrelated edits to the props file must
+# not move the floor.
+$versionFloor = (& git -C $root log -1 --format=%H -S"<Version>$Version</Version>" -- Directory.Build.props).Trim()
 
 $commits = New-Object System.Collections.ArrayList
 $seenUnit = 0
