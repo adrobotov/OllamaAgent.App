@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=OllamaAgent
+Name[ru]=OllamaAgent
+GenericName=AI workspace
+GenericName[ru]=Рабочее место с ИИ
+Comment=Local AI agent for Ollama models
+Comment[ru]=Локальный ИИ-агент для моделей Ollama
+Exec=ollama-agent
+Icon=ollama-agent
+Terminal=false
+Categories=Utility;Development;
+Keywords=ollama;agent;chat;llm;
+StartupWMClass=OllamaAgent.App
