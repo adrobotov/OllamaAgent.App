@@ -2,12 +2,11 @@ default:
   image: mcr.microsoft.com/dotnet/sdk:10.0
   interruptible: true
   cache:
-    # Packages are immutable, so a tag pipeline may safely reuse the cache built on master. Without
-    # the fallback every new ref starts cold and has to reach nuget.org, which a self-hosted runner
-    # (hub.mos.ru) cannot do: its restore fails with NU1301 before a single test runs.
-    key: "nuget-${CI_COMMIT_REF_SLUG}"
-    fallback_keys:
-      - "nuget-master"
+    # One key for every ref: packages are immutable, and a ref-scoped key left each new tag with a
+    # cold cache, so restore on the self-hosted hub.mos.ru runner had to reach nuget.org and failed
+    # with NU1301 before a test ran. `fallback_keys` would be the precise tool, but the hub.mos.ru
+    # server rejects it ("cache config contains unknown keys"), so the key is shared instead.
+    key: "nuget-v1"
     paths:
       - .nuget/packages/
 
