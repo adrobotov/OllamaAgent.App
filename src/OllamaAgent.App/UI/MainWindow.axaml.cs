@@ -145,6 +145,14 @@ public partial class MainWindow : Window, IUiInteraction
 
     public Task ShowWorkflowAsync(WorkflowEntry entry) => DialogWindows.ShowWorkflowAsync(this, entry);
 
+    public async Task OpenUriAsync(Uri uri)
+    {
+        // A locked-down machine can have no handler for the scheme; the caller then has nothing to show
+        // the user, so the failure is logged instead of surfacing as an error dialog.
+        if (!await Launcher.LaunchUriAsync(uri))
+            _logger.Warning($"Could not open {uri}", "ui");
+    }
+
     public async Task<Project?> CreateProjectAsync()
     {
         var dialog = new ProjectWindow();

@@ -339,6 +339,14 @@ internal sealed class StubUiInteraction : IUiInteraction
 
     public Task ShowWorkflowAsync(WorkflowEntry entry) => Task.CompletedTask;
 
+    public Task OpenUriAsync(Uri uri)
+    {
+        OpenedUris.Add(uri);
+        return Task.CompletedTask;
+    }
+
+    public List<Uri> OpenedUris { get; } = [];
+
     public IToolApprovalPrompt ApprovalPrompt => new StubApprovalPrompt();
 
     public IPlanApproval PlanApproval => new StubPlanApproval();

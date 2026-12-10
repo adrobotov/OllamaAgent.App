@@ -17,6 +17,8 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly IAgentRuntimeFactory _runtimeFactory;
     private readonly IUiInteraction _ui;
     private readonly IHttpClientProvider _httpClientProvider;
+    private readonly IUpdateChecker _updateChecker;
+
 
     private AgentRuntime? _runtime;
     private IOllamaClient _ollama = null!;
@@ -35,12 +37,13 @@ public sealed partial class MainViewModel : ObservableObject
     private AgentMetrics? _lastMetrics;
     private StreamingMessageViewModel? _streaming;
 
-    public MainViewModel(IAppLogger logger, IAgentRuntimeFactory runtimeFactory, IUiInteraction ui, IHttpClientProvider? httpClientProvider = null)
+    public MainViewModel(IAppLogger logger, IAgentRuntimeFactory runtimeFactory, IUiInteraction ui, IHttpClientProvider? httpClientProvider = null, IUpdateChecker? updateChecker = null)
     {
         _logger = logger;
         _runtimeFactory = runtimeFactory;
         _ui = ui;
         _httpClientProvider = httpClientProvider ?? new HttpClientProvider();
+        _updateChecker = updateChecker ?? new UpdateChecker(_httpClientProvider, logger: logger);
         ProductVersion = $"Версия {ProductInfo.Version}";
     }
 
@@ -79,6 +82,12 @@ public sealed partial class MainViewModel : ObservableObject
     private bool _isRunning;
 
     [ObservableProperty] private bool _planningMode;
+
+    [ObservableProperty] private bool _hasUpdate;
+    [ObservableProperty] private string _updateText = "";
+
+    private Uri? _updateUri;
+
 
     internal ConversationViewModel Conversation => _conversation;
 
@@ -169,6 +178,7 @@ public sealed partial class MainViewModel : ObservableObject
 
         await LoadConversationListAsync();
         _ = LoadModelsAsync();
+        LogIfFaulted(CheckForUpdateAsync(), "Checking for updates");
     }
 
     /// <summary>Cancels any active run and releases the runtime; called when the window closes.</summary>
@@ -313,6 +323,29 @@ public sealed partial class MainViewModel : ObservableObject
         ConnectionStatus = text;
         ConnectionState = state;
     }
+
+    /// <summary>
+    /// Asks the release feed whether a newer build exists. The answer is never waited for: the check is a
+    /// nicety, and a slow or unreachable feed must not delay the window from becoming usable.
+    /// </summary>
+    private async Task CheckForUpdateAsync()
+    {
+        if (!Version.TryParse(ProductInfo.Version, out var current))
+            return;
+
+        var info = await _updateChecker.CheckAsync(current);
+        if (info is null)
+            return;
+
+        _updateUri = info.DownloadUri;
+        UpdateText = $"Доступна версия {info.Version} — установлена {ProductInfo.Version}";
+        HasUpdate = true;
+    }
+
+    /// <summary>Opens the download page of the release that was found.</summary>
+    [RelayCommand]
+    private Task OpenUpdateAsync() => _updateUri is { } uri ? _ui.OpenUriAsync(uri) : Task.CompletedTask;
+
 
     public bool ConnectionOk => ConnectionState == "ok";
 

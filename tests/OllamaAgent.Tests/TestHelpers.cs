@@ -92,7 +92,7 @@ internal sealed class StubHandler(string body) : HttpMessageHandler
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(body) });
 }
 
-internal sealed class RecordingHttpClientProvider : IHttpClientProvider
+internal sealed class RecordingHttpClientProvider(HttpMessageHandler? handler = null) : IHttpClientProvider
 {
     public Uri? BaseAddress { get; private set; }
     public TimeSpan? Timeout { get; private set; }
@@ -102,7 +102,7 @@ internal sealed class RecordingHttpClientProvider : IHttpClientProvider
     {
         BaseAddress = baseAddress;
         Timeout = timeout;
-        LastClient = new HttpClient(new StubHandler("{}"))
+        LastClient = new HttpClient(handler ?? new StubHandler("{}"))
         {
             BaseAddress = baseAddress,
             Timeout = timeout ?? System.Threading.Timeout.InfiniteTimeSpan

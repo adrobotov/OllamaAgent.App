@@ -25,6 +25,10 @@ public interface IUiInteraction
     /// <summary>Copies <paramref name="text"/> to the clipboard.</summary>
     Task CopyToClipboardAsync(string text);
 
+    /// <summary>Opens <paramref name="uri"/> in the user's default browser or file manager.</summary>
+    Task OpenUriAsync(Uri uri);
+
+
     /// <summary>Shows the details of one workflow journal entry.</summary>
     Task ShowWorkflowAsync(WorkflowEntry entry);
 

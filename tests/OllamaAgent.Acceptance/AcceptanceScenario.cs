@@ -154,6 +154,7 @@ public sealed class AcceptanceScenario
         public Task<string?> PickOpenFileAsync() => Task.FromResult<string?>(null);
         public Task CopyToClipboardAsync(string text) => Task.CompletedTask;
         public Task ShowWorkflowAsync(WorkflowEntry entry) => Task.CompletedTask;
+        public Task OpenUriAsync(Uri uri) => Task.CompletedTask;
         public Task<Project?> CreateProjectAsync() => Task.FromResult<Project?>(null);
         public Task<bool> ShowSettingsAsync(AgentSettings settings, IReadOnlyList<Project> projects, IReadOnlyList<string> toolNames, Func<string, Task<IReadOnlyList<string>>> loadModels) => Task.FromResult(false);
         public IToolApprovalPrompt ApprovalPrompt => new TestApprovalPrompt(approvalDecisions);

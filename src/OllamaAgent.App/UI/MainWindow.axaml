@@ -137,7 +137,7 @@
     </Window.DataTemplates>
     <Grid ColumnDefinitions="280,12,*" RowDefinitions="*">
         <Border Grid.Column="0" Background="#111B2B" Padding="20" BorderBrush="#26364D" BorderThickness="0,0,1,0">
-            <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,*,Auto" RowSpacing="14">
+            <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,*,Auto,Auto" RowSpacing="14">
                 <TextBlock Text="OLLAMA / AGENT" FontSize="18" FontWeight="Bold" Foreground="#A9C5FF" />
                 <TextBlock Grid.Row="1" Text="LOCAL AI WORKSPACE" FontSize="11" Foreground="#96A9C5" />
                 <StackPanel Grid.Row="2" Spacing="5">
@@ -207,6 +207,13 @@
                         <TextBlock Text="{Binding ProductVersion}" FontSize="11" Foreground="#8194AE" />
                         <TextBlock Classes="conn" Classes.ok="{Binding ConnectionOk}" Classes.error="{Binding ConnectionError}" Text="{Binding ConnectionStatus}" FontSize="12" />
                         <TextBlock Text="{Binding RunDurationStatus}" FontSize="11" Foreground="#96A9C5" />
+                    </StackPanel>
+                </Border>
+                <Border Grid.Row="8" IsVisible="{Binding HasUpdate}" Background="#17283A" BorderBrush="#31A58B" BorderThickness="1" CornerRadius="8" Padding="12">
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="ОБНОВЛЕНИЕ" FontWeight="Bold" Foreground="#83E0BF" FontSize="11" />
+                        <TextBlock Text="{Binding UpdateText}" TextWrapping="Wrap" FontSize="12" Foreground="#C3D0E2" />
+                        <Button Content="Скачать" Command="{Binding OpenUpdateCommand}" Padding="12,6" Background="#19866F" BorderBrush="#31A58B" Foreground="#F4FFFC" HorizontalAlignment="Left" />
                     </StackPanel>
                 </Border>
             </Grid>

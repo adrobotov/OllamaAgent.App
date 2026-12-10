@@ -14,11 +14,13 @@ public sealed class ServiceCollectionExtensionsTests
         var logger = provider.GetRequiredService<IAppLogger>();
         var httpProvider = provider.GetRequiredService<IHttpClientProvider>();
         var factory = provider.GetRequiredService<IAgentRuntimeFactory>();
+        var updateChecker = provider.GetRequiredService<IUpdateChecker>();
         var viewModel = provider.GetRequiredService<MainViewModel>();
 
         Assert.Same(logger, provider.GetRequiredService<IAppLogger>());
         Assert.Same(httpProvider, provider.GetRequiredService<IHttpClientProvider>());
         Assert.Same(factory, provider.GetRequiredService<IAgentRuntimeFactory>());
+        Assert.Same(updateChecker, provider.GetRequiredService<IUpdateChecker>());
         Assert.Same(viewModel, provider.GetRequiredService<MainViewModel>());
     }
 

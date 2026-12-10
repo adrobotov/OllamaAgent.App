@@ -19,6 +19,9 @@ public static class ServiceCollectionExtensions
     {
         services.AddSingleton<IAppLogger>(_ => new FileAppLogger(AppPaths.LogPath));
         services.AddSingleton<IHttpClientProvider, HttpClientProvider>();
+        services.AddSingleton<IUpdateChecker>(sp => new UpdateChecker(
+            sp.GetRequiredService<IHttpClientProvider>(),
+            logger: sp.GetRequiredService<IAppLogger>()));
         services.AddSingleton<IAgentRuntimeFactory>(sp =>
             new AgentRuntimeFactory(
                 sp.GetRequiredService<IHttpClientProvider>(),
