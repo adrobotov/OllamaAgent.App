@@ -1,0 +1,52 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!--
+        Every user-facing label of the main window lives here, so the window itself carries no language.
+        The set of keys is checked against Strings.en.axaml by UiStringsTests: a key added to one file and
+        forgotten in the other would render as an empty label at runtime, which no build step catches.
+    -->
+    <x:String x:Key="Strings.AppTitle">OLLAMA / AGENT</x:String>
+    <x:String x:Key="Strings.AppSubtitle">LOCAL AI WORKSPACE</x:String>
+
+    <x:String x:Key="Strings.SectionProject">ПРОЕКТ</x:String>
+    <x:String x:Key="Strings.CreateProject">Создать проект</x:String>
+    <x:String x:Key="Strings.DeleteProject">Удалить проект</x:String>
+
+    <x:String x:Key="Strings.SectionConversations">ДИАЛОГИ</x:String>
+    <x:String x:Key="Strings.ConversationSearchPlaceholder">Поиск по диалогам</x:String>
+    <x:String x:Key="Strings.NewConversation">Новый диалог</x:String>
+    <x:String x:Key="Strings.RenameConversation">Переименовать диалог</x:String>
+    <x:String x:Key="Strings.DeleteConversation">Удалить диалог</x:String>
+    <x:String x:Key="Strings.ExportConversation">Экспортировать диалог</x:String>
+    <x:String x:Key="Strings.ImportConversation">Импортировать диалог</x:String>
+
+    <x:String x:Key="Strings.SectionModel">МОДЕЛЬ</x:String>
+    <x:String x:Key="Strings.NoModelsPlaceholder">Нет моделей</x:String>
+    <x:String x:Key="Strings.RefreshModels">Обновить список моделей</x:String>
+
+    <x:String x:Key="Strings.SectionTools">ИНСТРУМЕНТЫ</x:String>
+    <x:String x:Key="Strings.ConfirmPlanBeforeRun">Подтверждать план перед выполнением</x:String>
+
+    <x:String x:Key="Strings.SectionWorkflow">ЖУРНАЛ WORKFLOW</x:String>
+
+    <x:String x:Key="Strings.SectionOllama">OLLAMA</x:String>
+    <x:String x:Key="Strings.SectionUpdate">ОБНОВЛЕНИЕ</x:String>
+    <x:String x:Key="Strings.DownloadUpdate">Скачать</x:String>
+
+    <x:String x:Key="Strings.SessionTitle">Рабочая сессия</x:String>
+    <x:String x:Key="Strings.SessionSubtitle">Модель отвечает с доступом к инструментам вашей системы</x:String>
+    <x:String x:Key="Strings.SettingsButton">Настройки  ⚙</x:String>
+
+    <x:String x:Key="Strings.PromptPlaceholder">Спросите что-нибудь... (Markdown и LaTeX поддерживаются)</x:String>
+    <x:String x:Key="Strings.Send">Отправить  ➤</x:String>
+    <x:String x:Key="Strings.Stop">Остановить</x:String>
+    <x:String x:Key="Strings.SendHint">Ctrl + Enter — отправить</x:String>
+    <x:String x:Key="Strings.ToolsEnabled">•  Инструменты включены</x:String>
+
+    <x:String x:Key="Strings.Edit">Изменить</x:String>
+    <x:String x:Key="Strings.Regenerate">Повторить</x:String>
+    <x:String x:Key="Strings.Copy">Копировать</x:String>
+    <x:String x:Key="Strings.Retry">Повторить</x:String>
+    <x:String x:Key="Strings.CancelTool">Отменить</x:String>
+    <x:String x:Key="Strings.StreamingLabel">OLLAMA · поток</x:String>
+</ResourceDictionary>

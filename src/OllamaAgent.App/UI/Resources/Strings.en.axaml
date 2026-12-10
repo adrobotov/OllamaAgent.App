@@ -1,0 +1,51 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!--
+        English labels. The key set is pinned by UiStringsTests against Strings.ru.axaml, so this file is
+        the place a new language has to be mirrored into rather than a copy that can drift silently.
+    -->
+    <x:String x:Key="Strings.AppTitle">OLLAMA / AGENT</x:String>
+    <x:String x:Key="Strings.AppSubtitle">LOCAL AI WORKSPACE</x:String>
+
+    <x:String x:Key="Strings.SectionProject">PROJECT</x:String>
+    <x:String x:Key="Strings.CreateProject">Create project</x:String>
+    <x:String x:Key="Strings.DeleteProject">Delete project</x:String>
+
+    <x:String x:Key="Strings.SectionConversations">CONVERSATIONS</x:String>
+    <x:String x:Key="Strings.ConversationSearchPlaceholder">Search conversations</x:String>
+    <x:String x:Key="Strings.NewConversation">New conversation</x:String>
+    <x:String x:Key="Strings.RenameConversation">Rename conversation</x:String>
+    <x:String x:Key="Strings.DeleteConversation">Delete conversation</x:String>
+    <x:String x:Key="Strings.ExportConversation">Export conversation</x:String>
+    <x:String x:Key="Strings.ImportConversation">Import conversation</x:String>
+
+    <x:String x:Key="Strings.SectionModel">MODEL</x:String>
+    <x:String x:Key="Strings.NoModelsPlaceholder">No models</x:String>
+    <x:String x:Key="Strings.RefreshModels">Refresh the model list</x:String>
+
+    <x:String x:Key="Strings.SectionTools">TOOLS</x:String>
+    <x:String x:Key="Strings.ConfirmPlanBeforeRun">Confirm the plan before running</x:String>
+
+    <x:String x:Key="Strings.SectionWorkflow">WORKFLOW JOURNAL</x:String>
+
+    <x:String x:Key="Strings.SectionOllama">OLLAMA</x:String>
+    <x:String x:Key="Strings.SectionUpdate">UPDATE</x:String>
+    <x:String x:Key="Strings.DownloadUpdate">Download</x:String>
+
+    <x:String x:Key="Strings.SessionTitle">Working session</x:String>
+    <x:String x:Key="Strings.SessionSubtitle">The model answers with access to the tools of your system</x:String>
+    <x:String x:Key="Strings.SettingsButton">Settings  ⚙</x:String>
+
+    <x:String x:Key="Strings.PromptPlaceholder">Ask something... (Markdown and LaTeX are supported)</x:String>
+    <x:String x:Key="Strings.Send">Send  ➤</x:String>
+    <x:String x:Key="Strings.Stop">Stop</x:String>
+    <x:String x:Key="Strings.SendHint">Ctrl + Enter — send</x:String>
+    <x:String x:Key="Strings.ToolsEnabled">•  Tools enabled</x:String>
+
+    <x:String x:Key="Strings.Edit">Edit</x:String>
+    <x:String x:Key="Strings.Regenerate">Regenerate</x:String>
+    <x:String x:Key="Strings.Copy">Copy</x:String>
+    <x:String x:Key="Strings.Retry">Retry</x:String>
+    <x:String x:Key="Strings.CancelTool">Cancel</x:String>
+    <x:String x:Key="Strings.StreamingLabel">OLLAMA · streaming</x:String>
+</ResourceDictionary>

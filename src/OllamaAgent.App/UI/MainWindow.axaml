@@ -102,9 +102,9 @@
                     <Grid ColumnDefinitions="*,Auto">
                         <TextBlock Text="{Binding Header}" Classes="role" Classes.user="{Binding IsUser}" Classes.tool="{Binding IsTool}" Classes.system="{Binding IsSystem}" VerticalAlignment="Center" />
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
-                            <Button Classes="mini" Content="Изменить" IsVisible="{Binding CanEdit}" Command="{Binding EditCommand}" CommandParameter="{Binding}" />
-                            <Button Classes="mini" Content="Повторить" IsVisible="{Binding CanRegenerate}" Command="{Binding RegenerateCommand}" CommandParameter="{Binding}" />
-                            <Button Classes="mini" Content="Копировать" Background="#24354A" Foreground="#D4DEEF" Command="{Binding CopyCommand}" CommandParameter="{Binding Content}" />
+                            <Button Classes="mini" Content="{DynamicResource Strings.Edit}" IsVisible="{Binding CanEdit}" Command="{Binding EditCommand}" CommandParameter="{Binding}" />
+                            <Button Classes="mini" Content="{DynamicResource Strings.Regenerate}" IsVisible="{Binding CanRegenerate}" Command="{Binding RegenerateCommand}" CommandParameter="{Binding}" />
+                            <Button Classes="mini" Content="{DynamicResource Strings.Copy}" Background="#24354A" Foreground="#D4DEEF" Command="{Binding CopyCommand}" CommandParameter="{Binding Content}" />
                         </StackPanel>
                     </Grid>
                     <TextBlock Text="{Binding ToolLabel}" IsVisible="{Binding HasToolName}" Foreground="#F0C477" FontSize="12" FontWeight="Bold" />
@@ -120,8 +120,8 @@
                     <TextBlock Classes="status" Classes.completed="{Binding IsCompleted}" Classes.failed="{Binding IsFailed}" Classes.cancelled="{Binding IsCancelled}" Text="{Binding StatusText}" />
                     <TextBlock Classes="mono" Text="{Binding Output}" Foreground="#C8D6E5" />
                     <StackPanel Orientation="Horizontal" Spacing="8">
-                        <Button Classes="mini" Content="Повторить" IsEnabled="{Binding CanRetry}" Command="{Binding RetryCommand}" CommandParameter="{Binding}" />
-                        <Button Classes="mini" Content="Отменить" IsEnabled="{Binding CanCancel}" Command="{Binding CancelCommand}" CommandParameter="{Binding}" />
+                        <Button Classes="mini" Content="{DynamicResource Strings.Retry}" IsEnabled="{Binding CanRetry}" Command="{Binding RetryCommand}" CommandParameter="{Binding}" />
+                        <Button Classes="mini" Content="{DynamicResource Strings.CancelTool}" IsEnabled="{Binding CanCancel}" Command="{Binding CancelCommand}" CommandParameter="{Binding}" />
                     </StackPanel>
                 </StackPanel>
             </Border>
@@ -129,7 +129,7 @@
         <DataTemplate DataType="vm:StreamingMessageViewModel">
             <Border Classes="streaming" Margin="0,4">
                 <StackPanel Spacing="4">
-                    <TextBlock Text="OLLAMA · поток" Foreground="#83E0BF" FontWeight="Bold" />
+                    <TextBlock Text="{DynamicResource Strings.StreamingLabel}" Foreground="#83E0BF" FontWeight="Bold" />
                     <TextBlock Classes="mono" Text="{Binding Content}" Foreground="#C8D6E5" />
                 </StackPanel>
             </Border>
@@ -138,24 +138,24 @@
     <Grid ColumnDefinitions="280,12,*" RowDefinitions="*">
         <Border Grid.Column="0" Background="#111B2B" Padding="20" BorderBrush="#26364D" BorderThickness="0,0,1,0">
             <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,*,Auto,Auto" RowSpacing="14">
-                <TextBlock Text="OLLAMA / AGENT" FontSize="18" FontWeight="Bold" Foreground="#A9C5FF" />
-                <TextBlock Grid.Row="1" Text="LOCAL AI WORKSPACE" FontSize="11" Foreground="#96A9C5" />
+                <TextBlock Text="{DynamicResource Strings.AppTitle}" FontSize="18" FontWeight="Bold" Foreground="#A9C5FF" />
+                <TextBlock Grid.Row="1" Text="{DynamicResource Strings.AppSubtitle}" FontSize="11" Foreground="#96A9C5" />
                 <StackPanel Grid.Row="2" Spacing="5">
-                    <TextBlock Text="ПРОЕКТ" FontSize="11" Foreground="#96A9C5" />
+                    <TextBlock Text="{DynamicResource Strings.SectionProject}" FontSize="11" Foreground="#96A9C5" />
                     <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
                         <ComboBox x:Name="ProjectBox" ItemsSource="{Binding Projects}" SelectedItem="{Binding SelectedProject}" MinHeight="32" HorizontalAlignment="Stretch">
                             <ComboBox.ItemTemplate>
                                 <DataTemplate x:DataType="local:Project"><TextBlock Text="{Binding Name}" /></DataTemplate>
                             </ComboBox.ItemTemplate>
                         </ComboBox>
-                        <Button Grid.Column="1" Content="＋" Command="{Binding CreateProjectCommand}" Width="34" Height="32" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Создать проект" />
-                        <Button Grid.Column="2" Content="×" Command="{Binding DeleteProjectCommand}" Width="34" Height="32" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Удалить проект" />
+                        <Button Grid.Column="1" Content="＋" Command="{Binding CreateProjectCommand}" Width="34" Height="32" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="{DynamicResource Strings.CreateProject}" />
+                        <Button Grid.Column="2" Content="×" Command="{Binding DeleteProjectCommand}" Width="34" Height="32" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="{DynamicResource Strings.DeleteProject}" />
                     </Grid>
                     <TextBlock Text="{Binding CurrentProjectName}" FontWeight="Bold" Foreground="#83E0BF" />
                     <TextBlock Text="{Binding CurrentProjectPath}" TextWrapping="Wrap" FontSize="11" Foreground="#96A9C5" />
                 </StackPanel>
-                <StackPanel Grid.Row="3" Spacing="7"><TextBlock Text="ДИАЛОГИ" FontSize="11" Foreground="#96A9C5" />
-                    <TextBox x:Name="ConversationSearchBox" PlaceholderText="Поиск по диалогам" Text="{Binding SearchQuery, Mode=TwoWay}" MinHeight="30" />
+                <StackPanel Grid.Row="3" Spacing="7"><TextBlock Text="{DynamicResource Strings.SectionConversations}" FontSize="11" Foreground="#96A9C5" />
+                    <TextBox x:Name="ConversationSearchBox" PlaceholderText="{DynamicResource Strings.ConversationSearchPlaceholder}" Text="{Binding SearchQuery, Mode=TwoWay}" MinHeight="30" />
                     <ListBox x:Name="ConversationList" ItemsSource="{Binding Conversations}" SelectedItem="{Binding SelectedConversation}" MaxHeight="130">
                         <ListBox.ItemTemplate>
                             <DataTemplate x:DataType="local:ConversationSummary">
@@ -164,24 +164,24 @@
                         </ListBox.ItemTemplate>
                     </ListBox>
                     <StackPanel Orientation="Horizontal" Spacing="4">
-                        <Button Content="+" Command="{Binding NewChatCommand}" Width="32" Height="30" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Новый диалог" />
-                        <Button Content="✎" Command="{Binding RenameConversationCommand}" Width="32" Height="30" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Переименовать диалог" />
-                        <Button Content="×" Command="{Binding DeleteConversationCommand}" Width="32" Height="30" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Удалить диалог" />
-                        <Button Content="↑" Command="{Binding ExportConversationCommand}" Width="32" Height="30" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Экспортировать диалог" />
-                        <Button Content="↓" Command="{Binding ImportConversationCommand}" Width="32" Height="30" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Импортировать диалог" />
+                        <Button Content="+" Command="{Binding NewChatCommand}" Width="32" Height="30" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="{DynamicResource Strings.NewConversation}" />
+                        <Button Content="✎" Command="{Binding RenameConversationCommand}" Width="32" Height="30" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="{DynamicResource Strings.RenameConversation}" />
+                        <Button Content="×" Command="{Binding DeleteConversationCommand}" Width="32" Height="30" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="{DynamicResource Strings.DeleteConversation}" />
+                        <Button Content="↑" Command="{Binding ExportConversationCommand}" Width="32" Height="30" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="{DynamicResource Strings.ExportConversation}" />
+                        <Button Content="↓" Command="{Binding ImportConversationCommand}" Width="32" Height="30" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="{DynamicResource Strings.ImportConversation}" />
                     </StackPanel>
                 </StackPanel>
                 <StackPanel Grid.Row="4" Spacing="7">
-                    <TextBlock Text="МОДЕЛЬ" FontSize="11" Foreground="#96A9C5" />
+                    <TextBlock Text="{DynamicResource Strings.SectionModel}" FontSize="11" Foreground="#96A9C5" />
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
-                        <ComboBox x:Name="ModelBox" ItemsSource="{Binding Models}" SelectedItem="{Binding SelectedModel}" MinHeight="36" HorizontalAlignment="Stretch" PlaceholderText="Нет моделей" />
-                        <Button Grid.Column="1" Content="↻" Command="{Binding RefreshModelsCommand}" Width="38" Height="36" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Обновить список моделей" />
+                        <ComboBox x:Name="ModelBox" ItemsSource="{Binding Models}" SelectedItem="{Binding SelectedModel}" MinHeight="36" HorizontalAlignment="Stretch" PlaceholderText="{DynamicResource Strings.NoModelsPlaceholder}" />
+                        <Button Grid.Column="1" Content="↻" Command="{Binding RefreshModelsCommand}" Width="38" Height="36" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="{DynamicResource Strings.RefreshModels}" />
                     </Grid>
                 </StackPanel>
                 <ScrollViewer Grid.Row="6" VerticalScrollBarVisibility="Auto" Margin="0,4,0,4">
                     <StackPanel Spacing="8">
-                        <TextBlock Text="ИНСТРУМЕНТЫ" FontSize="11" Foreground="#96A9C5" />
-                        <CheckBox Content="Подтверждать план перед выполнением" Foreground="#D4DEEF" IsChecked="{Binding PlanningMode, Mode=TwoWay}" />
+                        <TextBlock Text="{DynamicResource Strings.SectionTools}" FontSize="11" Foreground="#96A9C5" />
+                        <CheckBox Content="{DynamicResource Strings.ConfirmPlanBeforeRun}" Foreground="#D4DEEF" IsChecked="{Binding PlanningMode, Mode=TwoWay}" />
                         <ItemsControl ItemsSource="{Binding Tools}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate x:DataType="vm:ToolOptionViewModel">
@@ -189,7 +189,7 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                        <TextBlock Text="ЖУРНАЛ WORKFLOW" FontSize="11" Foreground="#96A9C5" Margin="0,10,0,0" />
+                        <TextBlock Text="{DynamicResource Strings.SectionWorkflow}" FontSize="11" Foreground="#96A9C5" Margin="0,10,0,0" />
                         <ItemsControl ItemsSource="{Binding Workflow}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate x:DataType="vm:WorkflowItemViewModel">
@@ -202,7 +202,7 @@
                     </StackPanel>
                 </ScrollViewer>
                 <Border Grid.Row="7" Background="#17283A" BorderBrush="#2B4A4D" BorderThickness="1" CornerRadius="8" Padding="12">
-                    <StackPanel Spacing="5"><TextBlock Text="OLLAMA" FontWeight="Bold" Foreground="#83E0BF" />
+                    <StackPanel Spacing="5"><TextBlock Text="{DynamicResource Strings.SectionOllama}" FontWeight="Bold" Foreground="#83E0BF" />
                         <TextBlock Text="{Binding OllamaEndpoint}" FontSize="12" Foreground="#C3D0E2" />
                         <TextBlock Text="{Binding ProductVersion}" FontSize="11" Foreground="#8194AE" />
                         <TextBlock Classes="conn" Classes.ok="{Binding ConnectionOk}" Classes.error="{Binding ConnectionError}" Text="{Binding ConnectionStatus}" FontSize="12" />
@@ -211,9 +211,9 @@
                 </Border>
                 <Border Grid.Row="8" IsVisible="{Binding HasUpdate}" Background="#17283A" BorderBrush="#31A58B" BorderThickness="1" CornerRadius="8" Padding="12">
                     <StackPanel Spacing="6">
-                        <TextBlock Text="ОБНОВЛЕНИЕ" FontWeight="Bold" Foreground="#83E0BF" FontSize="11" />
+                        <TextBlock Text="{DynamicResource Strings.SectionUpdate}" FontWeight="Bold" Foreground="#83E0BF" FontSize="11" />
                         <TextBlock Text="{Binding UpdateText}" TextWrapping="Wrap" FontSize="12" Foreground="#C3D0E2" />
-                        <Button Content="Скачать" Command="{Binding OpenUpdateCommand}" Padding="12,6" Background="#19866F" BorderBrush="#31A58B" Foreground="#F4FFFC" HorizontalAlignment="Left" />
+                        <Button Content="{DynamicResource Strings.DownloadUpdate}" Command="{Binding OpenUpdateCommand}" Padding="12,6" Background="#19866F" BorderBrush="#31A58B" Foreground="#F4FFFC" HorizontalAlignment="Left" />
                     </StackPanel>
                 </Border>
             </Grid>
@@ -221,10 +221,10 @@
         <Grid Grid.Column="2" RowDefinitions="Auto,*,Auto" Margin="28,24,28,20" RowSpacing="14">
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="18">
                 <StackPanel MinWidth="0">
-                    <TextBlock Text="Рабочая сессия" FontSize="26" FontWeight="Bold" Foreground="#F1F5FC" TextWrapping="Wrap" />
-                    <TextBlock Text="Модель отвечает с доступом к инструментам вашей системы" Foreground="#A1AEC2" TextWrapping="Wrap" Margin="0,4" />
+                    <TextBlock Text="{DynamicResource Strings.SessionTitle}" FontSize="26" FontWeight="Bold" Foreground="#F1F5FC" TextWrapping="Wrap" />
+                    <TextBlock Text="{DynamicResource Strings.SessionSubtitle}" Foreground="#A1AEC2" TextWrapping="Wrap" Margin="0,4" />
                 </StackPanel>
-                <Button Grid.Column="1" Content="Настройки  ⚙" Command="{Binding SettingsCommand}" Padding="14,8" Background="#1A2A40" VerticalAlignment="Top" />
+                <Button Grid.Column="1" Content="{DynamicResource Strings.SettingsButton}" Command="{Binding SettingsCommand}" Padding="14,8" Background="#1A2A40" VerticalAlignment="Top" />
             </Grid>
             <ScrollViewer Grid.Row="1" x:Name="MessagesScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                 <ItemsControl ItemsSource="{Binding ConversationItems}">
@@ -235,12 +235,12 @@
             </ScrollViewer>
             <Border Grid.Row="2" Background="#151F30" BorderBrush="#34465D" BorderThickness="1" CornerRadius="12" Padding="14">
                 <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
-                    <TextBox x:Name="PromptBox" PlaceholderText="Спросите что-нибудь... (Markdown и LaTeX поддерживаются)" AcceptsReturn="True" MinHeight="54" MaxHeight="150" Background="Transparent" BorderThickness="0" TextWrapping="Wrap" Text="{Binding Prompt, Mode=TwoWay}" />
-                    <Button Grid.Column="1" Content="Отправить  ➤" Command="{Binding SendCommand}" Padding="16,10" Background="#19866F" BorderBrush="#31A58B" Foreground="#F4FFFC" VerticalAlignment="Top" />
-                    <Button x:Name="StopButton" Grid.Column="2" Content="Остановить" Command="{Binding StopCommand}" Padding="16,10" VerticalAlignment="Top" />
+                    <TextBox x:Name="PromptBox" PlaceholderText="{DynamicResource Strings.PromptPlaceholder}" AcceptsReturn="True" MinHeight="54" MaxHeight="150" Background="Transparent" BorderThickness="0" TextWrapping="Wrap" Text="{Binding Prompt, Mode=TwoWay}" />
+                    <Button Grid.Column="1" Content="{DynamicResource Strings.Send}" Command="{Binding SendCommand}" Padding="16,10" Background="#19866F" BorderBrush="#31A58B" Foreground="#F4FFFC" VerticalAlignment="Top" />
+                    <Button x:Name="StopButton" Grid.Column="2" Content="{DynamicResource Strings.Stop}" Command="{Binding StopCommand}" Padding="16,10" VerticalAlignment="Top" />
                     <StackPanel Grid.Row="1" Grid.ColumnSpan="3" Orientation="Horizontal" Spacing="8" Margin="0,10,0,0">
-                        <TextBlock Text="Ctrl + Enter — отправить" Foreground="#96A9C5" FontSize="11" />
-                        <TextBlock Text="•  Инструменты включены" Foreground="#83E0BF" FontSize="11" />
+                        <TextBlock Text="{DynamicResource Strings.SendHint}" Foreground="#96A9C5" FontSize="11" />
+                        <TextBlock Text="{DynamicResource Strings.ToolsEnabled}" Foreground="#83E0BF" FontSize="11" />
                     </StackPanel>
                 </Grid>
             </Border>
