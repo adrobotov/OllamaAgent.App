@@ -120,4 +120,24 @@ public sealed class MarkdownOutputSanitizerTests
 
         Assert.DoesNotContain("script", result, StringComparison.OrdinalIgnoreCase);
     }
+
+    [Fact]
+    public void Sanitize_PreservesLineBreaksAndBlockStructure()
+    {
+        const string input = "# Heading\n\n- first\n- second\n\n```\ncode\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |";
+
+        var result = MarkdownOutputSanitizer.Sanitize(input);
+
+        // The renderer needs the line structure: splitting and re-joining without the newline turns the whole
+        // answer into a single paragraph, so headings, lists, fences and tables lose their meaning.
+        Assert.Equal(input, result);
+    }
+
+    [Fact]
+    public void Sanitize_KeepsCarriageReturnsOfCrLfInput()
+    {
+        var result = MarkdownOutputSanitizer.Sanitize("first\r\nsecond");
+
+        Assert.Equal("first\r\nsecond", result);
+    }
 }

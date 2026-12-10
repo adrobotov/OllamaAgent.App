@@ -37,8 +37,15 @@ public static class MarkdownOutputSanitizer
         if (string.IsNullOrWhiteSpace(markdown)) return string.Empty;
 
         var builder = new StringBuilder(markdown.Length);
+        // The newline belongs to the line that precedes it: dropping it while re-joining turns the whole answer
+        // into one paragraph, and the renderer then loses headings, lists, fences and tables.
+        var separator = string.Empty;
         foreach (var (line, isCode) in EnumerateLines(markdown))
+        {
+            builder.Append(separator);
             builder.Append(isCode ? line : SanitizeLine(line));
+            separator = "\n";
+        }
 
         return builder.ToString();
     }
