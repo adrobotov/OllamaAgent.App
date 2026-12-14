@@ -226,4 +226,73 @@ public sealed class ViewModelTests
         await vm.RefreshModelsCommand.ExecuteAsync(null);
         Assert.Equal("first-model", vm.ModelBoxSelection);
     }
+
+    [Fact]
+    public void SettingsViewModel_ShowsTheConfiguredMcpServers()
+    {
+        var vm = new SettingsViewModel(new AgentSettings { Model = "model" }, "path", [], [],
+            _ => Task.FromResult<IReadOnlyList<string>>([]),
+            [new McpServerConfig("local", Command: "npx"), new McpServerConfig("remote", Url: "https://example.test/mcp", Transport: McpTransportKind.Sse, Enabled: false)]);
+
+        Assert.Equal(2, vm.McpServers.Count);
+        Assert.Equal("local", vm.McpServers[0].Name);
+        Assert.Equal("stdio", vm.McpServers[0].Transport);
+        Assert.False(vm.McpServers[0].IsRemote);
+        Assert.Equal("sse", vm.McpServers[1].Transport);
+        Assert.True(vm.McpServers[1].IsRemote);
+        Assert.False(vm.McpServers[1].IsEnabled);
+    }
+
+    [Fact]
+    public void SettingsViewModel_AddAndRemoveMcpServerRows()
+    {
+        var vm = new SettingsViewModel(new AgentSettings { Model = "model" }, "path", [], [], _ => Task.FromResult<IReadOnlyList<string>>([]));
+
+        vm.AddMcpServerCommand.Execute(null);
+        Assert.Single(vm.McpServers);
+
+        vm.RemoveMcpServerCommand.Execute(vm.McpServers[0]);
+        Assert.Empty(vm.McpServers);
+    }
+
+    [Fact]
+    public async Task SettingsViewModel_SaveCommand_WritesTheValidatedServerList()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "ollama-settings-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var savePath = Path.Combine(directory, "settings.json");
+            var project = new Project("project-1", "Test", directory, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+            IReadOnlyList<McpServerConfig>? saved = null;
+            var vm = new SettingsViewModel(
+                new AgentSettings { Model = "model", CommandTimeoutSeconds = 60, MaxHistoryMessages = 10, DefaultProjectId = "project-1" },
+                savePath, [project], [], _ => Task.FromResult<IReadOnlyList<string>>([]),
+                [new McpServerConfig("local", Command: "npx")],
+                servers => { saved = servers; return Task.CompletedTask; });
+            vm.McpServers.Add(new McpServerOptionViewModel());
+
+            Assert.True(await vm.SaveAsync(), vm.Status);
+
+            Assert.NotNull(saved);
+            Assert.Equal("local", Assert.Single(saved!).Name);
+        }
+        finally { Directory.Delete(directory, recursive: true); }
+    }
+
+    [Fact]
+    public async Task SettingsViewModel_SaveCommand_RejectsAServerThatCannotConnect()
+    {
+        var project = new Project("project-1", "Test", Path.GetTempPath(), DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+        var vm = new SettingsViewModel(
+            new AgentSettings { Model = "model", CommandTimeoutSeconds = 60, MaxHistoryMessages = 10, DefaultProjectId = "project-1" },
+            "save-path", [project], [], _ => Task.FromResult<IReadOnlyList<string>>([]),
+            [new McpServerConfig("broken", Command: "node")]);
+        vm.McpServers[0].Command = "";
+        vm.McpServers[0].Transport = "http";
+        vm.McpServers[0].Url = "not-a-url";
+
+        Assert.False(await vm.SaveAsync());
+        Assert.Contains("MCP-сервер", vm.Status);
+    }
 }

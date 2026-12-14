@@ -20,14 +20,14 @@ public sealed partial class SettingsWindow : Window
     public SettingsWindow() => InitializeComponent();
 
     /// <summary>Attaches the view model and wires the endpoint refresh events. Call before showing the window.</summary>
-    public void InitializeAsync(AgentSettings settings, string path, IEnumerable<Project> projects, IEnumerable<string> toolNames, Func<string, Task<IReadOnlyList<string>>> loadModels)
+    public void InitializeAsync(AgentSettings settings, string path, IEnumerable<Project> projects, IEnumerable<string> toolNames, Func<string, Task<IReadOnlyList<string>>> loadModels, IEnumerable<McpServerConfig>? mcpServers = null, Func<IReadOnlyList<McpServerConfig>, Task>? saveMcp = null)
     {
-        _viewModel = new SettingsViewModel(settings, path, projects, toolNames, loadModels);
+        _viewModel = new SettingsViewModel(settings, path, projects, toolNames, loadModels, mcpServers, saveMcp);
         DataContext = _viewModel;
         EndpointBox.LostFocus += async (_, _) => await _viewModel.RefreshModelsCommand.ExecuteAsync(null);
         EndpointBox.KeyDown += async (_, e) => { if (e.Key == Key.Enter) await _viewModel.RefreshModelsCommand.ExecuteAsync(null); };
         _ = _viewModel.RefreshModelsCommand.ExecuteAsync(null);
-        SaveButton.Click += async (_, _) => { await _viewModel.SaveCommand.ExecuteAsync(null); Close(true); };
+        SaveButton.Click += async (_, _) => { if (await _viewModel.SaveAsync()) Close(true); };
     }
 
     private void CancelButton_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => Close(false);

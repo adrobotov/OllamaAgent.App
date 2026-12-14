@@ -6,11 +6,8 @@ using static OllamaAgent.App.ShellArgumentParser;
 
 namespace OllamaAgent.App;
 
-public sealed class AgentTools : IDisposable
+public sealed partial class AgentTools : IDisposable
 {
-    private static readonly ToolParameters EmptyParameters = new("object", new Dictionary<string, ToolProperty>(), []);
-    private static readonly IReadOnlyDictionary<string, ToolParameters> Schemas = BuildSchemas();
-
     private readonly HttpClient _http;
     private readonly bool _ownsHttp;
     private readonly TimeSpan _commandTimeout;
@@ -19,15 +16,16 @@ public sealed class AgentTools : IDisposable
     private readonly IToolApproval? _approval;
     private readonly IAppLogger _logger;
     private readonly IReadOnlyDictionary<string, ToolRegistration> _registry;
-    private readonly IReadOnlyDictionary<string, PluginTool> _plugins;
+    private readonly PluginToolRegistry _plugins;
     private readonly ToolOutputLimiter _output;
     private readonly IProcessRunner _process;
     private readonly ToolPathPolicy _paths;
     private readonly BuildTools _build;
     private readonly IFileSystemService _filesystem;
     private readonly DocumentationIndex? _docsIndex;
+    private readonly SkillToolRestriction? _skillRestriction;
 
-    public AgentTools(HttpClient? http = null, TimeSpan? commandTimeout = null, ToolPolicy? policy = null, IToolApproval? approval = null, TimeSpan? webSearchTimeout = null, IAppLogger? logger = null, IEnumerable<IToolPlugin>? plugins = null, DocumentationIndex? docsIndex = null, IProcessRunner? processRunner = null, IFileSystemService? filesystem = null)
+    public AgentTools(HttpClient? http = null, TimeSpan? commandTimeout = null, ToolPolicy? policy = null, IToolApproval? approval = null, TimeSpan? webSearchTimeout = null, IAppLogger? logger = null, IEnumerable<IToolPlugin>? plugins = null, DocumentationIndex? docsIndex = null, IProcessRunner? processRunner = null, IFileSystemService? filesystem = null, SkillToolRestriction? skillRestriction = null)
     {
         _ownsHttp = http is null;
         _http = http ?? new HttpClient();
@@ -43,9 +41,17 @@ public sealed class AgentTools : IDisposable
         _build = new BuildTools(_process, _policy, _paths);
         _filesystem = filesystem ?? new FileSystemTools(_paths.Resolve, _output);
         _docsIndex = docsIndex;
+        _skillRestriction = skillRestriction;
         _registry = CreateRegistry();
-        _plugins = CreatePluginRegistry(plugins);
+        _plugins = new PluginToolRegistry(_logger);
+        _plugins.Changed += (_, _) => ToolsChanged?.Invoke(this, EventArgs.Empty);
+        _plugins.Add(plugins ?? [], IsBuiltIn);
     }
+
+    /// <summary>
+    /// Clears the tool limit a skill may have set, so the next run starts from the full list again.
+    /// </summary>
+    public void ResetSkillRestriction() => _skillRestriction?.Reset();
 
     public void Dispose()
     {
@@ -53,14 +59,35 @@ public sealed class AgentTools : IDisposable
         _docsIndex?.Dispose();
     }
 
-    public IReadOnlyList<string> Names => _registry.Keys.Concat(_plugins.Keys).ToArray();
+    public IReadOnlyList<string> Names => _registry.Keys.Concat(_plugins.Names).ToArray();
+
+    /// <summary>
+    /// Raised after the set of plugin-contributed tools changes. A view listens to this so a server that
+    /// reconnected or dropped does not need the whole runtime to be rebuilt before its tools are visible.
+    /// </summary>
+    public event EventHandler? ToolsChanged;
+
+    /// <summary>
+    /// Registers the tools of <paramref name="plugins"/> and returns the tool names that were added.
+    /// </summary>
+    /// <remarks>
+    /// A plugin whose <see cref="IToolPlugin.Name"/> is already registered replaces its own tools, so a
+    /// reconnect can refresh a server's tool list without leaving stale entries behind. Built-in tools and
+    /// tools of a different plugin keep their names: the first owner wins and the collision is logged.
+    /// </remarks>
+    public IReadOnlyList<string> AddPlugins(IEnumerable<IToolPlugin> plugins)
+        => _plugins.Add(plugins, IsBuiltIn);
+
+    /// <summary>Removes every tool contributed by the plugin named <paramref name="pluginName"/>.</summary>
+    /// <returns><c>true</c> when at least one tool was removed.</returns>
+    public bool RemovePlugin(string pluginName) => _plugins.Remove(pluginName);
 
     public static string BuildToolPreview(string name, string argument) => ToolApprovalRules.BuildToolPreview(name, argument);
 
     public bool RequiresApproval(string name) => RequiresApproval(name, "");
 
     public bool RequiresApproval(string name, string argument)
-        => ToolApprovalRules.RequiresApproval(name, argument, _policy.ConfirmationRequiredTools);
+        => ToolApprovalRules.RequiresApproval(name, argument, _policy.ConfirmationRequiredTools, _policy.RequireApprovalForMcp);
 
     public static string BuildApprovalKey(string toolName, string argument) => ToolApprovalRules.BuildApprovalKey(toolName, argument);
 
@@ -69,30 +96,55 @@ public sealed class AgentTools : IDisposable
     public IReadOnlyList<ToolDefinition> Definitions => GetDefinitions(_policy.EnabledTools);
 
     public IReadOnlyList<ToolDefinition> GetDefinitions(IEnumerable<string> enabledNames)
-        => Names
-            .Intersect(enabledNames, StringComparer.OrdinalIgnoreCase)
-            .Where(name => _policy.EnabledTools.Contains(name, StringComparer.OrdinalIgnoreCase))
-            .Select(BuildDefinition)
-            .ToArray();
-
-    /// <summary>Describes a registered tool (built-in or plugin) for the model-facing schema.</summary>
-    private ToolDefinition BuildDefinition(string name)
     {
-        if (_plugins.TryGetValue(name, out var plugin))
-            return new ToolDefinition("function", new ToolFunction(name, plugin.Description, plugin.Parameters));
-        return new ToolDefinition("function", new ToolFunction(
+        var enabled = enabledNames.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var builtIn = _registry.Keys
+            .Where(name => enabled.Contains(name) && IsAllowedByPolicy(name))
+            .Select(BuildBuiltInDefinition)
+            .ToArray();
+        // Built-in tools first, then plugins in registration order: the cut is predictable, so a server
+        // added later cannot push a built-in tool out of the request.
+        var definitions = new List<ToolDefinition>(builtIn);
+        definitions.AddRange(_plugins.Definitions(enabledNames, IsAllowedByPolicy));
+        return definitions.Take(Constants.MaxToolsPerRequest).ToArray();
+    }
+
+    /// <summary>Whether a built-in tool name is already taken, so a plugin cannot shadow it.</summary>
+    private bool IsBuiltIn(string name) => _registry.ContainsKey(name);
+
+    /// <summary>
+    /// Whether the policy permits a tool at all. An MCP tool cannot be listed in
+    /// <see cref="ToolPolicy.EnabledTools"/>: its name only exists once a server answers, so what gates it is
+    /// the server configuration plus <see cref="ToolPolicy.RequireApprovalForMcp"/>. The per-run selection
+    /// handed to <see cref="GetDefinitions"/> still decides which of them the model sees.
+    /// </summary>
+    private bool IsAllowedByPolicy(string name)
+        => _skillRestriction?.Allows(name) is not false
+            && (McpToolNaming.IsExternalTool(name) || _policy.EnabledTools.Contains(name, StringComparer.OrdinalIgnoreCase));
+
+    /// <summary>Whether an active skill blocks this tool, so the message can say so.</summary>
+    private bool BlockedBySkill(string name) => _skillRestriction is { IsActive: true } && !_skillRestriction.Allows(name);
+
+    /// <summary>Describes a built-in tool for the model-facing schema.</summary>
+    private ToolDefinition BuildBuiltInDefinition(string name)
+        => new("function", new ToolFunction(
             name,
             _registry[name].Description,
             Schemas.TryGetValue(name, out var parameters) ? parameters : EmptyParameters));
-    }
 
     public async Task<ToolResult> ExecuteAsync(string name, string argument, CancellationToken cancellationToken = default)
     {
         _logger.Info($"Tool requested: {name}", "tool");
         try
         {
-            if (!_policy.EnabledTools.Contains(name, StringComparer.OrdinalIgnoreCase))
+            if (!IsAllowedByPolicy(name))
             {
+                if (BlockedBySkill(name))
+                {
+                    _logger.Warning($"Tool rejected by the active skill's allowed-tools: {name}", "tool");
+                    return new(false, $"Tool is not allowed by the active skill: {name}");
+                }
+
                 _logger.Warning($"Tool rejected by policy (disabled): {name}", "tool");
                 return new(false, $"Tool is disabled: {name}");
             }
@@ -142,109 +194,7 @@ public sealed class AgentTools : IDisposable
     private Func<string, CancellationToken, Task<ToolResult>>? ResolveHandler(string name)
     {
         if (_registry.TryGetValue(name, out var registration)) return registration.Handler;
-        return _plugins.TryGetValue(name, out var plugin) ? plugin.Handler : null;
-    }
-
-    private IReadOnlyDictionary<string, PluginTool> CreatePluginRegistry(IEnumerable<IToolPlugin>? plugins)
-    {
-        var registry = new Dictionary<string, PluginTool>(StringComparer.OrdinalIgnoreCase);
-        foreach (var plugin in plugins ?? [])
-            foreach (var definition in plugin.Definitions)
-            {
-                var name = definition.Function.Name;
-                if (string.IsNullOrWhiteSpace(name)) continue;
-                if (_registry.ContainsKey(name))
-                {
-                    _logger.Warning($"Plugin '{plugin.Name}' tool '{name}' ignored: a built-in tool has the same name.", "tool");
-                    continue;
-                }
-
-                var toolName = name;
-                var owner = plugin;
-                registry[name] = new PluginTool(
-                    definition.Function.Description,
-                    definition.Function.Parameters,
-                    (argument, cancellationToken) => owner.ExecuteAsync(toolName, argument, cancellationToken));
-            }
-
-        return registry;
-    }
-
-    private sealed record PluginTool(string Description, ToolParameters Parameters, Func<string, CancellationToken, Task<ToolResult>> Handler);
-
-    private IReadOnlyDictionary<string, ToolRegistration> CreateRegistry() => new Dictionary<string, ToolRegistration>(StringComparer.OrdinalIgnoreCase)
-    {
-        ["filesystem"] = new("Read a file or list a directory. Read-only.", _filesystem.ListOrReadAsync),
-        ["filesystem_write"] = new("Write a UTF-8 file. Argument JSON: {path, content}. Requires approval.", _filesystem.WriteAsync),
-        ["filesystem_mkdir"] = new("Create a directory. Argument JSON: {path}.", _filesystem.MakeDirectoryAsync),
-        ["file_read"] = new("Read a UTF-8 text file. Argument JSON: {path}.", _filesystem.ReadAsync),
-        ["file_write"] = new("Write a UTF-8 text file. Argument JSON: {path, content}. Requires approval.", _filesystem.WriteAsync),
-        ["project_analyzer"] = new("Inspect a project directory without executing commands. Argument JSON: {path} optional.", ProjectAnalyzerAsync),
-        ["project_docs_search"] = new("Search project documentation and source text. Argument JSON: {query, path}.", ProjectDocsSearchAsync),
-        ["project_test"] = new("Run dotnet test for one project or solution after approval. Argument JSON: {path}.", _build.ProjectTestAsync),
-        ["process"] = new("List running processes.", (argument, _) => Task.FromResult(ProcessList())),
-        ["command"] = new("Execute one allowed executable directly and return its output. Requires approval. Runtime: " + PlatformCommandGuidance(), _build.RunCommandAsync),
-        ["terminal"] = new("Execute an allowed command directly and return its output. Requires approval.", _build.RunCommandAsync),
-        ["toolchain"] = new("Discover compilers and build tools available on PATH. Optionally pass a tool name to run its version command.", _build.ToolchainAsync),
-        ["build"] = new("Run a compiler or build tool resolved from PATH. Argument JSON: {tool, arguments}. Requires approval.", _build.BuildAsync),
-        ["git_status"] = new("Read git working tree status.", (argument, cancellationToken) => RunGitAsync("status", argument, cancellationToken)),
-        ["git_diff"] = new("Read git diff.", (argument, cancellationToken) => RunGitAsync("diff", argument, cancellationToken)),
-        ["git_log"] = new("Read git commit history.", (argument, cancellationToken) => RunGitAsync("log", argument, cancellationToken)),
-        ["git_branch"] = new("Read git branches.", (argument, cancellationToken) => RunGitAsync("branch", argument, cancellationToken)),
-        ["git_show"] = new("Read a git object or commit.", (argument, cancellationToken) => RunGitAsync("show", argument, cancellationToken)),
-        ["git_add"] = new("Stage files in git. Requires approval.", (argument, cancellationToken) => RunGitAsync("add", argument, cancellationToken)),
-        ["git_commit"] = new("Create a git commit. Requires approval.", (argument, cancellationToken) => RunGitAsync("commit", argument, cancellationToken)),
-        ["git_push"] = new("Push git commits to a remote. Requires approval.", (argument, cancellationToken) => RunGitAsync("push", argument, cancellationToken)),
-        ["git_reset"] = new("Reset git state. Requires approval.", (argument, cancellationToken) => RunGitAsync("reset", argument, cancellationToken)),
-        ["git_checkout"] = new("Change git checkout or branch. Requires approval.", (argument, cancellationToken) => RunGitAsync("checkout", argument, cancellationToken)),
-        ["git"] = new("Execute an allowed git command directly. Write operations require approval.", RunGitCommandAsync),
-        ["github"] = new("Execute an allowed git command directly. Write operations require approval.", RunGitCommandAsync),
-        ["web_search"] = new("Search the public web. Argument JSON: {query}.", (argument, cancellationToken) => SearchAsync(GetStructuredArgument(argument, "query"), cancellationToken))
-    };
-
-    private static IReadOnlyDictionary<string, ToolParameters> BuildSchemas()
-    {
-        static ToolParameters ObjectSchema(params (string Name, string Type, string Description, bool Required)[] properties)
-            => new("object",
-                properties.ToDictionary(property => property.Name, property => new ToolProperty(property.Type, property.Description)),
-                properties.Where(property => property.Required).Select(property => property.Name).ToArray());
-
-        var path = ("path", "string", "File or directory path", true);
-        var optionalPath = ("path", "string", "Optional project or directory path", false);
-        var content = ("content", "string", "UTF-8 file content", true);
-        var command = ("command", "string", "Single command line without shell operators", true);
-        var optionalArguments = ("arguments", "string", "Additional command arguments", false);
-        var requiredArguments = ("arguments", "string", "Git command and arguments", true);
-        var query = ("query", "string", "Search query", true);
-        return new Dictionary<string, ToolParameters>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["filesystem"] = ObjectSchema(path),
-            ["filesystem_write"] = ObjectSchema(path, content),
-            ["filesystem_mkdir"] = ObjectSchema(path),
-            ["file_read"] = ObjectSchema(path),
-            ["file_write"] = ObjectSchema(path, content),
-            ["project_analyzer"] = ObjectSchema(optionalPath),
-            ["project_docs_search"] = ObjectSchema(query, optionalPath),
-            ["project_test"] = ObjectSchema(path),
-            ["process"] = EmptyParameters,
-            ["command"] = ObjectSchema(command),
-            ["terminal"] = ObjectSchema(command),
-            ["toolchain"] = ObjectSchema(("tool", "string", "Optional tool name", false)),
-            ["build"] = ObjectSchema(("tool", "string", "Build tool name", true), optionalArguments),
-            ["git_status"] = ObjectSchema(optionalArguments),
-            ["git_diff"] = ObjectSchema(optionalArguments),
-            ["git_log"] = ObjectSchema(optionalArguments),
-            ["git_branch"] = ObjectSchema(optionalArguments),
-            ["git_show"] = ObjectSchema(optionalArguments),
-            ["git_add"] = ObjectSchema(optionalArguments),
-            ["git_commit"] = ObjectSchema(optionalArguments),
-            ["git_push"] = ObjectSchema(optionalArguments),
-            ["git_reset"] = ObjectSchema(optionalArguments),
-            ["git_checkout"] = ObjectSchema(optionalArguments),
-            ["git"] = ObjectSchema(requiredArguments),
-            ["github"] = ObjectSchema(requiredArguments),
-            ["web_search"] = ObjectSchema(query)
-        };
+        return _plugins.TryGet(name, out var plugin) ? plugin.Handler : null;
     }
 
     private Task<ToolResult> ProjectAnalyzerAsync(string argument, CancellationToken cancellationToken)

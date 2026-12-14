@@ -51,4 +51,16 @@ public static class Constants
     // ToolPolicy
     public const int MinHistoryMessagesForPolicy = 2;
     public const int MaxHistoryMessagesForPolicy = 1000;
+
+    // External (MCP) tools. Ollama accepts the same bounded name shape as OpenAI, so a server name and a
+    // tool name have to be flattened into one identifier of at most 64 characters.
+    public const int MaxToolNameLength = 64;
+    public const int MaxMcpServerNameLength = 24;
+    public const string ExternalToolSeparator = "__";
+    public const int DefaultMcpToolTimeoutSeconds = 120;
+
+    // Budget for one request. A server that advertises hundreds of tools would push the prompt past the
+    // context window before the model sees a single user message, so the run sends the first tools in the
+    // registry order and the rest stay available through the per-server allowlist.
+    public const int MaxToolsPerRequest = 64;
 }

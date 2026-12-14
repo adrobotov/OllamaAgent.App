@@ -1,10 +1,11 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace OllamaAgent.App;
 
 public enum AgentRunState { Connecting, Generating, ExecutingTool, Completed, Failed }
 
-public sealed class AgentOrchestrator(IOllamaClient ollama, AgentTools tools, int maxHistoryMessages = Constants.DefaultMaxHistoryMessages, IPlanApproval? planApproval = null, IAppLogger? logger = null)
+public sealed class AgentOrchestrator(IOllamaClient ollama, AgentTools tools, int maxHistoryMessages = Constants.DefaultMaxHistoryMessages, IPlanApproval? planApproval = null, IAppLogger? logger = null, ISystemPromptBuilder? systemPromptBuilder = null)
 {
     public event EventHandler<AgentRunState>? StateChanged;
     public event EventHandler<ChatMessage>? MessageAdded;
@@ -15,6 +16,7 @@ public sealed class AgentOrchestrator(IOllamaClient ollama, AgentTools tools, in
     public WorkflowJournal? Journal { get; init; }
 
     private readonly IAppLogger _logger = logger ?? NullAppLogger.Instance;
+    private readonly ISystemPromptBuilder? _systemPromptBuilder = systemPromptBuilder;
     private readonly Dictionary<string, CancellationTokenSource> _activeSteps = [];
     private readonly object _stepSync = new();
 
@@ -179,6 +181,8 @@ public sealed class AgentOrchestrator(IOllamaClient ollama, AgentTools tools, in
 
     public async Task<string> RunAsync(string model, IList<ChatMessage> history, IEnumerable<string> enabledTools, CancellationToken cancellationToken = default)
     {
+        // A skill may have narrowed the tool list during the previous run; every run starts unrestricted.
+        tools.ResetSkillRestriction();
         SetState(AgentRunState.Connecting);
         try
         {
@@ -253,8 +257,16 @@ public sealed class AgentOrchestrator(IOllamaClient ollama, AgentTools tools, in
 
     private IReadOnlyList<ChatMessage> BuildRequestWindow(IList<ChatMessage> history)
     {
+        var window = BuildHistoryWindow(history);
+        var prompt = _systemPromptBuilder?.Build();
+        if (!string.IsNullOrWhiteSpace(prompt)) window.Insert(0, new ChatMessage(MessageRole.System, prompt, DateTimeOffset.Now));
+        return window;
+    }
+
+    private List<ChatMessage> BuildHistoryWindow(IList<ChatMessage> history)
+    {
         var maximum = Math.Max(Constants.MinimumHistoryMessages, maxHistoryMessages);
-        if (history.Count <= maximum) return history.ToArray();
+        if (history.Count <= maximum) return [.. history];
 
         // The window is a contiguous tail of the history, so the only way to split a tool exchange is to cut
         // between an assistant turn that asked for tools and the tool answers that follow it. Walking the
@@ -319,11 +331,32 @@ public sealed record ToolFunction(
     [property: JsonPropertyName("description")] string Description,
     [property: JsonPropertyName("parameters")] ToolParameters Parameters);
 
+/// <summary>
+/// JSON schema of a tool's arguments, in the shape Ollama expects for <c>function.parameters</c>.
+/// </summary>
+/// <remarks>
+/// The typed members cover the flat schema the built-in tools use. <see cref="Extra"/> carries every other
+/// keyword verbatim, which is what an MCP <c>inputSchema</c> needs: nested objects, arrays, enums and
+/// <c>additionalProperties</c> survive the round-trip without a bespoke converter. Keys must not repeat the
+/// declared members (<c>type</c>, <c>properties</c>, <c>required</c>) — System.Text.Json refuses to write the
+/// same name twice.
+/// </remarks>
 public sealed record ToolParameters(
     [property: JsonPropertyName("type")] string Type,
     [property: JsonPropertyName("properties")] IReadOnlyDictionary<string, ToolProperty> Properties,
-    [property: JsonPropertyName("required")] IReadOnlyList<string> Required);
+    [property: JsonPropertyName("required")] IReadOnlyList<string> Required)
+{
+    /// <summary>Schema keywords the typed members do not model; written next to them unchanged.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement> Extra { get; init; } = [];
+}
 
+/// <summary>One property of a <see cref="ToolParameters"/> object, plus any keywords left unmodelled.</summary>
 public sealed record ToolProperty(
     [property: JsonPropertyName("type")] string Type,
-    [property: JsonPropertyName("description")] string Description);
+    [property: JsonPropertyName("description")] string Description)
+{
+    /// <summary>Schema keywords the typed members do not model; written next to them unchanged.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement> Extra { get; init; } = [];
+}

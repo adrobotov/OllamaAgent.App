@@ -137,13 +137,72 @@ public sealed class AcceptanceScenario
 
     private static (MainViewModel ViewModel, FakeOllamaHandler Handler) CreateViewModel(
         FakeOllamaHandler? handler = null,
-        Queue<ToolApprovalDecision>? approvalDecisions = null)
+        Queue<ToolApprovalDecision>? approvalDecisions = null,
+        McpToolBridge? mcpBridge = null)
     {
         handler ??= new FakeOllamaHandler();
         var logger = new NullAppLogger();
-        var factory = new AgentRuntimeFactory(new FakeHttpClientProvider(handler), logger);
+        var factory = new AgentRuntimeFactory(new FakeHttpClientProvider(handler), logger, mcpBridge);
         var ui = new TestUiInteraction(approvalDecisions);
-        return (new MainViewModel(logger, factory, ui, new FakeHttpClientProvider(handler)), handler);
+        return (new MainViewModel(logger, factory, ui, new FakeHttpClientProvider(handler), mcpBridge: mcpBridge), handler);
+    }
+
+    /// <summary>
+    /// Step 8: a server declared in <c>mcp.json</c> must reach the model as an ordinary tool of the agent. The
+    /// server itself is a fake, so the step stays offline while still exercising the configuration file, the
+    /// host, the bridge and the tool registry.
+    /// </summary>
+    [AvaloniaFact]
+    public async Task Step8_McpServerToolReachesTheModel()
+    {
+        TestEnvironment.UseIsolatedAppData();
+        var handler = new FakeOllamaHandler();
+        handler.EnqueueChatResponse("{\"message\":{\"content\":\"done\"},\"done\":true}\n");
+
+        await McpConfigStore.SaveAsync(AppPaths.McpConfigPath, [new McpServerConfig("srv", Command: "fake")]);
+
+        await using var host = new McpServerHost(new FakeMcpClientFactory());
+        await using var bridge = new McpToolBridge(host);
+        var (viewModel, _) = CreateViewModel(handler, mcpBridge: bridge);
+        await viewModel.InitializeAsync();
+
+        // Connecting is deliberately not awaited by the window: the tool list appears when it is ready.
+        for (var attempt = 0; attempt < 20 && !viewModel.Tools.Any(tool => tool.Name == "srv__echo"); attempt++)
+            await Task.Delay(50);
+
+        Assert.Contains("srv__echo", viewModel.Tools.Select(tool => tool.Name));
+        await viewModel.ShutdownAsync();
+    }
+
+    /// <summary>Stands in for a real stdio server: one tool, one canned result.</summary>
+    private sealed class FakeMcpClientFactory : IMcpClientFactory
+    {
+        public Task<IMcpServerConnection> ConnectAsync(McpServerConfig server, CancellationToken cancellationToken)
+            => Task.FromResult<IMcpServerConnection>(new FakeConnection());
+
+        private sealed class FakeConnection : IMcpServerConnection
+        {
+            public Task<IReadOnlyList<McpToolDescriptor>> ListToolsAsync(CancellationToken cancellationToken)
+                => Task.FromResult<IReadOnlyList<McpToolDescriptor>>(
+                    [new McpToolDescriptor("echo", "Echo the argument.", System.Text.Json.JsonDocument.Parse("""{"type":"object"}""").RootElement)]);
+
+            public Task<McpToolCallResult> CallToolAsync(string toolName, string argumentsJson, CancellationToken cancellationToken)
+                => Task.FromResult(new McpToolCallResult(false, "echo:" + argumentsJson));
+
+            public Task<IReadOnlyList<McpResourceDescriptor>> ListResourcesAsync(CancellationToken cancellationToken)
+                => Task.FromResult<IReadOnlyList<McpResourceDescriptor>>([]);
+
+            public Task<McpResourceReadResult> ReadResourceAsync(string uri, CancellationToken cancellationToken)
+                => Task.FromResult(new McpResourceReadResult(true, "not supported"));
+
+            public Task<IReadOnlyList<McpPromptDescriptor>> ListPromptsAsync(CancellationToken cancellationToken)
+                => Task.FromResult<IReadOnlyList<McpPromptDescriptor>>([]);
+
+            public Task<McpPromptResult> GetPromptAsync(string promptName, string argumentsJson, CancellationToken cancellationToken)
+                => Task.FromResult(new McpPromptResult(true, "not supported"));
+
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
     }
 
     private sealed class TestUiInteraction(Queue<ToolApprovalDecision>? approvalDecisions = null) : IUiInteraction
@@ -156,7 +215,7 @@ public sealed class AcceptanceScenario
         public Task ShowWorkflowAsync(WorkflowEntry entry) => Task.CompletedTask;
         public Task OpenUriAsync(Uri uri) => Task.CompletedTask;
         public Task<Project?> CreateProjectAsync() => Task.FromResult<Project?>(null);
-        public Task<bool> ShowSettingsAsync(AgentSettings settings, IReadOnlyList<Project> projects, IReadOnlyList<string> toolNames, Func<string, Task<IReadOnlyList<string>>> loadModels) => Task.FromResult(false);
+        public Task<bool> ShowSettingsAsync(AgentSettings settings, IReadOnlyList<Project> projects, IReadOnlyList<string> toolNames, Func<string, Task<IReadOnlyList<string>>> loadModels, IReadOnlyList<McpServerConfig>? mcpServers = null, Func<IReadOnlyList<McpServerConfig>, Task>? saveMcp = null) => Task.FromResult(false);
         public IToolApprovalPrompt ApprovalPrompt => new TestApprovalPrompt(approvalDecisions);
         public IPlanApproval PlanApproval => new TestPlanApproval();
 

@@ -32,12 +32,14 @@ public sealed class UiStringsTests
     }
 
     [Fact]
-    public void EveryKeyIsUsedByTheMainWindow()
+    public void EveryKeyIsUsedByAWindow()
     {
-        var window = File.ReadAllText(FindRepositoryFile("src/OllamaAgent.App/UI/MainWindow.axaml")!);
+        var windows = string.Join('\n',
+            File.ReadAllText(FindRepositoryFile("src/OllamaAgent.App/UI/MainWindow.axaml")!),
+            File.ReadAllText(FindRepositoryFile("src/OllamaAgent.App/UI/SettingsWindow.axaml")!));
 
         foreach (var key in LoadKeys("Strings.ru.axaml"))
-            Assert.Contains(key, window);
+            Assert.Contains(key, windows);
     }
 
     [Fact]

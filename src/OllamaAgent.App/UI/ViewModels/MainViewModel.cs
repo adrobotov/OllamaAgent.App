@@ -18,6 +18,8 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly IUiInteraction _ui;
     private readonly IHttpClientProvider _httpClientProvider;
     private readonly IUpdateChecker _updateChecker;
+    private readonly McpToolBridge? _mcpBridge;
+    private readonly SkillCatalogProvider? _skills;
 
 
     private AgentRuntime? _runtime;
@@ -37,14 +39,48 @@ public sealed partial class MainViewModel : ObservableObject
     private AgentMetrics? _lastMetrics;
     private StreamingMessageViewModel? _streaming;
 
-    public MainViewModel(IAppLogger logger, IAgentRuntimeFactory runtimeFactory, IUiInteraction ui, IHttpClientProvider? httpClientProvider = null, IUpdateChecker? updateChecker = null)
+    public MainViewModel(IAppLogger logger, IAgentRuntimeFactory runtimeFactory, IUiInteraction ui, IHttpClientProvider? httpClientProvider = null, IUpdateChecker? updateChecker = null, McpToolBridge? mcpBridge = null, SkillCatalogProvider? skills = null)
     {
         _logger = logger;
         _runtimeFactory = runtimeFactory;
         _ui = ui;
         _httpClientProvider = httpClientProvider ?? new HttpClientProvider();
         _updateChecker = updateChecker ?? new UpdateChecker(_httpClientProvider, logger: logger);
+        _mcpBridge = mcpBridge;
+        _skills = skills;
+        if (mcpBridge is not null)
+            mcpBridge.Changed += (_, _) => _ui.Post(ApplyMcpPlugins);
         ProductVersion = $"Версия {ProductInfo.Version}";
+    }
+
+    /// <summary>Re-registers the MCP plugins the host currently exposes and refreshes the tool panel.</summary>
+    private void ApplyMcpPlugins()
+    {
+        if (_runtime is null || _mcpBridge is null) return;
+        _runtime.Tools.AddPlugins(_mcpBridge.Plugins);
+        UpdateToolsList();
+    }
+
+    /// <summary>Writes the MCP server list edited in the settings dialog back to the application-wide file.</summary>
+    private static Task SaveMcpAsync(IReadOnlyList<McpServerConfig> servers)
+        => McpConfigStore.SaveAsync(AppPaths.McpConfigPath, servers);
+
+    /// <summary>
+    /// Connects the configured MCP servers in the background. Starting a stdio server can take seconds, so
+    /// the window must not wait for it: the tool list simply appears when the connection is ready.
+    /// </summary>
+    private async Task ConnectMcpServersAsync()
+    {
+        if (_mcpBridge is null) return;
+        try
+        {
+            var configs = await McpConfigStore.LoadAsync(AppPaths.McpConfigPath, AppPaths.ProjectMcpConfigPath(_project));
+            await _mcpBridge.LoadAsync(configs, _settings.CreateToolPolicy());
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or OperationCanceledException)
+        {
+            _logger.Error("MCP configuration failed to load", ex, "mcp");
+        }
     }
 
     /// <summary>Raised whenever the view should scroll the conversation to the bottom.</summary>
@@ -145,6 +181,8 @@ public sealed partial class MainViewModel : ObservableObject
         ScrollOffset = session.ScrollOffset;
         CurrentProjectName = _project.Name;
         CurrentProjectPath = _project.RootPath;
+        LoadSkills();
+        _ = ConnectMcpServersAsync();
         CreateRuntime(_project);
         _conversation.CreatedAt = DateTimeOffset.Now;
         IReadOnlyList<ChatMessage> savedMessages = [];
@@ -377,7 +415,8 @@ public sealed partial class MainViewModel : ObservableObject
         {
             var settings = await AgentSettings.LoadAsync(SettingsPath);
             var projects = await ProjectStore.LoadAsync(ProjectsPath);
-            if (!await _ui.ShowSettingsAsync(settings.Validate(), projects, _tools.Names, LoadModelsFromAsync)) return;
+            var servers = await McpConfigStore.LoadAsync(AppPaths.McpConfigPath, AppPaths.ProjectMcpConfigPath(_project));
+            if (!await _ui.ShowSettingsAsync(settings.Validate(), projects, _tools.Names, LoadModelsFromAsync, servers, SaveMcpAsync)) return;
 
             // The saved file is the source of truth again, so the live runtime is rebuilt instead of asking
             // the user to restart: the old client kept talking to the previous address after a save.
@@ -388,6 +427,7 @@ public sealed partial class MainViewModel : ObservableObject
             if (endpointChanged) CreateRuntime(_project);
             else UpdateToolsList();
             await LoadModelsAsync();
+            await ConnectMcpServersAsync();
 
             var notice = endpointWarning is not null
                 ? $"Адрес Ollama не принят: {endpointWarning} Подключено к {OllamaEndpoint}."

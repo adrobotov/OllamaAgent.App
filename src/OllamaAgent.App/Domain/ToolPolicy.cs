@@ -13,7 +13,9 @@ public sealed record ToolRegistration(string Description, Func<string, Cancellat
 /// <see cref="EnabledTools"/> controls which tools the model can see;
 /// <see cref="MaxOutputLength"/> truncates tool output to bound token usage;
 /// <see cref="AllowNetwork"/> enables web_search;
-/// <see cref="UnrestrictedTools"/> bypasses the git global-option check, intended for trusted projects only.
+/// <see cref="UnrestrictedTools"/> bypasses the git global-option check, intended for trusted projects only;
+/// <see cref="RequireApprovalForMcp"/> and <see cref="AllowRemoteMcp"/> gate tools contributed by MCP servers,
+/// whose names are only known at runtime and therefore cannot be listed in <see cref="EnabledTools"/>.
 /// </remarks>
 public sealed record ToolPolicy(
     IReadOnlyList<string>? AllowedDirectories = null,
@@ -23,7 +25,10 @@ public sealed record ToolPolicy(
     int MaxOutputLength = 32_000,
     bool AllowNetwork = false,
     bool UnrestrictedTools = false,
-    string? WebSearchUrl = null)
+    string? WebSearchUrl = null,
+    bool RequireApprovalForMcp = true,
+    bool AllowRemoteMcp = false,
+    int McpToolTimeoutSeconds = Constants.DefaultMcpToolTimeoutSeconds)
 {
     public IReadOnlyList<string> AllowedDirectories { get; init; } = AllowedDirectories ?? [Environment.CurrentDirectory];
     public IReadOnlyList<string> AllowedCommandPrefixes { get; init; } = AllowedCommandPrefixes ?? [];

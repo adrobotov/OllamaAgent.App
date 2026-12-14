@@ -205,6 +205,37 @@ public sealed class ToolApprovalRulesTests
         Assert.False(ToolApprovalRules.RequiresApproval("build", "{\"tool\":\"dotnet\"}", NoConfirmationList));
     }
 
+    [Theory]
+    [InlineData("sourcecraft__GetIssue", true)]
+    [InlineData("filesystem", false)]
+    [InlineData("git__status", true)]
+    public void ExternalToolsRequireApprovalUnlessThePolicyTurnsItOff(string name, bool expected)
+    {
+        // The name is not in any static list, so the verdict has to come from the separator alone.
+        Assert.Equal(expected, ToolApprovalRules.RequiresApproval(name, "{}", NoConfirmationList));
+        Assert.Equal(expected, ToolApprovalRules.RequiresApproval(name, "{}", NoConfirmationList, requireApprovalForExternalTools: true));
+        Assert.False(ToolApprovalRules.RequiresApproval(name, "{}", NoConfirmationList, requireApprovalForExternalTools: false));
+    }
+
+    [Fact]
+    public void ExternalToolApprovalIsCachedPerServerNotPerTool()
+    {
+        Assert.Equal("mcp sourcecraft", ToolApprovalRules.BuildApprovalKey("sourcecraft__GetIssue", "{\"id\":1}"));
+        Assert.Equal(ToolApprovalRules.BuildApprovalKey("sourcecraft__GetIssue", "{}"), ToolApprovalRules.BuildApprovalKey("sourcecraft__ListRuns", "{}"));
+        Assert.True(ToolApprovalRules.AllowsAlwaysApproval("sourcecraft__GetIssue", "{}"));
+    }
+
+    [Fact]
+    public void ExternalToolPreviewNamesTheServerAndKeepsTheArgument()
+    {
+        Assert.Equal("MCP: sourcecraft__GetIssue" + Environment.NewLine + "Argument: {\"id\":1}",
+            ToolApprovalRules.BuildToolPreview("sourcecraft__GetIssue", "{\"id\":1}"));
+
+        // A server may name a tool "git__status": it must not be read as the built-in git tool.
+        Assert.StartsWith("MCP: git__status", ToolApprovalRules.BuildToolPreview("git__status", "{}"), StringComparison.Ordinal);
+        Assert.Equal("mcp git", ToolApprovalRules.BuildApprovalKey("git__status", "{}"));
+    }
+
     [Fact]
     public void KnownAsymmetryGenericGitOutputIsGuardedByPathWhileNamedGitToolsAskFirst()
     {

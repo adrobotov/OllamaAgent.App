@@ -24,7 +24,18 @@
     <x:String x:Key="Strings.RefreshModels">Refresh the model list</x:String>
 
     <x:String x:Key="Strings.SectionTools">TOOLS</x:String>
+    <x:String x:Key="Strings.SectionSkills">SKILLS</x:String>
+    <x:String x:Key="Strings.SkillsRefresh">Rescan the skill directories</x:String>
     <x:String x:Key="Strings.ConfirmPlanBeforeRun">Confirm the plan before running</x:String>
+
+    <x:String x:Key="Strings.McpServersSection">MCP SERVERS</x:String>
+    <x:String x:Key="Strings.McpServersHint">Local servers are launched by a command, remote ones over HTTP or SSE. Their tool names are prefixed with the server and require approval.</x:String>
+    <x:String x:Key="Strings.McpServerName">Server name</x:String>
+    <x:String x:Key="Strings.McpServerEnabled">On</x:String>
+    <x:String x:Key="Strings.McpServerCommand">Launch command</x:String>
+    <x:String x:Key="Strings.McpServerUrl">https://host/mcp</x:String>
+    <x:String x:Key="Strings.McpServerRemove">Remove</x:String>
+    <x:String x:Key="Strings.McpServerAdd">Add MCP server</x:String>
 
     <x:String x:Key="Strings.SectionWorkflow">WORKFLOW JOURNAL</x:String>
 

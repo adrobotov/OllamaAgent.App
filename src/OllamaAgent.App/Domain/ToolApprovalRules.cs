@@ -17,6 +17,11 @@ public static class ToolApprovalRules
     /// <summary>Short human-readable description shown in the approval dialog.</summary>
     public static string BuildToolPreview(string name, string argument)
     {
+        // External tools are checked first: their names are arbitrary, and a server is free to call a tool
+        // "git__status", which would otherwise match the git prefix rules below.
+        if (McpToolNaming.IsExternalTool(name))
+            return $"MCP: {name}{Environment.NewLine}Argument: {argument.Trim()}";
+
         var display = name.ToLowerInvariant() switch
         {
             "command" or "terminal" => GetStructuredArgument(argument, "command"),
@@ -50,11 +55,13 @@ public static class ToolApprovalRules
 
     /// <summary>
     /// True when the call must be confirmed: either the tool is on the confirmation list, or the git
-    /// arguments turn an otherwise read-only git tool into a write.
+    /// arguments turn an otherwise read-only git tool into a write, or the tool belongs to an MCP server
+    /// and <paramref name="requireApprovalForExternalTools"/> is set (the default).
     /// </summary>
-    public static bool RequiresApproval(string name, string argument, IReadOnlyList<string> confirmationRequiredTools)
+    public static bool RequiresApproval(string name, string argument, IReadOnlyList<string> confirmationRequiredTools, bool requireApprovalForExternalTools = true)
     {
         if (confirmationRequiredTools.Contains(name, StringComparer.OrdinalIgnoreCase)) return true;
+        if (requireApprovalForExternalTools && McpToolNaming.IsExternalTool(name)) return true;
 
         if (name.Equals("git", StringComparison.OrdinalIgnoreCase) || name.Equals("github", StringComparison.OrdinalIgnoreCase))
         {
@@ -83,6 +90,10 @@ public static class ToolApprovalRules
     public static string BuildApprovalKey(string toolName, string argument)
     {
         var name = toolName.Trim().ToLowerInvariant();
+        // A server's tool list changes between runs, so the grant is scoped to the server rather than to a
+        // single tool: the user trusts "this MCP server", not a name it may drop tomorrow.
+        if (McpToolNaming.IsExternalTool(name)) return "mcp " + McpToolNaming.ServerKey(name);
+
         if (name is "git" or "github")
         {
             var tokens = TryParseArguments(GetStructuredArgument(argument, "arguments"));
@@ -112,11 +123,13 @@ public static class ToolApprovalRules
 
     /// <summary>
     /// False for anything that can run arbitrary code or mutate the repository, so the user is asked
-    /// on every invocation rather than once.
+    /// on every invocation rather than once. External tools are the exception: their cache key names the
+    /// server, so "always allow" grants trust to that one server and not to an individual tool name.
     /// </summary>
     public static bool AllowsAlwaysApproval(string toolName, string argument)
     {
         var name = toolName.Trim().ToLowerInvariant();
+        if (McpToolNaming.IsExternalTool(name)) return true;
         if (name is "command" or "terminal" or "build" or "project_test") return false;
 
         if (name is "git" or "github")

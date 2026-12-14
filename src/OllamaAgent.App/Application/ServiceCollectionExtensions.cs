@@ -22,15 +22,31 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IUpdateChecker>(sp => new UpdateChecker(
             sp.GetRequiredService<IHttpClientProvider>(),
             logger: sp.GetRequiredService<IAppLogger>()));
+
+        // MCP support: one host for the whole process, because a stdio server is a child process and an
+        // authenticated HTTP session that must survive switching projects.
+        services.AddSingleton<IMcpClientFactory>(sp => new SdkMcpClientFactory(sp.GetRequiredService<IAppLogger>()));
+        services.AddSingleton(sp => new McpServerHost(sp.GetRequiredService<IMcpClientFactory>(), sp.GetRequiredService<IAppLogger>()));
+        services.AddSingleton(sp => new McpToolBridge(sp.GetRequiredService<McpServerHost>(), sp.GetRequiredService<IAppLogger>()));
+
+        // Skills: the catalog is shared by the system prompt and the skill tool, so both see the same list.
+        services.AddSingleton(sp => new SkillCatalogProvider(sp.GetRequiredService<IAppLogger>()));
+        services.AddSingleton<ISystemPromptBuilder>(sp =>
+            new SystemPromptBuilder(() => sp.GetRequiredService<SkillCatalogProvider>().Current));
         services.AddSingleton<IAgentRuntimeFactory>(sp =>
             new AgentRuntimeFactory(
                 sp.GetRequiredService<IHttpClientProvider>(),
-                sp.GetRequiredService<IAppLogger>()));
+                sp.GetRequiredService<IAppLogger>(),
+                sp.GetRequiredService<McpToolBridge>(),
+                sp.GetRequiredService<SkillCatalogProvider>(),
+                sp.GetRequiredService<ISystemPromptBuilder>()));
         services.AddSingleton(sp => new MainViewModel(
             sp.GetRequiredService<IAppLogger>(),
             sp.GetRequiredService<IAgentRuntimeFactory>(),
             uiInteraction,
-            sp.GetRequiredService<IHttpClientProvider>()));
+            sp.GetRequiredService<IHttpClientProvider>(),
+            mcpBridge: sp.GetRequiredService<McpToolBridge>(),
+            skills: sp.GetRequiredService<SkillCatalogProvider>()));
         return services;
     }
 }

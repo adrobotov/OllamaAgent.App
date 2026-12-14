@@ -25,7 +25,18 @@
     <x:String x:Key="Strings.RefreshModels">Обновить список моделей</x:String>
 
     <x:String x:Key="Strings.SectionTools">ИНСТРУМЕНТЫ</x:String>
+    <x:String x:Key="Strings.SectionSkills">НАВЫКИ</x:String>
+    <x:String x:Key="Strings.SkillsRefresh">Пересканировать каталоги навыков</x:String>
     <x:String x:Key="Strings.ConfirmPlanBeforeRun">Подтверждать план перед выполнением</x:String>
+
+    <x:String x:Key="Strings.McpServersSection">MCP-СЕРВЕРЫ</x:String>
+    <x:String x:Key="Strings.McpServersHint">Локальные серверы запускаются командой, удалённые — по HTTP или SSE. Имена их инструментов получают префикс сервера и требуют подтверждения.</x:String>
+    <x:String x:Key="Strings.McpServerName">Имя сервера</x:String>
+    <x:String x:Key="Strings.McpServerEnabled">Вкл</x:String>
+    <x:String x:Key="Strings.McpServerCommand">Команда запуска</x:String>
+    <x:String x:Key="Strings.McpServerUrl">https://адрес/mcp</x:String>
+    <x:String x:Key="Strings.McpServerRemove">Удалить</x:String>
+    <x:String x:Key="Strings.McpServerAdd">Добавить MCP-сервер</x:String>
 
     <x:String x:Key="Strings.SectionWorkflow">ЖУРНАЛ WORKFLOW</x:String>
 

@@ -20,6 +20,23 @@ public static class AppPaths
 
     public static string ProjectsPath => Path.Combine(ApplicationDirectory, "projects.json");
 
+    /// <summary>Application-wide MCP server configuration.</summary>
+    public static string McpConfigPath => Path.Combine(ApplicationDirectory, "mcp.json");
+
+    /// <summary>
+    /// MCP server configuration of one project. A project entry replaces the global one with the same name,
+    /// so a repository can pin the servers it needs without editing the user's global file.
+    /// </summary>
+    public static string ProjectMcpConfigPath(Project project)
+        => Path.Combine(project.RootPath, ".ollama-agent", "mcp.json");
+
+    /// <summary>Application-wide skills directory, scanned before project skills.</summary>
+    public static string SkillsDirectory => Path.Combine(ApplicationDirectory, "skills");
+
+    /// <summary>Skills that belong to one project; a name here overrides a global skill.</summary>
+    public static string ProjectSkillsDirectory(Project project)
+        => Path.Combine(project.RootPath, ".ollama-agent", "skills");
+
     public static string LogPath => Path.Combine(ApplicationDirectory, "logs", "app.ndjson");
 
     public static string WorkflowPath(Project project)

@@ -159,10 +159,10 @@ public partial class MainWindow : Window, IUiInteraction
         return await dialog.ShowDialog<bool>(this) && dialog.Result is { } project ? project : null;
     }
 
-    public Task<bool> ShowSettingsAsync(AgentSettings settings, IReadOnlyList<Project> projects, IReadOnlyList<string> toolNames, Func<string, Task<IReadOnlyList<string>>> loadModels)
+    public Task<bool> ShowSettingsAsync(AgentSettings settings, IReadOnlyList<Project> projects, IReadOnlyList<string> toolNames, Func<string, Task<IReadOnlyList<string>>> loadModels, IReadOnlyList<McpServerConfig>? mcpServers = null, Func<IReadOnlyList<McpServerConfig>, Task>? saveMcp = null)
     {
         var window = new SettingsWindow();
-        window.InitializeAsync(settings, AppPaths.SettingsPath, projects, toolNames, loadModels);
+        window.InitializeAsync(settings, AppPaths.SettingsPath, projects, toolNames, loadModels, mcpServers, saveMcp);
         return window.ShowDialog<bool>(this);
     }
 

@@ -189,6 +189,24 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
+                        <Grid ColumnDefinitions="*,Auto" Margin="0,10,0,0">
+                            <TextBlock Text="{DynamicResource Strings.SectionSkills}" FontSize="11" Foreground="#96A9C5" />
+                            <Button Grid.Column="1" Content="↻" Command="{Binding RefreshSkillsCommand}" Width="26" Height="24" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="{DynamicResource Strings.SkillsRefresh}" />
+                        </Grid>
+                        <ItemsControl ItemsSource="{Binding Skills}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:SkillOptionViewModel">
+                                    <CheckBox Content="{Binding DisplayName}" IsChecked="{Binding IsEnabled, Mode=TwoWay}" Foreground="#D4DEEF" Margin="0,3" ToolTip.Tip="{Binding FilePath}" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <ItemsControl ItemsSource="{Binding SkillErrors}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="local:SkillError">
+                                    <TextBlock Text="{Binding Path}" FontSize="10" Foreground="#E0A0A0" TextWrapping="Wrap" Margin="0,2" ToolTip.Tip="{Binding Message}" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                         <TextBlock Text="{DynamicResource Strings.SectionWorkflow}" FontSize="11" Foreground="#96A9C5" Margin="0,10,0,0" />
                         <ItemsControl ItemsSource="{Binding Workflow}">
                             <ItemsControl.ItemTemplate>

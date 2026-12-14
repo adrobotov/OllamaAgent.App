@@ -328,7 +328,7 @@ internal sealed class StubUiInteraction : IUiInteraction
 
     public Task<string?> PromptAsync(string title, string initial) => Task.FromResult<string?>(initial);
 
-    public Task<bool> ShowSettingsAsync(AgentSettings settings, IReadOnlyList<Project> projects, IReadOnlyList<string> toolNames, Func<string, Task<IReadOnlyList<string>>> loadModels)
+    public Task<bool> ShowSettingsAsync(AgentSettings settings, IReadOnlyList<Project> projects, IReadOnlyList<string> toolNames, Func<string, Task<IReadOnlyList<string>>> loadModels, IReadOnlyList<McpServerConfig>? mcpServers = null, Func<IReadOnlyList<McpServerConfig>, Task>? saveMcp = null)
         => Task.FromResult(false);
 
     public Task<Project?> CreateProjectAsync() => Task.FromResult<Project?>(null);

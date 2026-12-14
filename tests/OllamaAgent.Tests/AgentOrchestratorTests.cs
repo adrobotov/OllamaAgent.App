@@ -33,6 +33,57 @@ public sealed class AgentOrchestratorTests
     }
 
     [Fact]
+    public async Task AgentOrchestrator_PrependsTheSystemPromptToEveryRequestWithoutStoringIt()
+    {
+        var responses = new Queue<string>([
+            "{\"message\":{\"role\":\"assistant\",\"tool_calls\":[{\"id\":\"call-1\",\"function\":{\"name\":\"process\",\"arguments\":{}}}]},\"done\":true}\n",
+            "{\"message\":{\"content\":\"Done.\"},\"done\":true}\n"]);
+        var handler = new QueueHandler(responses);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://ollama/") };
+        var history = new List<ChatMessage> { new(MessageRole.User, "hello", DateTimeOffset.Now) };
+
+        await new AgentOrchestrator(new OllamaClient(client), new AgentTools(), systemPromptBuilder: new StubSystemPromptBuilder("You are a local agent.")).RunAsync("test", history);
+
+        Assert.Contains("\"role\":\"system\",\"content\":\"You are a local agent.\"", handler.RequestBodies[0]);
+        Assert.Contains("\"role\":\"system\",\"content\":\"You are a local agent.\"", handler.RequestBodies[1]);
+        Assert.DoesNotContain(history, message => message.Role == MessageRole.System);
+    }
+
+    [Fact]
+    public async Task AgentOrchestrator_SendsNoSystemMessageWhenTheBuilderIsEmpty()
+    {
+        var responses = new Queue<string>(["{\"message\":{\"content\":\"Done.\"},\"done\":true}\n", "{\"message\":{\"content\":\"Done.\"},\"done\":true}\n"]);
+        var handler = new QueueHandler(responses);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://ollama/") };
+
+        await new AgentOrchestrator(new OllamaClient(client), new AgentTools(), systemPromptBuilder: new StubSystemPromptBuilder("   ")).RunAsync("test", [new ChatMessage(MessageRole.User, "hello", DateTimeOffset.Now)]);
+        await new AgentOrchestrator(new OllamaClient(client), new AgentTools()).RunAsync("test", [new ChatMessage(MessageRole.User, "hello", DateTimeOffset.Now)]);
+
+        Assert.All(handler.RequestBodies, body => Assert.DoesNotContain("\"role\":\"system\"", body));
+    }
+
+    [Fact]
+    public async Task AgentOrchestrator_KeepsTheSummaryBehindTheSystemPrompt()
+    {
+        var responses = new Queue<string>(["{\"message\":{\"content\":\"Done.\"},\"done\":true}\n"]);
+        var handler = new QueueHandler(responses);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://ollama/") };
+        var history = new List<ChatMessage>
+        {
+            new(MessageRole.User, "dropped question", DateTimeOffset.Now),
+            new(MessageRole.User, "middle question", DateTimeOffset.Now),
+            new(MessageRole.User, "latest question", DateTimeOffset.Now)
+        };
+
+        await new AgentOrchestrator(new OllamaClient(client), new AgentTools(), 2, systemPromptBuilder: new StubSystemPromptBuilder("prompt")).RunAsync("test", history);
+
+        var body = handler.RequestBodies[0];
+        Assert.True(body.IndexOf("\"content\":\"prompt\"", StringComparison.Ordinal) < body.IndexOf("Ранее в диалоге", StringComparison.Ordinal), body);
+        Assert.Contains("latest question", body);
+        Assert.Contains("middle question", body);
+    }
+
+    [Fact]
     public async Task AgentOrchestrator_ReportsRunStatesThroughPublicEntryPoint()
     {
         var responses = new Queue<string>(["{\"message\":{\"content\":\"Done.\"},\"done\":true}\n"]);
@@ -467,5 +518,10 @@ public sealed class AgentOrchestratorTests
 
         await Assert.ThrowsAsync<InvalidDataException>(() =>
             new OllamaClient(client).ChatAsync("test", [new ChatMessage(MessageRole.User, "hello", DateTimeOffset.Now)]));
+    }
+
+    private sealed class StubSystemPromptBuilder(string prompt) : ISystemPromptBuilder
+    {
+        public string Build() => prompt;
     }
 }

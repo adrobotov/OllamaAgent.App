@@ -38,9 +38,10 @@ public interface IUiInteraction
     /// <summary>
     /// Shows the settings dialog; returns true when the user saved. <paramref name="loadModels"/> queries an
     /// arbitrary address so the dialog can list the models of the server being typed, not of the one the
-    /// application is currently connected to.
+    /// application is currently connected to. <paramref name="mcpServers"/> is the current MCP configuration
+    /// and <paramref name="saveMcp"/> writes the edited one back.
     /// </summary>
-    Task<bool> ShowSettingsAsync(AgentSettings settings, IReadOnlyList<Project> projects, IReadOnlyList<string> toolNames, Func<string, Task<IReadOnlyList<string>>> loadModels);
+    Task<bool> ShowSettingsAsync(AgentSettings settings, IReadOnlyList<Project> projects, IReadOnlyList<string> toolNames, Func<string, Task<IReadOnlyList<string>>> loadModels, IReadOnlyList<McpServerConfig>? mcpServers = null, Func<IReadOnlyList<McpServerConfig>, Task>? saveMcp = null);
 
     /// <summary>Approval prompt used for gated tool calls.</summary>
     IToolApprovalPrompt ApprovalPrompt { get; }

@@ -1,4 +1,4 @@
-<Window xmlns="https://github.com/avaloniaui"
+﻿<Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="clr-namespace:OllamaAgent.App.UI.ViewModels"
         x:Class="OllamaAgent.App.SettingsWindow"
@@ -55,6 +55,36 @@
         <TextBox x:Name="CommandPrefixesBox" Text="{Binding CommandPrefixes}"/>
         <TextBlock TextWrapping="Wrap" FontSize="11" Foreground="Gray"
                    Text="По умолчанию список команд пуст: command и terminal не смогут запускать произвольные исполняемые файлы."/>
+
+        <TextBlock Text="{DynamicResource Strings.McpServersSection}"/>
+        <TextBlock TextWrapping="Wrap" FontSize="11" Foreground="Gray"
+                   Text="{DynamicResource Strings.McpServersHint}"/>
+        <ItemsControl ItemsSource="{Binding McpServers}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate DataType="{x:Type vm:McpServerOptionViewModel}">
+              <Border BorderBrush="#33FFFFFF" BorderThickness="1" CornerRadius="4" Padding="8" Margin="0,2">
+                <StackPanel Spacing="6">
+                  <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                    <TextBox Text="{Binding Name}" PlaceholderText="{DynamicResource Strings.McpServerName}"/>
+                    <CheckBox Content="{DynamicResource Strings.McpServerEnabled}" IsChecked="{Binding IsEnabled}" Grid.Column="1" VerticalAlignment="Center"/>
+                    <Button Content="{DynamicResource Strings.McpServerRemove}" Grid.Column="2" Padding="10,4"
+                            Command="{Binding $parent[ItemsControl].((vm:SettingsViewModel)DataContext).RemoveMcpServerCommand}"
+                            CommandParameter="{Binding}"/>
+                  </Grid>
+                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                    <ComboBox ItemsSource="{Binding Source={x:Static vm:McpServerOptionViewModel.TransportOptions}}"
+                              SelectedItem="{Binding Transport}" Width="90"/>
+                    <TextBox Text="{Binding Command}" PlaceholderText="{DynamicResource Strings.McpServerCommand}" Grid.Column="1"
+                             IsVisible="{Binding !IsRemote}"/>
+                    <TextBox Text="{Binding Url}" PlaceholderText="{DynamicResource Strings.McpServerUrl}" Grid.Column="1"
+                             IsVisible="{Binding IsRemote}"/>
+                  </Grid>
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Button Content="{DynamicResource Strings.McpServerAdd}" Command="{Binding AddMcpServerCommand}" HorizontalAlignment="Left"/>
 
         <TextBlock Text="Доступные инструменты"/>
         <ItemsControl ItemsSource="{Binding Tools}">

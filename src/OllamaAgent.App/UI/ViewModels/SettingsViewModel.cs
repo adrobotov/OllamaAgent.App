@@ -14,10 +14,12 @@ namespace OllamaAgent.App.UI.ViewModels;
 public sealed partial class SettingsViewModel : ObservableObject
 {
     private readonly Func<string, Task<IReadOnlyList<string>>> _loadModels;
+    private readonly Func<IReadOnlyList<McpServerConfig>, Task> _saveMcp;
 
-    public SettingsViewModel(AgentSettings settings, string path, IEnumerable<Project> projects, IEnumerable<string> toolNames, Func<string, Task<IReadOnlyList<string>>> loadModels)
+    public SettingsViewModel(AgentSettings settings, string path, IEnumerable<Project> projects, IEnumerable<string> toolNames, Func<string, Task<IReadOnlyList<string>>> loadModels, IEnumerable<McpServerConfig>? mcpServers = null, Func<IReadOnlyList<McpServerConfig>, Task>? saveMcp = null)
     {
         _loadModels = loadModels;
+        _saveMcp = saveMcp ?? (_ => Task.CompletedTask);
         _original = settings;
         SavePath = path;
         Endpoint = settings.OllamaEndpoint;
@@ -30,6 +32,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         foreach (var project in projects) Projects.Add(project);
         SelectedProject = projects.FirstOrDefault(project => project.Id == settings.DefaultProjectId);
         foreach (var name in toolNames) Tools.Add(new ToolOptionViewModel(name, settings.ToolPolicy.EnabledTools.Contains(name, StringComparer.OrdinalIgnoreCase)));
+        foreach (var server in mcpServers ?? []) McpServers.Add(McpServerOptionViewModel.From(server));
     }
 
     /// <summary>File the edited settings are written to.</summary>
@@ -40,6 +43,9 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     /// <summary>Tools the model may call, with their current enabled state.</summary>
     public ObservableCollection<ToolOptionViewModel> Tools { get; } = [];
+
+    /// <summary>Configured MCP servers, editable in the dialog.</summary>
+    public ObservableCollection<McpServerOptionViewModel> McpServers { get; } = [];
 
     [ObservableProperty] private string _endpoint = "";
     [ObservableProperty] private string _model = "";
@@ -65,13 +71,28 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <summary>The model string currently effective: the combo selection when it is a string, else the typed text.</summary>
     public string? EffectiveModel => (ModelBoxSelection as string ?? Model).Trim();
 
-    /// <summary>Saves the edited settings; exposed as the SaveCommand.</summary>
+    /// <summary>
+    /// Saves the edited settings. Public so the view can await the outcome, and also exposed as the
+    /// SaveCommand for the button binding.
+    /// </summary>
     [RelayCommand]
-    private Task<bool> SaveAsync(AgentSettings? _) => SaveInternalAsync(_original);
+    public Task<bool> SaveAsync() => SaveInternalAsync(_original);
 
     /// <summary>Refreshes the model list from the address in <see cref="Endpoint"/>; exposed as the RefreshModelsCommand.</summary>
     [RelayCommand]
     private Task RefreshModelsAsync() => RefreshModelsInternalAsync();
+
+    /// <summary>Appends an empty MCP server row for the user to fill in.</summary>
+    [RelayCommand]
+    private void AddMcpServer()
+        => McpServers.Add(new McpServerOptionViewModel { Name = $"server{McpServers.Count + 1}" });
+
+    /// <summary>Removes one MCP server row; exposed as the RemoveMcpServerCommand of the row button.</summary>
+    [RelayCommand]
+    private void RemoveMcpServer(McpServerOptionViewModel? server)
+    {
+        if (server is not null) McpServers.Remove(server);
+    }
 
     /// <summary>
     /// Lists the models of the address currently in <see cref="Endpoint"/>. Queries the address being typed
@@ -120,6 +141,21 @@ public sealed partial class SettingsViewModel : ObservableObject
             return false;
         }
 
+        var servers = new List<McpServerConfig>();
+        foreach (var row in McpServers)
+        {
+            if (row.IsBlank) continue;
+            var server = row.ToConfig();
+            var error = McpServerConfig.Validate(server);
+            if (error is not null)
+            {
+                Status = $"MCP-сервер «{row.Name}»: {error}";
+                return false;
+            }
+
+            servers.Add(server);
+        }
+
         IsSaving = true;
         try
         {
@@ -142,6 +178,7 @@ public sealed partial class SettingsViewModel : ObservableObject
                 }
             };
             await updated.SaveAsync(SavePath);
+            await _saveMcp(servers);
             return true;
         }
         catch (Exception ex)
