@@ -1,6 +1,6 @@
 # Test Coverage Summary
 
-Актуальные числа на v0.8.0 (проверено `dotnet test` + `tools/coverage-gate.cs`).
+Актуальные числа на v0.8.1 (проверено `dotnet test` + `tools/coverage-gate.cs`).
 
 ## Гейты
 
@@ -8,8 +8,8 @@
 |---|---|
 | Unit-тесты (`tests/OllamaAgent.Tests`) | 805 зелёных |
 | Acceptance-тесты (`tests/OllamaAgent.Acceptance`) | 8 зелёных |
-| Покрытие домена (coverage-gate 85%) | 92.08% — 3417 из 3711 строк |
-| Исключено из гейта (Avalonia-слой) | 751 строк, 11 типов |
+| Покрытие домена (coverage-gate 85%) | 92.56% — 3944 из 4261 строк |
+| Исключено из гейта (Avalonia-слой) | 1086 строк, 11 типов |
 | Release build | 0 ошибок, 0 предупреждений |
 | Release build офлайн (индекс уязвимостей недоступен) | 0 ошибок, 0 предупреждений: `NU1900` подавлен в `Directory.Build.props` |
 | `tools/verify-docs.ps1` | 0 — числа и коммит в документации совпадают с деревом |
