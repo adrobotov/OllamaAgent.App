@@ -121,6 +121,22 @@ SourceCraft использует `.sourcecraft/ci.yaml`.
   ci.yaml
 ```
 
+### Секреты нужно объявлять явно
+
+SourceCraft не подставляет секреты репозитория в окружение джобы автоматически. Секрет попадает
+в кубик только если конфигурация назовёт его через `${{ secrets.<имя> }}` в блоке `env`:
+
+```yaml
+- name: build-all
+  image: mcr.microsoft.com/dotnet/sdk:10.0
+  env:
+    COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+    COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+```
+
+Без этого `tools/sign-artifacts.sh` видит пустой ключ и отказывается публиковать неподписанные
+артефакты, а платформа падает на отсутствующих в `artifacts.paths` файлах `.sigstore.json`.
+
 ## Troubleshooting
 
 ### "Ожидает выполнения" на GitFlic/GitVerse

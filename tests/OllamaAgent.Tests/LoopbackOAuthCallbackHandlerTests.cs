@@ -6,20 +6,31 @@ using OllamaAgent.App;
 namespace OllamaAgent.Tests;
 
 /// <summary>
+/// Tests that bind loopback ports run in one collection: xUnit parallelises test classes by default, and two
+/// classes probing the same ephemeral port can hand the same number to both listeners.
+/// </summary>
+[CollectionDefinition("LoopbackPorts")]
+public sealed class LoopbackPortsCollection
+{
+}
+
+/// <summary>
 /// The loopback handler is the only part of the OAuth flow that runs on the user's machine, so it is tested
 /// against a real socket: a redirect request with a code must come back as an authorization result.
 /// </summary>
+[Collection("LoopbackPorts")]
 public sealed class LoopbackOAuthCallbackHandlerTests
 {
     [Fact]
     public async Task HandleAsync_ReturnsTheCodeStateAndIssuerFromTheRedirect()
     {
-        var redirect = LoopbackRedirect();
-        var handler = new LoopbackOAuthCallbackHandler(
-            (_, _) => SendRedirect(redirect, "?code=abc&state=xyz&iss=https%3A%2F%2Fauth.example"),
-            timeout: TimeSpan.FromSeconds(5));
-
-        var result = await handler.HandleAsync(Context(redirect), CancellationToken.None);
+        var result = await WithFreeRedirectAsync(async redirect =>
+        {
+            var handler = new LoopbackOAuthCallbackHandler(
+                (_, _) => SendRedirect(redirect, "?code=abc&state=xyz&iss=https%3A%2F%2Fauth.example"),
+                timeout: TimeSpan.FromSeconds(5));
+            return await handler.HandleAsync(Context(redirect), CancellationToken.None);
+        });
 
         Assert.NotNull(result);
         Assert.Equal("abc", result.Code);
@@ -41,24 +52,47 @@ public sealed class LoopbackOAuthCallbackHandlerTests
     [Fact]
     public async Task HandleAsync_TimesOutWhenTheBrowserNeverRedirects()
     {
-        var redirect = LoopbackRedirect();
-        var handler = new LoopbackOAuthCallbackHandler((_, _) => Task.CompletedTask, timeout: TimeSpan.FromMilliseconds(200));
-
-        await Assert.ThrowsAsync<TimeoutException>(() => handler.HandleAsync(Context(redirect), CancellationToken.None));
+        await Assert.ThrowsAsync<TimeoutException>(() => WithFreeRedirectAsync(async redirect =>
+        {
+            var handler = new LoopbackOAuthCallbackHandler((_, _) => Task.CompletedTask, timeout: TimeSpan.FromMilliseconds(200));
+            return await handler.HandleAsync(Context(redirect), CancellationToken.None);
+        }));
     }
 
     [Fact]
     public async Task HandleAsync_ReportsAnAuthorizationError()
     {
-        var redirect = LoopbackRedirect();
-        var handler = new LoopbackOAuthCallbackHandler(
-            (_, _) => SendRedirect(redirect, "?error=access_denied&error_description=user%20refused"),
-            timeout: TimeSpan.FromSeconds(5));
-
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => handler.HandleAsync(Context(redirect), CancellationToken.None));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => WithFreeRedirectAsync(async redirect =>
+        {
+            var handler = new LoopbackOAuthCallbackHandler(
+                (_, _) => SendRedirect(redirect, "?error=access_denied&error_description=user%20refused"),
+                timeout: TimeSpan.FromSeconds(5));
+            return await handler.HandleAsync(Context(redirect), CancellationToken.None);
+        }));
 
         Assert.Contains("access_denied", error.Message);
         Assert.Contains("user refused", error.Message);
+    }
+
+    /// <summary>
+    /// Picks a free loopback port, runs the body and retries on a port collision: the port is released before
+    /// the handler binds it, so another listener can take it in between. The retry matters on CI runners, where
+    /// the ephemeral port range is narrow and several suites probe ports at once.
+    /// </summary>
+    private static async Task<T> WithFreeRedirectAsync<T>(Func<Uri, Task<T>> body, int attempts = 3)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            var redirect = LoopbackRedirect();
+            try
+            {
+                return await body(redirect);
+            }
+            catch (HttpListenerException) when (attempt < attempts)
+            {
+                // The port was taken between the probe and the bind; pick another one.
+            }
+        }
     }
 
     private static AuthorizationCallbackContext Context(Uri redirect) => new()

@@ -13,7 +13,10 @@ namespace OllamaAgent.Tests;
 /// <remarks>
 /// The server is a plain <see cref="HttpListener"/> on the loopback interface, so the test stays offline and
 /// deterministic while still going through the SDK's HTTP transport, session handling and JSON-RPC framing.
+/// It joins the LoopbackPorts collection: its listener probes an ephemeral port the same way the OAuth tests
+/// do, and two classes probing at once can be handed the same port number.
 /// </remarks>
+[Collection("LoopbackPorts")]
 public sealed class McpRemoteIntegrationTests : IAsyncLifetime
 {
     private FakeMcpServer? _server;

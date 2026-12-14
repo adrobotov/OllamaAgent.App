@@ -47,6 +47,12 @@ workflows:
               - version=$(grep -oP '(?<=<Version>)[^<]+' Directory.Build.props); test "v${version}" = "${SOURCECRAFT_COMMIT_REF_NAME}" || { echo "Tag ${SOURCECRAFT_COMMIT_REF_NAME} does not match v${version}"; exit 1; }
           - name: build-all
             image: mcr.microsoft.com/dotnet/sdk:10.0
+            # SourceCraft does not export repository secrets into the job environment on its own: a secret
+            # reaches a cube only when the configuration names it through ${{ secrets.* }}. Without this the
+            # signing script sees an empty key and refuses to publish unsigned artifacts.
+            env:
+              COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+              COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
             script:
               - apt-get update && apt-get install -y --no-install-recommends zip
               - dotnet publish src/OllamaAgent.App/OllamaAgent.App.csproj --configuration Release --runtime win-x64 --self-contained true --output publish/win-x64 -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
