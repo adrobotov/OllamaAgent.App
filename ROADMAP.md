@@ -384,7 +384,7 @@
 | SBOM | ✅ |
 | Установщики MSIX + `.deb` (`packaging.yml`) | ✅ |
 | Сверка чисел в документации с деревом (`verify-docs.ps1`) | ✅ |
-| Подпись артефактов | ❌ |
+| Подпись артефактов (cosign, `packaging/cosign.pub`) | ✅ |
 | Авто-changelog | ✅ |
 
 ### GitLab CI/CD
@@ -396,6 +396,7 @@
 | `git diff --check` | ✅ |
 | Сверка тега с версией | ✅ |
 | Publish 5 платформ (win-x64, linux-x64/arm64, osx-arm64/x64) + sha256 | ✅ |
+| Подпись архивов cosign + `.sigstore.json` в релизе | ✅ |
 | GitLab Release с changelog из git (`release_notes.md` → `description`) | ✅ |
 
 Заметка: `release-cli` читает описание релиза из файла, если значение `description` не содержит пробелов (`description: "./release_notes.md"`). Файл генерирует job `release_notes` из `git log <предыдущий тег>..<тег>`; для полной истории и тегов ему задан `GIT_DEPTH: "0"`.
@@ -408,6 +409,7 @@
 | Build + test + coverage gate 85% | ⏳ конфиг готов, запуск не выполнялся |
 | Сверка тега с версией | ✅ в job `test` |
 | Publish 5 платформ + sha256 | ⏳ пять задач stage `publish`, артефакты через `needs` |
+| Подпись архивов cosign + `.sigstore.json` в артефактах | ⏳ шаги добавлены, запуск не выполнялся |
 | Создание релиза и загрузка вложений | ⏳ job `release` через REST API GitFlic |
 
 Заметки по платформе: конфигурация читается из `gitflic-ci.yaml` в корне репозитория.
