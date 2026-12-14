@@ -230,8 +230,10 @@ jobs:
               "${api}/${release_id}/assets?name=${file}" > /dev/null
           done
 
-          # The signature bundles use a file type the platform has never accepted in a documented way,
-          # so a rejected bundle is reported instead of failing a release whose archives are already up.
+          # The platform accepts only a whitelist of asset extensions: .sha256 and .json are both
+          # rejected with 4xx, while .txt goes through. A bundle that the platform refuses under its
+          # own name is retried as .txt instead of failing a release whose archives are already up;
+          # the user renames the file back to verify it (docs/SIGNING.md).
           signed=0
           for archive in \
             OllamaAgent-win-x64.zip \
@@ -243,17 +245,29 @@ jobs:
             if [ ! -f "${bundle}" ]; then
               continue
             fi
-            signed=$((signed + 1))
+            if printf '%s\n' "${present}" | grep -Fxq "${bundle}" || printf '%s\n' "${present}" | grep -Fxq "${bundle}.txt"; then
+              echo "asset exists: ${bundle}"
+              continue
+            fi
             if curl --fail --silent --show-error \
               --header "Authorization: Bearer ${GITVERSE_TOKEN}" \
               --header "${accept}" \
               --form "attachment=@${bundle}" \
               "${api}/${release_id}/assets?name=${bundle}" > /dev/null; then
               echo "uploaded ${bundle}"
-            else
-              echo "::warning::${bundle} was rejected by the platform; the release is unsigned on this channel"
-              signed=$((signed - 1))
+              signed=$((signed + 1))
+              continue
             fi
+            if curl --fail --silent --show-error \
+              --header "Authorization: Bearer ${GITVERSE_TOKEN}" \
+              --header "${accept}" \
+              --form "attachment=@${bundle}" \
+              "${api}/${release_id}/assets?name=${bundle}.txt" > /dev/null; then
+              echo "uploaded ${bundle}.txt; rename it to ${bundle} to verify"
+              signed=$((signed + 1))
+              continue
+            fi
+            echo "::warning::${bundle} was rejected by the platform; the release is unsigned on this channel"
           done
 
           if [ "${signed}" -eq 0 ] && [ -f OllamaAgent-win-x64.zip.sigstore.json ]; then

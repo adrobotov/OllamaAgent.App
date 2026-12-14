@@ -70,6 +70,14 @@ integrity: `sha256sum -c <archive>.sha256`.
 The same check runs in CI through `tools/verify-signature.ps1`, which is what
 `tools/smoke-test-archive.ps1` calls before an archive is unpacked.
 
+### GitVerse asset names
+
+GitVerse accepts only a whitelist of release-asset extensions and rejects both `.sha256` and
+`.json`, while `.txt` goes through. The pipeline therefore uploads each bundle under its own name
+first and retries as `<archive>.sigstore.json.txt` when the platform refuses the `.json` name. On
+this channel the bundle arrives with the extra `.txt` suffix: rename it back to
+`<archive>.sigstore.json` before running `cosign verify-blob`. The content is the same bundle.
+
 ## Key Custody
 
 - The private key lives outside the repository; `.gitignore` refuses `cosign.key` and
