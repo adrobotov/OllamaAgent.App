@@ -1,15 +1,15 @@
 # Test Coverage Summary
 
-Актуальные числа на HEAD `99b251a` (проверено `dotnet test` + `tools/coverage-gate.cs`).
+Актуальные числа на v0.8.0 (проверено `dotnet test` + `tools/coverage-gate.cs`).
 
 ## Гейты
 
 | Проверка | Результат |
 |---|---|
-| Unit-тесты (`tests/OllamaAgent.Tests`) | 601 зелёный |
-| Acceptance-тесты (`tests/OllamaAgent.Acceptance`) | 7 зелёных |
-| Покрытие домена (coverage-gate 85%) | 95.59% — 4424 из 4628 строк |
-| Исключено из гейта (Avalonia-слой) | 1592 строки, 11 типов |
+| Unit-тесты (`tests/OllamaAgent.Tests`) | 805 зелёных |
+| Acceptance-тесты (`tests/OllamaAgent.Acceptance`) | 8 зелёных |
+| Покрытие домена (coverage-gate 85%) | 92.08% — 3417 из 3711 строк |
+| Исключено из гейта (Avalonia-слой) | 751 строк, 11 типов |
 | Release build | 0 ошибок, 0 предупреждений |
 | Release build офлайн (индекс уязвимостей недоступен) | 0 ошибок, 0 предупреждений: `NU1900` подавлен в `Directory.Build.props` |
 | `tools/verify-docs.ps1` | 0 — числа и коммит в документации совпадают с деревом |
@@ -46,11 +46,23 @@ pwsh -NoProfile -File tools/uncovered-detail.ps1     # непокрытые ст
 
 | Тип | Покрытие | Строк |
 |---|---|---|
-| `AgentRuntime` | 85.7% | 28 |
-| `AtomicFileStore` | 86.7% | 30 |
-| `ToolCardViewModel` | 87.0% | 92 |
-| `ProjectStore` | 87.2% | 78 |
-| `SessionStore` | 87.5% | 32 |
+| `CompiledAvaloniaXaml.!AvaloniaResources` | 0.0% | 57 |
+| `SdkMcpClientFactory` | 64.1% | 131 |
+| `RegexGenerator_g…__Utilities` | 66.7% | 15 |
+| `AppPaths` | 69.2% | 13 |
+| `AgentRuntime` | 85.7% | 14 |
+
+Первые и третий — сгенерированные XAML и `RegexSourceGenerator` типы: их строки исполняются из
+сгенерированного кода, а не из исходника, поэтому нули и дробные проценты там ожидаемы.
+
+Гейт объединяет отчёты обоих тестовых проектов по номеру строки, а не берёт один файл: строка
+считается покрытой, если её выполнил любой из проектов. Без этого результат зависел бы от того,
+какой отчёт записался последним, — отчёт только acceptance-проекта давал 34% на зелёной ветке.
+
+`SdkMcpClientFactory` — тонкая обёртка над SDK: она строит транспорты и маппит результаты, а сами
+подключения проверяются интеграционно. Чистые решения (какие опции транспорта строятся, какие переменные
+окружения наследуются, как разрешаются `${ENV}`) вынесены в `BuildStdioOptions`/`BuildHttpOptions` и покрыты
+`McpRemoteTransportTests`.
 
 `ServiceCollectionExtensions` (DI composition root) покрыт `ServiceCollectionExtensionsTests`.
 

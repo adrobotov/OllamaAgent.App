@@ -2,9 +2,38 @@
 
 План развития Ollama Agent — кроссплатформенного desktop-агента на C#/.NET 10 и Avalonia для локальных моделей Ollama.
 
-Текущая версия: **v0.7.2**
-Текущий статус: все этапы 0–5 закрыты. Sprint 1–3 выполнены, CI-пайплайны hardened, DI внедрён, changelog автоматизирован.
-Проверено на HEAD `99b251a`: 601 unit- и 7 acceptance-тестов, покрытие домена 95.59%, уязвимых пакетов нет.
+Текущая версия: **v0.8.0**
+Текущий статус: этапы 0–5 закрыты; в v0.8.0 добавлены MCP-серверы (локальные и удалённые) и навыки Agent Skills; в v0.9.0 — ресурсы и промпты MCP, OAuth 2.1, `allowed-tools` и подпись архивов cosign.
+Проверено на HEAD: 805 unit- и 8 acceptance-тестов, покрытие домена 92.08%, уязвимых пакетов нет.
+
+## v0.9.0 — MCP: ресурсы, промпты, OAuth; навыки: allowed-tools; подпись архивов
+
+| # | Задача | Статус |
+|---|---|---|
+| 15 | Ресурсы и промпты MCP: `list_resources`/`read_resource`/`list_prompts`/`get_prompt`, кэш на соединение | ✅ |
+| 16 | OAuth 2.1: блок `oauth` в `mcp.json`, loopback-возврат, `${ENV}` для секретов | ✅ |
+| 17 | `allowed-tools` навыка ограничивает набор инструментов на текущий запуск | ✅ |
+| 18 | Интеграционный тест Streamable HTTP сервера (initialize, tools/list, tools/call) | ✅ |
+| 19 | Подпись архивов cosign (вариант B): ключ в секретах, `<архив>.sigstore.json` рядом с архивом | ✅ |
+
+## v0.8.0 — MCP и навыки
+
+| # | Задача | Статус |
+|---|---|---|
+| 1 | Динамический реестр плагинов, нейминг `<server>__<tool>`, approval для внешних инструментов | ✅ |
+| 2 | `ISystemPromptBuilder` и системный блок, не попадающий в сохраняемый диалог | ✅ |
+| 3 | Конфигурация `mcp.json` (`mcpServers`), глобальная и проектная, карантин повреждённого файла | ✅ |
+| 4 | `McpServerHost`: stdio, кеш инструментов, вызовы, backoff-переподключение | ✅ |
+| 5 | Мост MCP-инструментов в реестр и обновление списка в UI | ✅ |
+| 6 | UI управления MCP-серверами в настройках | ✅ |
+| 7 | Удалённые серверы: Streamable HTTP/SSE, `AutoDetect`, заголовки, `${ENV}` | ✅ |
+| 8 | Сетевая политика: `AllowNetwork`/`AllowRemoteMcp`, https вне loopback, секреты | ✅ |
+| 9 | Бюджет контекста: не больше 64 инструментов в запросе, allowlist на сервер | ✅ |
+| 10 | Каталог навыков: парсер frontmatter, приоритет проекта, лимиты размеров | ✅ |
+| 11 | Прогрессивное раскрытие: индекс в промпте, инструмент `skills__skill`, `PathGuard` для ресурсов | ✅ |
+| 12 | UI навыков: список, источник, вкл/выкл, пересканирование, ошибки | ✅ |
+
+Документация: `docs/MCP.md`, `docs/SKILLS.md`; угрозы описаны в `SECURITY.md`.
 
 ## Sprint 1 — стабилизация рабочего дерева
 
@@ -130,7 +159,7 @@
 
 ## Текущее состояние
 
-### Что работает на HEAD (`99b251a`)
+### Что работает на HEAD (`8206f16`)
 
 - Чат с Ollama через streaming API с индикатором токенов и скорости.
 - 24 инструмента: файловая система, процессы, shell/терминал (через allowlist), Git/GitHub (read-only + write с approval), компиляторы, web search, анализатор проекта.
@@ -144,14 +173,14 @@
 - Self-contained релизы для Windows x64, Linux x64/ARM64, macOS ARM64/x64; поверх них — установщики `.msix` (Windows 10 1809+) и `.deb` (Debian/Ubuntu), собираемые workflow `packaging.yml` и прикрепляемые к опубликованному релизу GitHub.
 - Проверка обновлений: `UpdateChecker` читает GitHub Releases API при старте и показывает баннер со ссылкой на скачивание; при любой сетевой ошибке проверка молча отключается.
 - UI-подписи главного окна вынесены в `UI/Resources/Strings.ru.axaml`/`Strings.en.axaml`; язык выбирается по `CultureInfo.CurrentUICulture`, fallback — русский.
-- Гейты на HEAD: format ✅, whitespace ✅, Release build 0/0 ✅, 601 unit + 7 acceptance ✅, coverage 95.59% при пороге 85% ✅, уязвимых пакетов нет ✅.
+- Гейты на HEAD: format ✅, whitespace ✅, Release build 0/0 ✅, 805 unit + 8 acceptance ✅, coverage 92.08% при пороге 85% ✅, уязвимых пакетов нет ✅.
 
 ### Актуальные риски и долги
 
 | # | Проблема | Файлы | Статус |
 |---|---|---|---|
 | 1 | Легаси-обёртка `ToolArgumentParser.argument` жива, удаление обещано в v1.0 | `Domain/Models.cs` | ⏳ Roadmap 3.4. |
-| 2 | Подпись артефактов описана политикой, но не реализована; MSIX и `.deb` публикуются без подписи | `docs/SIGNING.md` | ⏳ Roadmap 5.5. |
+| 2 | MSIX и `.deb` публикуются без подписи: архивы подписаны cosign, нативному доверию ОС нужны сертификаты | `docs/SIGNING.md` | ⏳ Roadmap 5.8. |
 | 3 | ~~Установщиков нет: пользователь получает архив, а не `.msix`/`.deb`~~ | `packaging/` | ✅ MSIX и `.deb` собираются `packaging.yml` и прикрепляются к релизу GitHub. |
 | 4 | ~~Автообновление не реализовано: о новой версии узнают только из релизов~~ | `Domain/UpdateChecker.cs` | ✅ `UpdateChecker` проверяет GitHub Releases при старте и показывает баннер. |
 
@@ -231,7 +260,7 @@
 | 2.2 | ~~Интеграционный тест: выбранный набор tools~~ — закрыто на этапе 1 (`SendsOnlyEnabledTools`) | `AgentTests.cs` |
 | 2.3 | ~~Разбить `AgentTests.cs` по зонам~~ — ✅ сделано: 2738 строк → 22 зонных файла + `TestHelpers.cs` (13 расшаренных doubles стали `internal sealed` уровня сборки, были вложенными `private sealed`). 6 легаси-тестов дописаны в существующие `ShellArgumentParserTests` и `IdleTimeoutStreamTests`. Поведение не менялось: 311 тестов, множество имён совпадает с HEAD, покрытие те же 91.94% | `tests/OllamaAgent.Tests/` |
 | 2.4 | ~~Coverage gate в CI (старт — 60% lines)~~ — ✅ сделано строже плана: порог 85% **по домену**, Avalonia-слой (`MainWindow`, `SettingsWindow`, `ProjectWindow`, `App`, `Program`) исключён списком в `tools/coverage-gate.cs`, счёт исключённых строк печатается в отчёте. Фактическое покрытие домена сейчас — 92.0%. Gate подключён в GitHub (`test.yml`) и GitLab (`.gitlab-ci.yml`) | `tools/coverage-gate.cs`, `.github/workflows/test.yml`, `.gitlab-ci.yml` |
-| 2.5 | Заменить глухие `catch { }` в UI-обработчиках на логирование (`ModelManager`/`ConversationManager` удалены на этапе 0; остались `catch` в `MainWindow.axaml.cs`) | `UI/MainWindow.axaml.cs` |
+| 2.5 | ~~Заменить глухие `catch { }` в UI-обработчиках на логирование~~ — ✅ сделано: в `UI/` и `UI/ViewModels/` не осталось пустых обработчиков; каждый `catch` либо пишет в лог, либо показывает статус пользователю | `UI/MainWindow.axaml.cs` |
 
 ---
 
@@ -243,7 +272,7 @@
 | 3.2 | DI через `Microsoft.Extensions.DependencyInjection` вместо ручного `new` в конструкторе окна | `Program.cs`, `App.axaml.cs` |
 | 3.3 | Разделить `AgentTools` на `Tools/FileSystem*`, `Tools/Git*`, `Tools/Web*`, `Tools/Build*` + отдельный `GitCommandPolicy`; реестр — `IToolRegistry` | `Domain/AgentTools.cs` → `Tools/*.cs` |
 | 3.4 | Убрать легаси-поле `argument` из `ToolArgumentParser` (или задокументировать срок жизни) | `Domain/Models.cs` |
-| 3.5 | Зафиксировать рефакторинг: `Domain/`, `UI/`, `Constants.cs`, новые тесты | — |
+| 3.5 | ~~Зафиксировать рефакторинг: `Domain/`, `UI/`, `Constants.cs`, новые тесты~~ — ✅ закоммичено атомарными коммитами в релизах v0.5.0–v0.5.4 | — |
 
 **Критерий:** ни одного файла > 400 строк; поведение не менялось (все тесты зелёные).
 
@@ -269,7 +298,8 @@
 | 5.2 | Dependency-vulnerability scan (`dotnet audit`) | ✅ Sprint 2 |
 | 5.3 | Smoke test опубликованных архивов | ✅ Sprint 2 |
 | 5.4 | SBOM (`CycloneDX`) | ✅ Sprint 2 |
-| 5.5 | Подпись артефактов | ❌ отложено до решения об инфраструктуре |
+| 5.5 | Подпись артефактов: cosign с ключом (вариант B), `.sigstore.json` рядом с архивом | ✅ v0.9.0 |
+| 5.8 | Authenticode для MSIX и GPG для `.deb` (варианты C, D) | ❌ отложено до бюджета |
 | 5.6 | Авто-changelog из conventional commits | ✅ Sprint 3 |
 | 5.7 | Пользовательская документация (README, SECURITY.md, CONTRIBUTING.md) | ✅ Sprint 2 |
 
@@ -375,7 +405,7 @@
 | Задача | Статус |
 |---|---|
 | Конфигурация `gitflic-ci.yaml` | ✅ verify на push, publish и release на тег `v*` |
-| Build + test + coverage gate 85% | ⏳ конфиг готов, запуск не подтверждён: нужен CI/CD-агент |
+| Build + test + coverage gate 85% | ⏳ конфиг готов, запуск не выполнялся |
 | Сверка тега с версией | ✅ в job `test` |
 | Publish 5 платформ + sha256 | ⏳ пять задач stage `publish`, артефакты через `needs` |
 | Создание релиза и загрузка вложений | ⏳ job `release` через REST API GitFlic |
@@ -390,9 +420,7 @@
 `POST /project/{owner}/{project}/release`, а архивы доливаются multipart-ом
 `POST .../release/{uuid}/file` с заголовком `Authorization: token $CI_JOB_TOKEN`:
 ключевое слово `release` требует образ `gcli` и умеет только `name`/`description`/`tag_name`
-без вложений. Агент подключается в настройках проекта или компании → CI/CD → Агенты;
-задачи рассчитаны на docker-тип (образ `mcr.microsoft.com/dotnet/sdk:10.0`), теги агенту
-не заданы.
+без вложений. Задачи рассчитаны на docker-тип (образ `mcr.microsoft.com/dotnet/sdk:10.0`).
 
 Удаление запусков из истории: GitHub — `DELETE /actions/runs/{id}` (есть в API); GitLab —
 `DELETE /projects/:id/pipelines/:id` (есть в API); SourceCraft — CI-run endpoints не
@@ -575,4 +603,4 @@ src/OllamaAgent.App/
 
 ---
 
-*Этап 0 закрыт, поэтому новые инструменты добавляются на общих основаниях — но только вместе с тестами: порогом входа остаются гейты (формат, whitespace, Release-сборка без предупреждений, 601 unit- и 7 acceptance-тестов, coverage-gate 85%).*
+*Этап 0 закрыт, поэтому новые инструменты добавляются на общих основаниях — но только вместе с тестами: порогом входа остаются гейты (формат, whitespace, Release-сборка без предупреждений, 805 unit- и 8 acceptance-тестов, coverage-gate 85%).*
