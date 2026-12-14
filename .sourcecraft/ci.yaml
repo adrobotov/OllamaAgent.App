@@ -70,7 +70,6 @@ workflows:
               - pwsh -NoProfile -File tools/smoke-test-archive.ps1 -ArchivePath OllamaAgent-win-x64.zip -ExpectedChecksumPath OllamaAgent-win-x64.zip.sha256 -Runtime win-x64
               - pwsh -NoProfile -File tools/smoke-test-archive.ps1 -ArchivePath OllamaAgent-linux-x64.tar.gz -ExpectedChecksumPath OllamaAgent-linux-x64.tar.gz.sha256 -Runtime linux-x64
               - pwsh -NoProfile -File tools/smoke-test-archive.ps1 -ArchivePath OllamaAgent-osx-arm64.tar.gz -ExpectedChecksumPath OllamaAgent-osx-arm64.tar.gz.sha256 -Runtime osx-arm64
-              - pwsh -NoProfile -File tools/generate-sbom.ps1 -Project src/OllamaAgent.App/OllamaAgent.App.csproj -OutputDirectory artifacts/sbom -Format Json
             artifacts:
               paths:
                 - OllamaAgent-win-x64.zip
@@ -83,6 +82,14 @@ workflows:
                 - OllamaAgent-osx-arm64.tar.gz.sha256
                 - OllamaAgent-osx-arm64.tar.gz.sigstore.json
                 - checksums.sha256
+          # The SBOM is not attached to the release on this platform and its tool needs nuget.org; a
+          # network hiccup here must not block the already signed archives from being published.
+          - name: sbom
+            image: mcr.microsoft.com/dotnet/sdk:10.0
+            needs: [build-all]
+            allow_failure: true
+            script:
+              - pwsh -NoProfile -File tools/generate-sbom.ps1 -Project src/OllamaAgent.App/OllamaAgent.App.csproj -OutputDirectory artifacts/sbom -Format Json
           - name: publish-release
             image: mcr.microsoft.com/dotnet/sdk:10.0
             script:
