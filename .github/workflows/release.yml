@@ -84,6 +84,22 @@ jobs:
         shell: bash
         run: sha256sum "${{ matrix.archive }}" > "${{ matrix.archive }}.sha256"
 
+      # Skipped until packaging/cosign.pub exists: an identity cannot be installed before it is issued.
+      - name: Install cosign
+        if: hashFiles('packaging/cosign.pub') != ''
+        shell: bash
+        run: |
+          set -eu
+          binary=$(sh tools/install-cosign.sh .cosign)
+          echo "COSIGN_BIN=${binary}" >> "$GITHUB_ENV"
+
+      - name: Sign archive
+        shell: bash
+        env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+        run: sh tools/sign-artifacts.sh "${{ matrix.archive }}"
+
       - name: Smoke test archive
         shell: pwsh
         run: pwsh -NoProfile -File tools/smoke-test-archive.ps1 -ArchivePath "${{ matrix.archive }}" -ExpectedChecksumPath "${{ matrix.archive }}.sha256" -Runtime "${{ matrix.runtime }}"
@@ -99,6 +115,7 @@ jobs:
           path: |
             ${{ matrix.archive }}
             ${{ matrix.archive }}.sha256
+            ${{ matrix.archive }}.sigstore.json
             artifacts/sbom/*
 
   create-release:

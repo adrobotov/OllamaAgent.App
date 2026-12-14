@@ -49,7 +49,9 @@ $versionPattern = 'Текущая версия:\s*\*\*v?(?<value>\d+\.\d+\.\d+)\
 # commit that last changed the version: that is the point where every previous measurement expired.
 # The search is by content (-S) rather than by file, because unrelated edits to the props file must
 # not move the floor.
-$versionFloor = (& git -C $root log -1 --format=%H -S"<Version>$Version</Version>" -- Directory.Build.props).Trim()
+$versionFloor = ""
+$floorOutput = & git -C $root log -1 --format=%H -S"<Version>$Version</Version>" -- Directory.Build.props
+if ($LASTEXITCODE -eq 0 -and $floorOutput) { $versionFloor = ($floorOutput | Select-Object -First 1).ToString().Trim() }
 
 $commits = New-Object System.Collections.ArrayList
 $seenUnit = 0

@@ -64,3 +64,10 @@ bld/
 *.ncb
 *.opendb
 *.VC.VC.opendb
+
+## Signing
+# The pinned cosign download and the per-run bundles are build outputs, not sources. The public key
+# itself (packaging/cosign.pub) is committed: it is what users verify a release against.
+.cosign/
+*.sigstore.json
+cosign.key

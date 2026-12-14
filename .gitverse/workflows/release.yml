@@ -98,6 +98,22 @@ jobs:
           sha256sum OllamaAgent-*.zip OllamaAgent-*.tar.gz > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
+      - name: Install cosign
+        run: |
+          set -eu
+          if [ -f packaging/cosign.pub ]; then
+            echo "COSIGN_BIN=$(sh tools/install-cosign.sh .cosign)" >> "$GITHUB_ENV"
+          fi
+
+      - name: Sign archives
+        env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+        run: |
+          set -eu
+          sh tools/sign-artifacts.sh OllamaAgent-win-x64.zip OllamaAgent-linux-x64.tar.gz \
+            OllamaAgent-linux-arm64.tar.gz OllamaAgent-osx-arm64.tar.gz OllamaAgent-osx-x64.tar.gz
+
       - name: Generate release notes
         run: |
           set -eu
@@ -107,6 +123,7 @@ jobs:
             echo ""
             echo "Self-contained сборки: Windows (x64), Linux (x64/ARM64), macOS (ARM64/x64)."
             echo "Контрольные суммы SHA-256 приложены файлом \`SHA256SUMS.txt\`."
+            echo "Каждый архив подписан cosign: рядом лежит файл \`<архив>.sigstore.json\`."
             echo ""
             if [ -n "${previous}" ]; then
               echo "### Изменения с ${previous}"
@@ -212,5 +229,35 @@ jobs:
               --form "attachment=@${file}" \
               "${api}/${release_id}/assets?name=${file}" > /dev/null
           done
+
+          # The signature bundles use a file type the platform has never accepted in a documented way,
+          # so a rejected bundle is reported instead of failing a release whose archives are already up.
+          signed=0
+          for archive in \
+            OllamaAgent-win-x64.zip \
+            OllamaAgent-linux-x64.tar.gz \
+            OllamaAgent-linux-arm64.tar.gz \
+            OllamaAgent-osx-arm64.tar.gz \
+            OllamaAgent-osx-x64.tar.gz; do
+            bundle="${archive}.sigstore.json"
+            if [ ! -f "${bundle}" ]; then
+              continue
+            fi
+            signed=$((signed + 1))
+            if curl --fail --silent --show-error \
+              --header "Authorization: Bearer ${GITVERSE_TOKEN}" \
+              --header "${accept}" \
+              --form "attachment=@${bundle}" \
+              "${api}/${release_id}/assets?name=${bundle}" > /dev/null; then
+              echo "uploaded ${bundle}"
+            else
+              echo "::warning::${bundle} was rejected by the platform; the release is unsigned on this channel"
+              signed=$((signed - 1))
+            fi
+          done
+
+          if [ "${signed}" -eq 0 ] && [ -f OllamaAgent-win-x64.zip.sigstore.json ]; then
+            echo "::warning::No signature bundle reached the release on this channel"
+          fi
 
           echo "Release ${tag} published: https://gitverse.ru/${repository}/releases/tag/${tag}"

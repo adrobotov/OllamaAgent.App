@@ -1,6 +1,8 @@
 param(
     [string]$ArchivePath,
     [string]$ExpectedChecksumPath,
+    [string]$SignaturePath = "",
+    [string]$CosignPath = "",
     [string]$Runtime = ""
 )
 
@@ -26,6 +28,20 @@ if ($actualHash -ne $expectedHash) {
 }
 
 Write-Host "Checksum verified: $ArchivePath"
+
+# The checksum proves the bytes survived the upload; only the signature proves who produced them.
+# It runs before extraction, so an archive that cannot be vouched for is never unpacked.
+if (-not $SignaturePath) {
+    $auto = "$ArchivePath.sigstore.json"
+    if (Test-Path $auto) { $SignaturePath = $auto }
+}
+if ($SignaturePath) {
+    $verify = Join-Path $PSScriptRoot "verify-signature.ps1"
+    $verifyArguments = @("-NoProfile", "-File", $verify, "-BlobPath", $ArchivePath, "-BundlePath", $SignaturePath)
+    if ($CosignPath) { $verifyArguments += @("-CosignPath", $CosignPath) }
+    & pwsh @verifyArguments
+    if ($LASTEXITCODE -ne 0) { Write-Error "Signature verification failed for $ArchivePath"; exit 1 }
+}
 
 # Extract archive
 $extractPath = Join-Path ([System.IO.Path]::GetTempPath()) "OllamaAgent-smoke-$([System.Guid]::NewGuid().ToString('N'))"

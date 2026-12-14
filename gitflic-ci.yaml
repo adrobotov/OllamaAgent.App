@@ -53,6 +53,8 @@ publish_windows_x64:
     - apt-get update && apt-get install -y --no-install-recommends zip
     - zip -r OllamaAgent-win-x64.zip publish/win-x64
     - sha256sum OllamaAgent-win-x64.zip > OllamaAgent-win-x64.zip.sha256
+    - if [ -f packaging/cosign.pub ]; then export COSIGN_BIN=$(sh tools/install-cosign.sh .cosign); fi
+    - sh tools/sign-artifacts.sh OllamaAgent-win-x64.zip
     - pwsh -NoProfile -File tools/smoke-test-archive.ps1 -ArchivePath OllamaAgent-win-x64.zip -ExpectedChecksumPath OllamaAgent-win-x64.zip.sha256 -Runtime win-x64
     - pwsh -NoProfile -File tools/generate-sbom.ps1 -Project src/OllamaAgent.App/OllamaAgent.App.csproj -OutputDirectory artifacts/sbom -Format Json
   artifacts:
@@ -60,6 +62,7 @@ publish_windows_x64:
     paths:
       - OllamaAgent-win-x64.zip
       - OllamaAgent-win-x64.zip.sha256
+      - OllamaAgent-win-x64.zip.sigstore.json
     expire_in: 30 days
 
 publish_linux_x64:
@@ -72,12 +75,15 @@ publish_linux_x64:
     - dotnet publish src/OllamaAgent.App/OllamaAgent.App.csproj --configuration Release --runtime linux-x64 --self-contained true --output publish/linux-x64 -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
     - tar -czf OllamaAgent-linux-x64.tar.gz -C publish/linux-x64 .
     - sha256sum OllamaAgent-linux-x64.tar.gz > OllamaAgent-linux-x64.tar.gz.sha256
+    - if [ -f packaging/cosign.pub ]; then export COSIGN_BIN=$(sh tools/install-cosign.sh .cosign); fi
+    - sh tools/sign-artifacts.sh OllamaAgent-linux-x64.tar.gz
     - pwsh -NoProfile -File tools/smoke-test-archive.ps1 -ArchivePath OllamaAgent-linux-x64.tar.gz -ExpectedChecksumPath OllamaAgent-linux-x64.tar.gz.sha256 -Runtime linux-x64
   artifacts:
     name: OllamaAgent-linux-x64
     paths:
       - OllamaAgent-linux-x64.tar.gz
       - OllamaAgent-linux-x64.tar.gz.sha256
+      - OllamaAgent-linux-x64.tar.gz.sigstore.json
     expire_in: 30 days
 
 publish_linux_arm64:
@@ -90,12 +96,15 @@ publish_linux_arm64:
     - dotnet publish src/OllamaAgent.App/OllamaAgent.App.csproj --configuration Release --runtime linux-arm64 --self-contained true --output publish/linux-arm64 -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
     - tar -czf OllamaAgent-linux-arm64.tar.gz -C publish/linux-arm64 .
     - sha256sum OllamaAgent-linux-arm64.tar.gz > OllamaAgent-linux-arm64.tar.gz.sha256
+    - if [ -f packaging/cosign.pub ]; then export COSIGN_BIN=$(sh tools/install-cosign.sh .cosign); fi
+    - sh tools/sign-artifacts.sh OllamaAgent-linux-arm64.tar.gz
     - pwsh -NoProfile -File tools/smoke-test-archive.ps1 -ArchivePath OllamaAgent-linux-arm64.tar.gz -ExpectedChecksumPath OllamaAgent-linux-arm64.tar.gz.sha256 -Runtime linux-arm64
   artifacts:
     name: OllamaAgent-linux-arm64
     paths:
       - OllamaAgent-linux-arm64.tar.gz
       - OllamaAgent-linux-arm64.tar.gz.sha256
+      - OllamaAgent-linux-arm64.tar.gz.sigstore.json
     expire_in: 30 days
 
 publish_macos_arm64:
@@ -108,12 +117,15 @@ publish_macos_arm64:
     - dotnet publish src/OllamaAgent.App/OllamaAgent.App.csproj --configuration Release --runtime osx-arm64 --self-contained true --output publish/osx-arm64 -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
     - tar -czf OllamaAgent-osx-arm64.tar.gz -C publish/osx-arm64 .
     - sha256sum OllamaAgent-osx-arm64.tar.gz > OllamaAgent-osx-arm64.tar.gz.sha256
+    - if [ -f packaging/cosign.pub ]; then export COSIGN_BIN=$(sh tools/install-cosign.sh .cosign); fi
+    - sh tools/sign-artifacts.sh OllamaAgent-osx-arm64.tar.gz
     - pwsh -NoProfile -File tools/smoke-test-archive.ps1 -ArchivePath OllamaAgent-osx-arm64.tar.gz -ExpectedChecksumPath OllamaAgent-osx-arm64.tar.gz.sha256 -Runtime osx-arm64
   artifacts:
     name: OllamaAgent-osx-arm64
     paths:
       - OllamaAgent-osx-arm64.tar.gz
       - OllamaAgent-osx-arm64.tar.gz.sha256
+      - OllamaAgent-osx-arm64.tar.gz.sigstore.json
     expire_in: 30 days
 
 publish_macos_x64:
@@ -126,12 +138,15 @@ publish_macos_x64:
     - dotnet publish src/OllamaAgent.App/OllamaAgent.App.csproj --configuration Release --runtime osx-x64 --self-contained true --output publish/osx-x64 -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
     - tar -czf OllamaAgent-osx-x64.tar.gz -C publish/osx-x64 .
     - sha256sum OllamaAgent-osx-x64.tar.gz > OllamaAgent-osx-x64.tar.gz.sha256
+    - if [ -f packaging/cosign.pub ]; then export COSIGN_BIN=$(sh tools/install-cosign.sh .cosign); fi
+    - sh tools/sign-artifacts.sh OllamaAgent-osx-x64.tar.gz
     - pwsh -NoProfile -File tools/smoke-test-archive.ps1 -ArchivePath OllamaAgent-osx-x64.tar.gz -ExpectedChecksumPath OllamaAgent-osx-x64.tar.gz.sha256 -Runtime osx-x64
   artifacts:
     name: OllamaAgent-osx-x64
     paths:
       - OllamaAgent-osx-x64.tar.gz
       - OllamaAgent-osx-x64.tar.gz.sha256
+      - OllamaAgent-osx-x64.tar.gz.sigstore.json
     expire_in: 30 days
 
 # ---- Release notes ----
@@ -152,6 +167,7 @@ release_notes:
         echo ""
         echo "Self-contained сборки: Windows (x64), Linux (x64/ARM64), macOS (ARM64/x64)."
         echo "Рядом с каждым архивом приложена контрольная сумма SHA-256."
+        echo "Каждый архив подписан cosign: рядом лежит файл <архив>.sigstore.json."
         echo ""
         if [ -n "${previous}" ]; then
           echo "### Изменения с ${previous}"
@@ -209,14 +225,23 @@ release:
       for file in \
         OllamaAgent-win-x64.zip \
         OllamaAgent-win-x64.zip.sha256 \
+        OllamaAgent-win-x64.zip.sigstore.json \
         OllamaAgent-linux-x64.tar.gz \
         OllamaAgent-linux-x64.tar.gz.sha256 \
+        OllamaAgent-linux-x64.tar.gz.sigstore.json \
         OllamaAgent-linux-arm64.tar.gz \
         OllamaAgent-linux-arm64.tar.gz.sha256 \
+        OllamaAgent-linux-arm64.tar.gz.sigstore.json \
         OllamaAgent-osx-arm64.tar.gz \
         OllamaAgent-osx-arm64.tar.gz.sha256 \
+        OllamaAgent-osx-arm64.tar.gz.sigstore.json \
         OllamaAgent-osx-x64.tar.gz \
-        OllamaAgent-osx-x64.tar.gz.sha256; do
+        OllamaAgent-osx-x64.tar.gz.sha256 \
+        OllamaAgent-osx-x64.tar.gz.sigstore.json; do
+        if [ ! -f "${file}" ]; then
+          echo "  skipped ${file}: not produced by this pipeline"
+          continue
+        fi
         curl --fail --silent --show-error --header "$auth" -F "files=@${file}" "${api}/${uuid}/file" > /dev/null
         echo "  uploaded $file"
       done

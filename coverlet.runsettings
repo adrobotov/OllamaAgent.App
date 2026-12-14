@@ -19,7 +19,7 @@
           <!-- The compiled XAML view emits nested Build_* methods whose metadata name
                carries control characters; drop the whole generated type before Cobertura
                serialises it. MainWindow and its nested types are already outside the gate. -->
-          <Exclude>[OllamaAgent.App]OllamaAgent.App.MainWindow*</Exclude>
+          <Exclude>[OllamaAgent.App]OllamaAgent.App.MainWindow*,[OllamaAgent.App]OllamaAgent.App.SettingsWindow*,[OllamaAgent.App]OllamaAgent.App.ProjectWindow*</Exclude>
         </Configuration>
       </DataCollector>
     </DataCollectors>

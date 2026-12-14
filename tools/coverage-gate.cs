@@ -54,23 +54,36 @@ var excludedTypes = new HashSet<string>(StringComparer.Ordinal)
     "OllamaAgent.App.PlanApprovalWindow",
 };
 
-// The solution has a single test project, so one run produces one report. When pointed at a
-// directory that accumulated several local runs, the newest report is the current truth: merging
-// older ones would count the same source lines repeatedly and hide regressions behind stale hits.
-var report = reports.MaxBy(File.GetLastWriteTimeUtc)!;
-var byClass = new Dictionary<string, List<int>>(StringComparer.Ordinal);
-var document = XDocument.Load(report);
-foreach (var type in document.Descendants("class"))
+// The solution has two test projects (unit and acceptance) and one run therefore produces two
+// reports that cover the same production lines. They are merged by line number so a line counts as
+// covered when either suite hits it: picking a single report would make the gate depend on which
+// test host happened to write its report last, which is how an acceptance-only report once turned
+// a green branch into 34% locally and in CI.
+var merged = new Dictionary<(string Type, int Line), int>();
+foreach (var report in reports)
 {
-    var name = type.Attribute("name")?.Value ?? string.Empty;
-    var hits = new List<int>();
-    foreach (var line in type.Descendants("line"))
-        if (int.TryParse(line.Attribute("hits")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var hit))
-            hits.Add(hit);
+    var document = XDocument.Load(report);
+    foreach (var type in document.Descendants("class"))
+    {
+        var name = type.Attribute("name")?.Value ?? string.Empty;
+        foreach (var line in type.Descendants("line"))
+        {
+            if (!int.TryParse(line.Attribute("number")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number)) continue;
+            if (!int.TryParse(line.Attribute("hits")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var hit)) continue;
 
-    // A partial class appears once per source file under the same name, so append rather than replace.
-    if (!byClass.TryGetValue(name, out var existing)) existing = byClass[name] = [];
-    existing.AddRange(hits);
+            var key = (name, number);
+            merged[key] = Math.Max(merged.GetValueOrDefault(key), hit);
+        }
+    }
+}
+
+// A partial class appears once per source file under the same name, so group the merged lines back
+// under the owning type.
+var byClass = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+foreach (var entry in merged)
+{
+    if (!byClass.TryGetValue(entry.Key.Type, out var existing)) existing = byClass[entry.Key.Type] = [];
+    existing.Add(entry.Value);
 }
 
 var perType = new Dictionary<string, (int Lines, int Covered)>(StringComparer.Ordinal);
