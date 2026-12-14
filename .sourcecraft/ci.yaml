@@ -44,7 +44,7 @@ workflows:
           - name: tag-version-check
             image: mcr.microsoft.com/dotnet/sdk:10.0
             script:
-              - version=$(grep -oP '(?<=<Version>)[^<]+' Directory.Build.props); test "v${version}" = "${SOURCECRAFT_COMMIT_REF_NAME}" || { echo "Tag ${SOURCECRAFT_COMMIT_REF_NAME} does not match v${version}"; exit 1; }
+              - version=$(grep -oP '(?<=<Version>)[^<]+' Directory.Build.props); tag="${SOURCECRAFT_COMMIT_REF_NAME:-}"; case "${SOURCECRAFT_COMMIT_REF:-}" in refs/tags/*) tag="${SOURCECRAFT_COMMIT_REF#refs/tags/}";; esac; if [ -z "${tag}" ]; then git fetch --tags 2>/dev/null || true; tag=$(git describe --tags --exact-match 2>/dev/null || true); fi; echo "version=v${version} tag=${tag} ref=${SOURCECRAFT_COMMIT_REF:-} name=${SOURCECRAFT_COMMIT_REF_NAME:-} commit=${SOURCECRAFT_COMMIT_SHA:-}"; test -n "${tag}" && test "v${version}" = "${tag}" || { echo "Tag ${tag} does not match v${version}"; exit 1; }
           - name: build-all
             image: mcr.microsoft.com/dotnet/sdk:10.0
             # SourceCraft does not export repository secrets into the job environment on its own: a secret
@@ -97,10 +97,13 @@ workflows:
                 set -eu
                 apt-get update && apt-get install -y --no-install-recommends curl ca-certificates jq
                 git fetch --tags --unshallow 2>/dev/null || git fetch --tags || true
-                previous=$(git describe --tags --abbrev=0 --match 'v*' "${SOURCECRAFT_COMMIT_REF_NAME}^" 2>/dev/null || true)
-                changelog=$(sh tools/generate-changelog.sh "$previous" "$SOURCECRAFT_COMMIT_REF_NAME" 2>/dev/null || echo "Release $SOURCECRAFT_COMMIT_REF_NAME")
+                tag="${SOURCECRAFT_COMMIT_REF_NAME:-}"
+                case "${SOURCECRAFT_COMMIT_REF:-}" in refs/tags/*) tag="${SOURCECRAFT_COMMIT_REF#refs/tags/}";; esac
+                if [ -z "${tag}" ]; then tag=$(git describe --tags --exact-match "${SOURCECRAFT_COMMIT_SHA:-HEAD}" 2>/dev/null || true); fi
+                test -n "${tag}" || { echo "Cannot determine the release tag"; exit 1; }
+                previous=$(git describe --tags --abbrev=0 --match 'v*' "${tag}^" 2>/dev/null || true)
+                changelog=$(sh tools/generate-changelog.sh "$previous" "$tag" 2>/dev/null || echo "Release $tag")
                 api="https://api.sourcecraft.tech/repos/alexdrobotov/ollamaagent-app/releases"
-                tag="${SOURCECRAFT_COMMIT_REF_NAME}"
                 auth="Authorization: Bearer $SOURCECRAFT_TOKEN"
 
                 # Re-running the pipeline for an existing tag must not fail, so an existing release is
