@@ -102,6 +102,13 @@ GitHub Actions использует `.github/workflows/*.yml`.
 
 Файлы в `.github/workflows/` обнаруживаются автоматически.
 
+### Секреты окружения
+
+Секреты, заведённые в **Settings → Environments → <имя> → Environment secrets**, видны только
+той job, которая объявила `environment: <имя>`. Если ключ подписи лежит в окружении, а job его
+не называет, `${{ secrets.COSIGN_PRIVATE_KEY }}` подставляется пустым и подпись падает. В
+`.github/workflows/release.yml` job `publish` поэтому объявляет `environment: Standart`.
+
 ## Mos.Hub (GitLab CE/EE)
 
 Mos.Hub использует стандартный GitLab CI формат `.gitlab-ci.yml`.

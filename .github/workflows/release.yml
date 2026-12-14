@@ -27,6 +27,10 @@ jobs:
 
   publish:
     needs: verify-version
+    # The signing secrets live in this environment, not at repository level: a job only sees
+    # environment secrets when it names the environment. Without this line the key is empty and
+    # tools/sign-artifacts.sh refuses to publish unsigned artifacts.
+    environment: Standart
     strategy:
       fail-fast: false
       matrix:
