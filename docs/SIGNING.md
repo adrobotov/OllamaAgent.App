@@ -10,7 +10,8 @@
 - The Windows MSIX and the Debian package (built by `.github/workflows/packaging.yml`) are
   published **unsigned**: the MSIX installs with `Add-AppxPackage -AllowUnsigned` or on a machine
   with developer mode, and the `.deb` carries no maintainer signature. Both need a certificate
-  that the project does not have.
+  that the project does not have. Authenticode and Apple notarization are not planned because
+  there is no budget for paid certificates; cosign, SHA-256 and SBOM remain the trust chain.
 - CI smoke tests verify the checksum and the signature before publishing.
 - SBOM (CycloneDX JSON) is generated and attached to releases on GitHub.
 - `CHANGELOG.md` in the repository mirrors the conventional-commit notes that every
@@ -24,8 +25,8 @@ publishing platform. Alternatives were rejected:
 | Option | Why rejected |
 |---|---|
 | Sigstore/cosign keyless (OIDC) | The signature is bound to one forge's OIDC issuer. The project publishes to six platforms that are all first-class, so a keyless signature would have to be rebuilt whenever the primary channel moves. |
-| Authenticode certificate | Requires a purchased certificate; covers Windows only. Deferred until a budget exists. |
-| Apple notarization | Requires an Apple Developer account; covers macOS only. Deferred until a budget exists. |
+| Authenticode certificate | Requires a purchased certificate; covers Windows only. Not planned: the project has no budget for paid certificates. |
+| Apple notarization | Requires an Apple Developer account; covers macOS only. Not planned: the project has no budget for paid certificates. |
 | No signing | Leaves authenticity unverifiable and forces MSIX users to bypass a protection. |
 
 A private key costs nothing, works on every platform and verifies offline against the committed

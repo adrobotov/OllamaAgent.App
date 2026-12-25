@@ -1,15 +1,15 @@
 # Test Coverage Summary
 
-Актуальные числа на v0.8.1 (проверено `dotnet test` + `tools/coverage-gate.cs`).
+Актуальные числа на v0.9.0 (проверено `dotnet test` + `tools/coverage-gate.cs`).
 
 ## Гейты
 
 | Проверка | Результат |
 |---|---|
-| Unit-тесты (`tests/OllamaAgent.Tests`) | 805 зелёных |
+| Unit-тесты (`tests/OllamaAgent.Tests`) | 848 зелёных |
 | Acceptance-тесты (`tests/OllamaAgent.Acceptance`) | 8 зелёных |
-| Покрытие домена (coverage-gate 85%) | 92.56% — 3944 из 4261 строк |
-| Исключено из гейта (Avalonia-слой) | 1086 строк, 11 типов |
+| Покрытие домена (coverage-gate 85%) | 89.46% — 3837 из 4289 строк |
+| Исключено из гейта (Avalonia-слой) | 867 строк, 11 типов |
 | Release build | 0 ошибок, 0 предупреждений |
 | Release build офлайн (индекс уязвимостей недоступен) | 0 ошибок, 0 предупреждений: `NU1900` подавлен в `Directory.Build.props` |
 | `tools/verify-docs.ps1` | 0 — числа и коммит в документации совпадают с деревом |
@@ -46,11 +46,11 @@ pwsh -NoProfile -File tools/uncovered-detail.ps1     # непокрытые ст
 
 | Тип | Покрытие | Строк |
 |---|---|---|
-| `CompiledAvaloniaXaml.!AvaloniaResources` | 0.0% | 57 |
-| `SdkMcpClientFactory` | 64.1% | 131 |
+| `CompiledAvaloniaXaml.!AvaloniaResources` | 0.0% | 231 |
 | `RegexGenerator_g…__Utilities` | 66.7% | 15 |
-| `AppPaths` | 69.2% | 13 |
-| `AgentRuntime` | 85.7% | 14 |
+| `WorkflowItemViewModel` | 73.3% | 15 |
+| `UiText` | 80.0% | 10 |
+| `AppPaths` | 84.6% | 13 |
 
 Первые и третий — сгенерированные XAML и `RegexSourceGenerator` типы: их строки исполняются из
 сгенерированного кода, а не из исходника, поэтому нули и дробные проценты там ожидаемы.
