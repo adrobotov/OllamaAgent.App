@@ -5,7 +5,15 @@ namespace OllamaAgent.App;
 
 public enum AgentRunState { Connecting, Generating, ExecutingTool, Completed, Failed }
 
-public sealed class AgentOrchestrator(IOllamaClient ollama, AgentTools tools, int maxHistoryMessages = Constants.DefaultMaxHistoryMessages, IPlanApproval? planApproval = null, IAppLogger? logger = null, ISystemPromptBuilder? systemPromptBuilder = null)
+public sealed class AgentOrchestrator(
+    IOllamaClient ollama,
+    AgentTools tools,
+    int maxHistoryMessages = Constants.DefaultMaxHistoryMessages,
+    IPlanApproval? planApproval = null,
+    IAppLogger? logger = null,
+    ISystemPromptBuilder? systemPromptBuilder = null,
+    GenerationOptions? generationOptions = null,
+    string? systemPrompt = null)
 {
     public event EventHandler<AgentRunState>? StateChanged;
     public event EventHandler<ChatMessage>? MessageAdded;
@@ -17,6 +25,8 @@ public sealed class AgentOrchestrator(IOllamaClient ollama, AgentTools tools, in
 
     private readonly IAppLogger _logger = logger ?? NullAppLogger.Instance;
     private readonly ISystemPromptBuilder? _systemPromptBuilder = systemPromptBuilder;
+    private readonly GenerationOptions? _generationOptions = generationOptions;
+    private readonly string? _customSystemPrompt = systemPrompt;
     private readonly Dictionary<string, CancellationTokenSource> _activeSteps = [];
     private readonly object _stepSync = new();
 
@@ -195,7 +205,8 @@ public sealed class AgentOrchestrator(IOllamaClient ollama, AgentTools tools, in
                     BuildRequestWindow(history),
                     tools.GetDefinitions(enabledTools),
                     cancellationToken,
-                    delta => ContentDelta?.Invoke(this, delta));
+                    delta => ContentDelta?.Invoke(this, delta),
+                    _generationOptions);
 
                 if (response.ToolCalls.Count == 0)
                 {
@@ -258,7 +269,10 @@ public sealed class AgentOrchestrator(IOllamaClient ollama, AgentTools tools, in
     private IReadOnlyList<ChatMessage> BuildRequestWindow(IList<ChatMessage> history)
     {
         var window = BuildHistoryWindow(history);
-        var prompt = _systemPromptBuilder?.Build();
+        var skillsPrompt = _systemPromptBuilder?.Build();
+        var prompt = string.Join("\n\n", new[] { _customSystemPrompt, skillsPrompt }
+            .Where(part => !string.IsNullOrWhiteSpace(part))
+            .Select(part => part!.Trim()));
         if (!string.IsNullOrWhiteSpace(prompt)) window.Insert(0, new ChatMessage(MessageRole.System, prompt, DateTimeOffset.Now));
         return window;
     }
@@ -299,14 +313,27 @@ public sealed class AgentOrchestrator(IOllamaClient ollama, AgentTools tools, in
 
     private static string Summarize(IEnumerable<ChatMessage> messages)
     {
-        var parts = messages
+        var list = messages.ToList();
+        var parts = list
             .Where(message => message.Role == MessageRole.User)
             .Select(message => message.Content.Replace('\r', ' ').Replace('\n', ' ').Trim())
             .Where(content => content.Length > 0)
             .TakeLast(Constants.MaxSummaryUserMessages)
             .Select(content => content.Length <= Constants.MaxSummaryLength ? content : content[..Constants.MaxSummaryLength] + "…")
             .ToArray();
-        return parts.Length == 0 ? "" : "Ранее в диалоге: " + string.Join(" | ", parts);
+        var summary = parts.Length == 0 ? "" : "Ранее в диалоге: " + string.Join(" | ", parts);
+        // Tool calls of the dropped part are summarized by name so the model still knows which
+        // instruments already ran; the assistant/tool pairs themselves stay whole at the window edge.
+        var tools = list
+            .Where(message => message.Role == MessageRole.Assistant && message.ToolCalls is { Count: > 0 })
+            .SelectMany(message => message.ToolCalls!)
+            .Select(call => call.Name)
+            .Distinct(StringComparer.Ordinal)
+            .TakeLast(Constants.MaxSummaryTools)
+            .ToArray();
+        if (tools.Length == 0) return summary;
+        var toolsLine = "Инструменты: " + string.Join(", ", tools) + ".";
+        return summary.Length == 0 ? toolsLine : summary + " " + toolsLine;
     }
 
     private async Task<string> GetFinalAnswerAsync(string model, IList<ChatMessage> history, string fallback, CancellationToken cancellationToken)
@@ -316,7 +343,8 @@ public sealed class AgentOrchestrator(IOllamaClient ollama, AgentTools tools, in
             BuildRequestWindow(history),
             [],
             cancellationToken,
-            delta => ContentDelta?.Invoke(this, delta));
+            delta => ContentDelta?.Invoke(this, delta),
+            _generationOptions);
         ReportMetrics(response);
         return string.IsNullOrWhiteSpace(response.Content) ? fallback : response.Content;
     }

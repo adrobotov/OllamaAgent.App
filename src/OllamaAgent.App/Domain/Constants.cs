@@ -11,6 +11,10 @@ public static class Constants
     public const int MinimumHistoryMessages = 2;
     public const int MaxSummaryUserMessages = 5;
     public const int MaxSummaryLength = 200;
+    public const int MaxSummaryTools = 8;
+
+    // Context usage indicator: warn once the prompt reaches this share of the context window.
+    public const double ContextWarningRatio = 0.85;
 
     // AgentTools
     public const int MaxProjectEntries = 200;
@@ -63,4 +67,27 @@ public static class Constants
     // context window before the model sees a single user message, so the run sends the first tools in the
     // registry order and the rest stay available through the per-server allowlist.
     public const int MaxToolsPerRequest = 64;
+
+    // Generation options stored in AgentSettings. Null means "use the model default"; explicit values are
+    // clamped to these bounds so a typo cannot send a nonsensical sampling parameter to Ollama.
+    public const double MinTemperature = 0;
+    public const double MaxTemperature = 2;
+    public const double MinTopP = 0;
+    public const double MaxTopP = 1;
+    public const int MinNumContext = 128;
+    public const int MaxNumContext = 131_072;
+    public const int MinNumPredict = 1;
+    public const int MaxNumPredict = 131_072;
+    public const int MinSeed = 0;
+    public const int MaxSystemPromptLength = 8000;
+
+    // Multimodal messages. Images travel as base64; text attachments are inlined into the message content
+    // with a marker. The bounds keep one request inside the context window and the conversation file:
+    // MaxImagesTotalBytes is raw bytes, so base64 (4/3 of it) stays well under MaxConversationFileBytes.
+    public const int MaxImagesPerMessage = 4;
+    public const int MaxImageBytes = 2 * 1024 * 1024;
+    public const int MaxImagesTotalBytes = 4 * 1024 * 1024;
+    public const int MaxAttachmentsPerMessage = 4;
+    public const int MaxAttachmentBytes = 64 * 1024;
+    public const int MaxAttachmentTotalBytes = 256 * 1024;
 }

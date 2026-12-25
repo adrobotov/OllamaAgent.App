@@ -60,12 +60,33 @@ internal sealed class QueueApproval(params ToolApprovalDecision[] decisions) : I
 
 internal sealed class FakeOllamaClient(string answer, ChatTurn? turn = null) : IOllamaClient
 {
-    public Task<IReadOnlyList<string>> GetModelsAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<string>>([]);
+    public IReadOnlyList<ChatMessage>? LastMessages { get; private set; }
+    public GenerationOptions? LastOptions { get; private set; }
+    public IReadOnlyList<string> Models { get; init; } = [];
+    public ModelDetails? Details { get; init; }
+    public IReadOnlyList<RunningModel> RunningModels { get; init; } = [];
+    public List<string> UnloadedModels { get; } = [];
 
-    public Task<ChatTurn> ChatTurnAsync(string model, IReadOnlyList<ChatMessage> messages, IReadOnlyList<ToolDefinition> tools, CancellationToken cancellationToken = default, Action<string>? onContent = null)
+    public Task<IReadOnlyList<string>> GetModelsAsync(CancellationToken cancellationToken = default) => Task.FromResult(Models);
+
+    public Task<ChatTurn> ChatTurnAsync(string model, IReadOnlyList<ChatMessage> messages, IReadOnlyList<ToolDefinition> tools, CancellationToken cancellationToken = default, Action<string>? onContent = null, GenerationOptions? options = null)
     {
+        LastMessages = messages;
+        LastOptions = options;
         onContent?.Invoke(answer);
         return Task.FromResult(turn ?? new ChatTurn(answer, []));
+    }
+
+    public Task<ModelDetails> GetModelInfoAsync(string model, CancellationToken cancellationToken = default)
+        => Task.FromResult(Details ?? new ModelDetails(model, null, null, null, null, []));
+
+    public Task<IReadOnlyList<RunningModel>> GetRunningModelsAsync(CancellationToken cancellationToken = default)
+        => Task.FromResult(RunningModels);
+
+    public Task UnloadModelAsync(string model, CancellationToken cancellationToken = default)
+    {
+        UnloadedModels.Add(model);
+        return Task.CompletedTask;
     }
 }
 
@@ -90,6 +111,21 @@ internal sealed class StallBodyHandler : HttpMessageHandler
 internal sealed class StubHandler(string body) : HttpMessageHandler
 {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(body) });
+}
+
+internal sealed class CapturingHandler(string responseBody = "{\"message\":{\"content\":\"ok\"},\"done\":true}\n") : HttpMessageHandler
+{
+    public string? RequestBody { get; private set; }
+    public HttpMethod? LastMethod { get; private set; }
+    public Uri? LastUri { get; private set; }
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        LastMethod = request.Method;
+        LastUri = request.RequestUri;
+        RequestBody = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
+        return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(responseBody) };
+    }
 }
 
 internal sealed class RecordingHttpClientProvider(HttpMessageHandler? handler = null) : IHttpClientProvider

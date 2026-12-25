@@ -11,7 +11,7 @@
       <ScrollViewer MaxHeight="320">
         <TextBlock x:Name="DetailsText" Text="" TextWrapping="Wrap" FontFamily="Consolas"/>
       </ScrollViewer>
-      <Button x:Name="CloseButton" Content="Закрыть" MinWidth="100" HorizontalAlignment="Right"/>
+      <Button x:Name="CloseButton" Content="{DynamicResource Strings.WorkflowClose}" MinWidth="100" HorizontalAlignment="Right"/>
     </StackPanel>
   </Border>
 </Window>

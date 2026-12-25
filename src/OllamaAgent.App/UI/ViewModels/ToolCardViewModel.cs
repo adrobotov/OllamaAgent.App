@@ -3,6 +3,8 @@ using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace OllamaAgent.App.UI.ViewModels;
 
+using OllamaAgent.App.UI;
+
 /// <summary>
 /// A single tool execution card. The instance is created when the call starts and updated in place as the
 /// execution moves through its lifecycle, mirroring the previous imperative card.
@@ -82,14 +84,16 @@ public sealed class ToolCardViewModel : ObservableObject
     /// <summary>Applies a new execution event to this card.</summary>
     public void Apply(ToolExecutionEvent execution)
     {
-        var duration = execution.Duration is { } elapsed ? $" · {elapsed.TotalSeconds:F1} с" : "";
+        var duration = execution.Duration is { } elapsed
+            ? UiText.Format("Strings.ToolDurationFormat", " · {0:F1} с", elapsed.TotalSeconds)
+            : "";
         StatusText = execution.Status switch
         {
-            ToolExecutionStatus.Started => "Ожидание результата...",
-            ToolExecutionStatus.AwaitingApproval => "Ожидание подтверждения пользователя...",
-            ToolExecutionStatus.Completed => $"Завершено{duration}",
-            ToolExecutionStatus.Failed => $"Ошибка{duration}",
-            ToolExecutionStatus.Cancelled => $"Отменено{duration}",
+            ToolExecutionStatus.Started => UiText.Get("Strings.ToolStarted", "Ожидание результата..."),
+            ToolExecutionStatus.AwaitingApproval => UiText.Get("Strings.ToolAwaitingApproval", "Ожидание подтверждения пользователя..."),
+            ToolExecutionStatus.Completed => UiText.Format("Strings.ToolCompleted", "Завершено{0}", duration),
+            ToolExecutionStatus.Failed => UiText.Format("Strings.ToolFailed", "Ошибка{0}", duration),
+            ToolExecutionStatus.Cancelled => UiText.Format("Strings.ToolCancelled", "Отменено{0}", duration),
             _ => execution.Status.ToString()
         };
         IsCompleted = execution.Status == ToolExecutionStatus.Completed;

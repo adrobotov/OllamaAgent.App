@@ -19,7 +19,7 @@ public sealed class AgentOrchestratorTests
     public async Task AgentOrchestrator_ExecutesModelToolCallBeforeFinalAnswer()
     {
         var responses = new Queue<string>([
-            "{\"message\":{\"role\":\"assistant\",\"tool_calls\":[{\"id\":\"call-1\",\"function\":{\"name\":\"filesystem\",\"arguments\":{\"argument\":\".\"}}}]},\"done\":true}\n",
+            "{\"message\":{\"role\":\"assistant\",\"tool_calls\":[{\"id\":\"call-1\",\"function\":{\"name\":\"filesystem\",\"arguments\":{\"path\":\".\"}}}]},\"done\":true}\n",
             "{\"message\":{\"role\":\"assistant\",\"content\":\"The tool was executed.\"},\"done\":true}\n"]);
         var handler = new QueueHandler(responses);
         using var client = new HttpClient(handler) { BaseAddress = new Uri("http://ollama/") };
@@ -60,6 +60,33 @@ public sealed class AgentOrchestratorTests
         await new AgentOrchestrator(new OllamaClient(client), new AgentTools()).RunAsync("test", [new ChatMessage(MessageRole.User, "hello", DateTimeOffset.Now)]);
 
         Assert.All(handler.RequestBodies, body => Assert.DoesNotContain("\"role\":\"system\"", body));
+    }
+
+    [Fact]
+    public async Task AgentOrchestrator_MergesCustomSystemPromptWithTheSkillsPrompt()
+    {
+        var handler = new QueueHandler(new Queue<string>(["{\"message\":{\"content\":\"Done.\"},\"done\":true}\n"]));
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://ollama/") };
+
+        await new AgentOrchestrator(
+            new OllamaClient(client),
+            new AgentTools(),
+            systemPromptBuilder: new StubSystemPromptBuilder("Skills prompt."),
+            systemPrompt: "Custom instruction.").RunAsync("test", [new ChatMessage(MessageRole.User, "hello", DateTimeOffset.Now)]);
+
+        Assert.Contains("\"role\":\"system\",\"content\":\"Custom instruction.\\n\\nSkills prompt.\"", handler.RequestBodies[0]);
+    }
+
+    [Fact]
+    public async Task AgentOrchestrator_PassesGenerationOptionsToTheClient()
+    {
+        var fake = new FakeOllamaClient("answer");
+        var options = new GenerationOptions { Temperature = 0.4, NumContext = 4096, KeepAlive = "5m" };
+
+        await new AgentOrchestrator(fake, new AgentTools(), generationOptions: options)
+            .RunAsync("test", [new ChatMessage(MessageRole.User, "hello", DateTimeOffset.Now)]);
+
+        Assert.Same(options, fake.LastOptions);
     }
 
     [Fact]
@@ -143,6 +170,49 @@ public sealed class AgentOrchestratorTests
     }
 
     [Fact]
+    public async Task AgentOrchestrator_SummaryMentionsToolsFromDroppedMessages()
+    {
+        var responses = new Queue<string>(["{\"message\":{\"content\":\"Done.\"},\"done\":true}\n"]);
+        var handler = new QueueHandler(responses);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://ollama/") };
+        var history = new List<ChatMessage>
+        {
+            new(MessageRole.User, "old question", DateTimeOffset.Now),
+            new(MessageRole.Assistant, "", DateTimeOffset.Now, ToolCalls: [new ChatToolCall("call-1", "filesystem", "{}")]),
+            new(MessageRole.Tool, "old result", DateTimeOffset.Now, "filesystem", ToolCallId: "call-1"),
+            new(MessageRole.User, "second question", DateTimeOffset.Now),
+            new(MessageRole.User, "latest question", DateTimeOffset.Now)
+        };
+
+        await new AgentOrchestrator(new OllamaClient(client), new AgentTools(), 2).RunAsync("test", history);
+
+        Assert.Contains("Ранее в диалоге: old question", handler.RequestBodies[0]);
+        Assert.Contains("Инструменты: filesystem.", handler.RequestBodies[0]);
+        Assert.DoesNotContain("\"content\":\"old question\"", handler.RequestBodies[0]);
+    }
+
+    [Fact]
+    public async Task AgentOrchestrator_KeepsAssistantToolPairsAtTheWindowBoundary()
+    {
+        var responses = new Queue<string>(["{\"message\":{\"content\":\"Done.\"},\"done\":true}\n"]);
+        var handler = new QueueHandler(responses);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://ollama/") };
+        var history = new List<ChatMessage>
+        {
+            new(MessageRole.User, "question", DateTimeOffset.Now),
+            new(MessageRole.Assistant, "", DateTimeOffset.Now, ToolCalls: [new ChatToolCall("call-1", "filesystem", "{}")]),
+            new(MessageRole.Tool, "tool output", DateTimeOffset.Now, "filesystem", ToolCallId: "call-1"),
+            new(MessageRole.User, "latest question", DateTimeOffset.Now)
+        };
+
+        await new AgentOrchestrator(new OllamaClient(client), new AgentTools(), 2).RunAsync("test", history);
+
+        Assert.Contains("\"name\":\"filesystem\"", handler.RequestBodies[0]);
+        Assert.Contains("tool output", handler.RequestBodies[0]);
+        Assert.Contains("latest question", handler.RequestBodies[0]);
+    }
+
+    [Fact]
     public async Task AgentOrchestrator_ReportsFailedStateWhenOllamaFails()
     {
         var handler = new StatusHandler(HttpStatusCode.ServiceUnavailable, "offline");
@@ -176,8 +246,8 @@ public sealed class AgentOrchestratorTests
     public async Task AgentOrchestrator_StopsRepeatedToolCallsWithFinalAnswer()
     {
         var responses = new Queue<string>([
-            "{\"message\":{\"role\":\"assistant\",\"tool_calls\":[{\"id\":\"call-1\",\"function\":{\"name\":\"filesystem\",\"arguments\":{\"argument\":\".\"}}}]},\"done\":true}\n",
-            "{\"message\":{\"role\":\"assistant\",\"tool_calls\":[{\"id\":\"call-2\",\"function\":{\"name\":\"filesystem\",\"arguments\":{\"argument\":\".\"}}}]},\"done\":true}\n",
+            "{\"message\":{\"role\":\"assistant\",\"tool_calls\":[{\"id\":\"call-1\",\"function\":{\"name\":\"filesystem\",\"arguments\":{\"path\":\".\"}}}]},\"done\":true}\n",
+            "{\"message\":{\"role\":\"assistant\",\"tool_calls\":[{\"id\":\"call-2\",\"function\":{\"name\":\"filesystem\",\"arguments\":{\"path\":\".\"}}}]},\"done\":true}\n",
             "{\"message\":{\"role\":\"assistant\",\"content\":\"Finished after one execution.\"},\"done\":true}\n"]);
         var handler = new QueueHandler(responses);
         using var client = new HttpClient(handler) { BaseAddress = new Uri("http://ollama/") };
@@ -194,7 +264,7 @@ public sealed class AgentOrchestratorTests
     public async Task AgentOrchestrator_ExecutesAllToolCallsFromSingleResponse()
     {
         var responses = new Queue<string>([
-            "{\"message\":{\"role\":\"assistant\",\"tool_calls\":[{\"id\":\"call-1\",\"function\":{\"name\":\"filesystem\",\"arguments\":{\"argument\":\".\"}}},{\"id\":\"call-2\",\"function\":{\"name\":\"filesystem\",\"arguments\":{\"argument\":\"..\"}}}]},\"done\":true}\n",
+            "{\"message\":{\"role\":\"assistant\",\"tool_calls\":[{\"id\":\"call-1\",\"function\":{\"name\":\"filesystem\",\"arguments\":{\"path\":\".\"}}},{\"id\":\"call-2\",\"function\":{\"name\":\"filesystem\",\"arguments\":{\"argument\":\"..\"}}}]},\"done\":true}\n",
             "{\"message\":{\"role\":\"assistant\",\"content\":\"Both tools were executed.\"},\"done\":true}\n"]);
         var handler = new QueueHandler(responses);
         using var client = new HttpClient(handler) { BaseAddress = new Uri("http://ollama/") };
@@ -212,7 +282,7 @@ public sealed class AgentOrchestratorTests
     public async Task AgentOrchestrator_PublishesToolMessagesForTheUi()
     {
         var responses = new Queue<string>([
-            "{\"message\":{\"tool_calls\":[{\"id\":\"call-1\",\"function\":{\"name\":\"filesystem\",\"arguments\":{\"argument\":\".\"}}}]},\"done\":true}\n",
+            "{\"message\":{\"tool_calls\":[{\"id\":\"call-1\",\"function\":{\"name\":\"filesystem\",\"arguments\":{\"path\":\".\"}}}]},\"done\":true}\n",
             "{\"message\":{\"content\":\"Done.\"},\"done\":true}\n"]);
         var handler = new QueueHandler(responses);
         using var client = new HttpClient(handler) { BaseAddress = new Uri("http://ollama/") };
@@ -230,7 +300,7 @@ public sealed class AgentOrchestratorTests
     public async Task AgentOrchestrator_PublishesToolExecutionLifecycle()
     {
         var responses = new Queue<string>([
-            "{\"message\":{\"tool_calls\":[{\"id\":\"call-1\",\"function\":{\"name\":\"filesystem\",\"arguments\":{\"argument\":\".\"}}}]},\"done\":true}\n",
+            "{\"message\":{\"tool_calls\":[{\"id\":\"call-1\",\"function\":{\"name\":\"filesystem\",\"arguments\":{\"path\":\".\"}}}]},\"done\":true}\n",
             "{\"message\":{\"content\":\"Done.\"},\"done\":true}\n"]);
         using var client = new HttpClient(new QueueHandler(responses)) { BaseAddress = new Uri("http://ollama/") };
         var events = new List<ToolExecutionEvent>();
@@ -249,7 +319,7 @@ public sealed class AgentOrchestratorTests
     public async Task AgentOrchestrator_ReportsAwaitingApprovalBeforeExecutingProtectedTool()
     {
         var responses = new Queue<string>([
-            "{\"message\":{\"tool_calls\":[{\"id\":\"call-approval\",\"function\":{\"name\":\"filesystem\",\"arguments\":{\"argument\":\".\"}}}]},\"done\":true}\n",
+            "{\"message\":{\"tool_calls\":[{\"id\":\"call-approval\",\"function\":{\"name\":\"filesystem\",\"arguments\":{\"path\":\".\"}}}]},\"done\":true}\n",
             "{\"message\":{\"content\":\"Done.\"},\"done\":true}\n"]);
         using var client = new HttpClient(new QueueHandler(responses)) { BaseAddress = new Uri("http://ollama/") };
         var events = new List<ToolExecutionEvent>();
@@ -266,7 +336,7 @@ public sealed class AgentOrchestratorTests
     public async Task AgentOrchestrator_RequiresPlanApprovalBeforeFirstToolStep()
     {
         var responses = new Queue<string>([
-            "{\"message\":{\"tool_calls\":[{\"id\":\"plan-call\",\"function\":{\"name\":\"filesystem\",\"arguments\":{\"argument\":\".\"}}}]},\"done\":true}\n",
+            "{\"message\":{\"tool_calls\":[{\"id\":\"plan-call\",\"function\":{\"name\":\"filesystem\",\"arguments\":{\"path\":\".\"}}}]},\"done\":true}\n",
             "{\"message\":{\"content\":\"Done.\"},\"done\":true}\n"]);
         using var client = new HttpClient(new QueueHandler(responses)) { BaseAddress = new Uri("http://ollama/") };
         var approval = new RecordingPlanApproval(true);
@@ -282,7 +352,7 @@ public sealed class AgentOrchestratorTests
     public async Task AgentOrchestrator_DoesNotExecuteRejectedPlan()
     {
         var responses = new Queue<string>([
-            "{\"message\":{\"tool_calls\":[{\"id\":\"rejected-plan\",\"function\":{\"name\":\"filesystem\",\"arguments\":{\"argument\":\".\"}}}]},\"done\":true}\n"]);
+            "{\"message\":{\"tool_calls\":[{\"id\":\"rejected-plan\",\"function\":{\"name\":\"filesystem\",\"arguments\":{\"path\":\".\"}}}]},\"done\":true}\n"]);
         using var client = new HttpClient(new QueueHandler(responses)) { BaseAddress = new Uri("http://ollama/") };
         var approval = new RecordingPlanApproval(false);
         var history = new List<ChatMessage> { new(MessageRole.User, "Inspect", DateTimeOffset.Now) };
@@ -424,7 +494,7 @@ public sealed class AgentOrchestratorTests
     public async Task AgentOrchestrator_RejectsPlanWhenApprovalDenied()
     {
         var responses = new Queue<string>([
-            "{\"message\":{\"role\":\"assistant\",\"tool_calls\":[{\"id\":\"call-1\",\"function\":{\"name\":\"filesystem\",\"arguments\":{\"argument\":\".\"}}}]},\"done\":true}\n",
+            "{\"message\":{\"role\":\"assistant\",\"tool_calls\":[{\"id\":\"call-1\",\"function\":{\"name\":\"filesystem\",\"arguments\":{\"path\":\".\"}}}]},\"done\":true}\n",
             "{\"message\":{\"content\":\"fallback\"},\"done\":true}\n"]);
         var handler = new QueueHandler(responses);
         using var client = new HttpClient(handler) { BaseAddress = new Uri("http://ollama/") };
@@ -443,7 +513,7 @@ public sealed class AgentOrchestratorTests
     public async Task AgentOrchestrator_AcceptsPlanAndContinues()
     {
         var responses = new Queue<string>([
-            "{\"message\":{\"role\":\"assistant\",\"tool_calls\":[{\"id\":\"call-1\",\"function\":{\"name\":\"filesystem\",\"arguments\":{\"argument\":\".\"}}}]},\"done\":true}\n",
+            "{\"message\":{\"role\":\"assistant\",\"tool_calls\":[{\"id\":\"call-1\",\"function\":{\"name\":\"filesystem\",\"arguments\":{\"path\":\".\"}}}]},\"done\":true}\n",
             "{\"message\":{\"role\":\"assistant\",\"content\":\"Executed.\"},\"done\":true}\n"]);
         var handler = new QueueHandler(responses);
         using var client = new HttpClient(handler) { BaseAddress = new Uri("http://ollama/") };
@@ -468,7 +538,7 @@ public sealed class AgentOrchestratorTests
         var history = new List<ChatMessage>
         {
             new(MessageRole.User, "List", DateTimeOffset.Now),
-            new(MessageRole.Assistant, "", DateTimeOffset.Now, ToolCalls: [new ChatToolCall("call-1", "filesystem", "{\"argument\":\".\"}")]),
+            new(MessageRole.Assistant, "", DateTimeOffset.Now, ToolCalls: [new ChatToolCall("call-1", "filesystem", "{\"path\":\".\"}")]),
             new(MessageRole.Tool, "old result", DateTimeOffset.Now, "filesystem", ToolCallId: "call-1")
         };
         var orchestrator = new AgentOrchestrator(new OllamaClient(client), new AgentTools());

@@ -43,7 +43,7 @@ public sealed class AgentRuntimeFactory(
         // The skill tool reads the catalog on every call, so a rescan is visible without rebuilding the runtime.
         if (skills is not null) tools.AddPlugins([new SkillTools(() => skills.Current, skillRestriction)]);
 
-        var agent = new AgentOrchestrator(ollama, tools, settings.MaxHistoryMessages, planApproval, logger, systemPromptBuilder)
+        var agent = new AgentOrchestrator(ollama, tools, settings.MaxHistoryMessages, planApproval, logger, systemPromptBuilder, settings.CreateGenerationOptions(), settings.SystemPrompt)
         {
             Journal = new WorkflowJournal(AppPaths.WorkflowPath(project))
         };

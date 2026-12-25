@@ -6,6 +6,8 @@ using CommunityToolkit.Mvvm.Input;
 
 namespace OllamaAgent.App.UI.ViewModels;
 
+using OllamaAgent.App.UI;
+
 /// <summary>
 /// Drives the main window: owns the open conversation, the project and tool lists, the workflow journal and
 /// the agent run. The view binds to this type and supplies window-hosted operations through
@@ -48,9 +50,16 @@ public sealed partial class MainViewModel : ObservableObject
         _updateChecker = updateChecker ?? new UpdateChecker(_httpClientProvider, logger: logger);
         _mcpBridge = mcpBridge;
         _skills = skills;
+        Attachments.CollectionChanged += (_, _) =>
+        {
+            OnPropertyChanged(nameof(HasAttachments));
+            SendCommand.NotifyCanExecuteChanged();
+        };
         if (mcpBridge is not null)
             mcpBridge.Changed += (_, _) => _ui.Post(ApplyMcpPlugins);
-        ProductVersion = $"Версия {ProductInfo.Version}";
+        ProductVersion = UiText.Format("Strings.ProductVersion", "Версия {0}", ProductInfo.Version);
+        ConnectionStatus = UiText.Get("Strings.ConnectionChecking", "● проверка...");
+        RunDurationStatus = UiText.Get("Strings.StatusReady", "Готово");
     }
 
     /// <summary>Re-registers the MCP plugins the host currently exposes and refreshes the tool panel.</summary>
@@ -61,33 +70,16 @@ public sealed partial class MainViewModel : ObservableObject
         UpdateToolsList();
     }
 
-    /// <summary>Writes the MCP server list edited in the settings dialog back to the application-wide file.</summary>
-    private static Task SaveMcpAsync(IReadOnlyList<McpServerConfig> servers)
-        => McpConfigStore.SaveAsync(AppPaths.McpConfigPath, servers);
-
-    /// <summary>
-    /// Connects the configured MCP servers in the background. Starting a stdio server can take seconds, so
-    /// the window must not wait for it: the tool list simply appears when the connection is ready.
-    /// </summary>
-    private async Task ConnectMcpServersAsync()
-    {
-        if (_mcpBridge is null) return;
-        try
-        {
-            var configs = await McpConfigStore.LoadAsync(AppPaths.McpConfigPath, AppPaths.ProjectMcpConfigPath(_project));
-            await _mcpBridge.LoadAsync(configs, _settings.CreateToolPolicy());
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or OperationCanceledException)
-        {
-            _logger.Error("MCP configuration failed to load", ex, "mcp");
-        }
-    }
-
     /// <summary>Raised whenever the view should scroll the conversation to the bottom.</summary>
     public event EventHandler? ScrollToEndRequested;
 
     /// <summary>Mixed list of <see cref="MessageViewModel"/>, <see cref="ToolCardViewModel"/> and the streaming card.</summary>
     public ObservableCollection<object> ConversationItems { get; } = [];
+
+    /// <summary>Pending attachments shown as removable chips above the prompt input.</summary>
+    public ObservableCollection<AttachmentChipViewModel> Attachments { get; } = [];
+
+    public bool HasAttachments => Attachments.Count > 0;
 
     public ObservableCollection<WorkflowItemViewModel> Workflow { get; } = [];
 
@@ -102,10 +94,10 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _productVersion = "";
     [ObservableProperty] private string _currentProjectName = "Default";
     [ObservableProperty] private string _currentProjectPath = "";
-    [ObservableProperty] private string _connectionStatus = "● проверка...";
+    [ObservableProperty] private string _connectionStatus = "";
     [ObservableProperty] private string _connectionState = "pending";
     [ObservableProperty] private string _ollamaEndpoint = OllamaAddress.Default;
-    [ObservableProperty] private string _runDurationStatus = "Готово";
+    [ObservableProperty] private string _runDurationStatus = "";
     [ObservableProperty] private string _prompt = "";
     [ObservableProperty] private string _searchQuery = "";
     [ObservableProperty] private string? _selectedModel;
@@ -118,12 +110,6 @@ public sealed partial class MainViewModel : ObservableObject
     private bool _isRunning;
 
     [ObservableProperty] private bool _planningMode;
-
-    [ObservableProperty] private bool _hasUpdate;
-    [ObservableProperty] private string _updateText = "";
-
-    private Uri? _updateUri;
-
 
     internal ConversationViewModel Conversation => _conversation;
 
@@ -199,20 +185,20 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException)
         {
             _logger.Error("Restore conversation failed", ex, "ui");
-            ConnectionStatus = $"Не удалось восстановить разговор: {ex.Message}";
+            ConnectionStatus = UiText.Format("Strings.ConversationRestoreFailed", "Не удалось восстановить разговор: {0}", ex.Message);
             _conversation.ConversationFilePath = ConversationStore.NewConversationPath(_conversation.ConversationDirectory);
             _conversation.CreatedAt = DateTimeOffset.Now;
             _conversation.Title = null;
         }
 
         if (savedMessages.Count == 0)
-            await AddMessageAsync(new(MessageRole.Assistant, "Здравствуйте! Я локальный агент Ollama.\n\nЯ умею работать с файлами, процессами, терминалом, Git/GitHub и веб-поиском. Поддерживаются **Markdown**, таблицы и формулы $E=mc^2$.", DateTimeOffset.Now));
+            await AddMessageAsync(new(MessageRole.Assistant, UiText.Get("Strings.WelcomeMessage", "Здравствуйте! Я локальный агент Ollama. Подключён к вашим инструментам: файлы, команды, поиск, репозиторий, календарь. Спросите что-нибудь или выберите навык."), DateTimeOffset.Now));
         else foreach (var message in savedMessages) await AddMessageAsync(message, persist: false);
 
         // A stored endpoint that cannot be used silently falls back to the default address; without this
         // note the only clue would be the address panel, which reads exactly like a fresh installation.
         if (endpointWarning is not null)
-            await AddMessageAsync(new(MessageRole.Tool, $"Сохранённый адрес Ollama не принят: {endpointWarning} Подключено к {OllamaEndpoint}.", DateTimeOffset.Now), persist: false);
+            await AddMessageAsync(new(MessageRole.Tool, UiText.Format("Strings.EndpointRejected", "Сохранённый адрес Ollama не принят ({0}). Используется адрес по умолчанию: {1}.", endpointWarning, OllamaEndpoint), DateTimeOffset.Now), persist: false);
 
         await LoadConversationListAsync();
         _ = LoadModelsAsync();
@@ -327,7 +313,7 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             _logger.Error("Save conversation failed", ex, "ui");
-            ConnectionStatus = $"Не удалось сохранить разговор: {ex.Message}";
+            ConnectionStatus = UiText.Format("Strings.ConversationSaveFailed", "Не удалось сохранить разговор: {0}", ex.Message);
         }
     }
 
@@ -336,63 +322,6 @@ public sealed partial class MainViewModel : ObservableObject
         Tools.Clear();
         foreach (var name in _tools.Names)
             Tools.Add(new ToolOptionViewModel(name, _settings.ToolPolicy.EnabledTools.Contains(name, StringComparer.OrdinalIgnoreCase)));
-    }
-
-    private async Task LoadModelsAsync()
-    {
-        try
-        {
-            var selected = SelectedModel ?? _configuredModel;
-            var models = await _ollama.GetModelsAsync();
-            Models.Clear();
-            foreach (var model in models) Models.Add(model);
-            SelectedModel = AgentSettings.SelectAvailableModel(models, selected);
-            SetConnection(models.Count > 0 ? $"● подключено · {models.Count} моделей" : "● подключено · модели не найдены", models.Count > 0 ? "ok" : "warning");
-        }
-        catch (Exception ex)
-        {
-            _logger.Warning($"Ollama models unavailable: {ex.Message}", "ui");
-            SetConnection($"● Ollama недоступен · {OllamaEndpoint}", "error");
-        }
-    }
-
-    private void SetConnection(string text, string state)
-    {
-        ConnectionStatus = text;
-        ConnectionState = state;
-    }
-
-    /// <summary>
-    /// Asks the release feed whether a newer build exists. The answer is never waited for: the check is a
-    /// nicety, and a slow or unreachable feed must not delay the window from becoming usable.
-    /// </summary>
-    private async Task CheckForUpdateAsync()
-    {
-        if (!Version.TryParse(ProductInfo.Version, out var current))
-            return;
-
-        var info = await _updateChecker.CheckAsync(current);
-        if (info is null)
-            return;
-
-        _updateUri = info.DownloadUri;
-        UpdateText = $"Доступна версия {info.Version} — установлена {ProductInfo.Version}";
-        HasUpdate = true;
-    }
-
-    /// <summary>Opens the download page of the release that was found.</summary>
-    [RelayCommand]
-    private Task OpenUpdateAsync() => _updateUri is { } uri ? _ui.OpenUriAsync(uri) : Task.CompletedTask;
-
-
-    public bool ConnectionOk => ConnectionState == "ok";
-
-    public bool ConnectionError => ConnectionState == "error";
-
-    partial void OnConnectionStateChanged(string value)
-    {
-        OnPropertyChanged(nameof(ConnectionOk));
-        OnPropertyChanged(nameof(ConnectionError));
     }
 
     private void RequestScroll() => ScrollToEndRequested?.Invoke(this, EventArgs.Empty);
@@ -408,55 +337,7 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     private Task CopyTextAsync(string? text) => _ui.CopyToClipboardAsync(text ?? "");
 
-    [RelayCommand]
-    private async Task SettingsAsync()
-    {
-        try
-        {
-            var settings = await AgentSettings.LoadAsync(SettingsPath);
-            var projects = await ProjectStore.LoadAsync(ProjectsPath);
-            var servers = await McpConfigStore.LoadAsync(AppPaths.McpConfigPath, AppPaths.ProjectMcpConfigPath(_project));
-            if (!await _ui.ShowSettingsAsync(settings.Validate(), projects, _tools.Names, LoadModelsFromAsync, servers, SaveMcpAsync)) return;
-
-            // The saved file is the source of truth again, so the live runtime is rebuilt instead of asking
-            // the user to restart: the old client kept talking to the previous address after a save.
-            var updated = (await AgentSettings.LoadAsync(SettingsPath)).Validate(out var endpointWarning);
-            var endpointChanged = !string.Equals(updated.OllamaEndpoint, _settings.OllamaEndpoint, StringComparison.OrdinalIgnoreCase);
-            _settings = updated;
-            _configuredModel = updated.Model;
-            if (endpointChanged) CreateRuntime(_project);
-            else UpdateToolsList();
-            await LoadModelsAsync();
-            await ConnectMcpServersAsync();
-
-            var notice = endpointWarning is not null
-                ? $"Адрес Ollama не принят: {endpointWarning} Подключено к {OllamaEndpoint}."
-                : endpointChanged ? $"Настройки сохранены, соединение пересоздано ({OllamaEndpoint})." : "Настройки сохранены.";
-            await AddMessageAsync(new(MessageRole.Assistant, notice, DateTimeOffset.Now));
-        }
-        catch (Exception ex)
-        {
-            _logger.Error("Settings dialog failed", ex, "ui");
-            await AddMessageAsync(new(MessageRole.Tool, $"Ошибка настроек: {ex.Message}", DateTimeOffset.Now));
-        }
-    }
-
-    /// <summary>
-    /// Loads models from the address currently typed in the settings dialog. The dialog cannot reuse the
-    /// live client for this, because that client still points at the previous endpoint - and when that one
-    /// is already down, its empty model list blocks saving the new address.
-    /// </summary>
-    private async Task<IReadOnlyList<string>> LoadModelsFromAsync(string endpoint)
-    {
-        if (!OllamaAddress.TryNormalize(endpoint, out var normalized, out var error)) throw new FormatException(error);
-        using var http = _httpClientProvider.CreateClient(new Uri(normalized), Constants.HttpResponseHeadersReadTimeout);
-        return await new OllamaClient(http, _logger).GetModelsAsync();
-    }
-
-    [RelayCommand]
-    private Task RefreshModelsAsync() => LoadModelsAsync();
-
-    private bool CanSend => !IsRunning && !string.IsNullOrWhiteSpace(Prompt);
+    private bool CanSend => !IsRunning && (!string.IsNullOrWhiteSpace(Prompt) || HasAttachments);
 
     partial void OnPromptChanged(string value) => SendCommand.NotifyCanExecuteChanged();
 

@@ -108,6 +108,8 @@
                         </StackPanel>
                     </Grid>
                     <TextBlock Text="{Binding ToolLabel}" IsVisible="{Binding HasToolName}" Foreground="#F0C477" FontSize="12" FontWeight="Bold" />
+                    <TextBlock Text="{Binding AttachmentsLabel}" IsVisible="{Binding HasAttachments}" Foreground="#F0C477" FontSize="12" />
+                    <TextBlock Text="{Binding ImagesLabel}" IsVisible="{Binding HasImages}" Foreground="#F0C477" FontSize="12" />
                     <local:MarkdownMessageControl Markdown="{Binding Content}" />
                 </StackPanel>
             </Border>
@@ -177,6 +179,27 @@
                         <ComboBox x:Name="ModelBox" ItemsSource="{Binding Models}" SelectedItem="{Binding SelectedModel}" MinHeight="36" HorizontalAlignment="Stretch" PlaceholderText="{DynamicResource Strings.NoModelsPlaceholder}" />
                         <Button Grid.Column="1" Content="↻" Command="{Binding RefreshModelsCommand}" Width="38" Height="36" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="{DynamicResource Strings.RefreshModels}" />
                     </Grid>
+                    <TextBlock Text="{Binding ModelInfoText}" TextWrapping="Wrap" FontSize="11" Foreground="#96A9C5" />
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                        <TextBlock Text="{DynamicResource Strings.RunningModelsSection}" FontSize="11" Foreground="#96A9C5" VerticalAlignment="Center" />
+                        <Button Grid.Column="1" Content="↻" Command="{Binding RefreshRunningModelsCommand}" Width="26" Height="24" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="{DynamicResource Strings.RunningModelsRefresh}" />
+                    </Grid>
+                    <TextBlock Text="{Binding RunningModelsStatus}" TextWrapping="Wrap" FontSize="11" Foreground="#8194AE" />
+                    <ItemsControl ItemsSource="{Binding RunningModels}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:RunningModelViewModel">
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6" Margin="0,2">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Name}" FontSize="11" Foreground="#C3D0E2" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding Summary}" FontSize="10" Foreground="#8194AE" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                    <Button Grid.Column="1" Content="{DynamicResource Strings.UnloadModel}" Classes="mini" Padding="6,2"
+                                            Command="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).UnloadModelCommand}"
+                                            CommandParameter="{Binding}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                 </StackPanel>
                 <ScrollViewer Grid.Row="6" VerticalScrollBarVisibility="Auto" Margin="0,4,0,4">
                     <StackPanel Spacing="8">
@@ -252,11 +275,30 @@
                 </ItemsControl>
             </ScrollViewer>
             <Border Grid.Row="2" Background="#151F30" BorderBrush="#34465D" BorderThickness="1" CornerRadius="12" Padding="14">
-                <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
+                <Grid RowDefinitions="Auto,Auto,Auto" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
                     <TextBox x:Name="PromptBox" PlaceholderText="{DynamicResource Strings.PromptPlaceholder}" AcceptsReturn="True" MinHeight="54" MaxHeight="150" Background="Transparent" BorderThickness="0" TextWrapping="Wrap" Text="{Binding Prompt, Mode=TwoWay}" />
                     <Button Grid.Column="1" Content="{DynamicResource Strings.Send}" Command="{Binding SendCommand}" Padding="16,10" Background="#19866F" BorderBrush="#31A58B" Foreground="#F4FFFC" VerticalAlignment="Top" />
                     <Button x:Name="StopButton" Grid.Column="2" Content="{DynamicResource Strings.Stop}" Command="{Binding StopCommand}" Padding="16,10" VerticalAlignment="Top" />
                     <StackPanel Grid.Row="1" Grid.ColumnSpan="3" Orientation="Horizontal" Spacing="8" Margin="0,10,0,0">
+                        <Button Classes="mini" Content="{DynamicResource Strings.AttachImage}" Command="{Binding AttachImagesCommand}" ToolTip.Tip="{DynamicResource Strings.AttachImageTip}" />
+                        <Button Classes="mini" Content="{DynamicResource Strings.AttachFile}" Command="{Binding AttachFilesCommand}" ToolTip.Tip="{DynamicResource Strings.AttachFileTip}" />
+                        <ItemsControl ItemsSource="{Binding Attachments}" IsVisible="{Binding HasAttachments}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="4" /></ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:AttachmentChipViewModel">
+                                    <Border Background="#1A2A40" BorderBrush="#2B4A6B" BorderThickness="1" CornerRadius="4" Padding="6,2">
+                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                            <TextBlock Text="{Binding Name}" FontSize="11" Foreground="#C3D0E2" VerticalAlignment="Center" />
+                                            <Button Classes="mini" Content="×" Padding="2,0" Command="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).RemoveAttachmentCommand}" CommandParameter="{Binding}" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                    <StackPanel Grid.Row="2" Grid.ColumnSpan="3" Orientation="Horizontal" Spacing="8" Margin="0,6,0,0">
                         <TextBlock Text="{DynamicResource Strings.SendHint}" Foreground="#96A9C5" FontSize="11" />
                         <TextBlock Text="{DynamicResource Strings.ToolsEnabled}" Foreground="#83E0BF" FontSize="11" />
                     </StackPanel>

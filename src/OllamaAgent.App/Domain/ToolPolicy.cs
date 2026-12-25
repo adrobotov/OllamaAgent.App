@@ -35,6 +35,46 @@ public sealed record ToolPolicy(
     public IReadOnlyList<string> ConfirmationRequiredTools { get; init; } = ConfirmationRequiredTools ?? ["filesystem_write", "file_write", "build", "command", "terminal", "git_add", "git_commit", "git_push", "git_reset", "git_checkout", "project_test"];
     public IReadOnlyList<string> EnabledTools { get; init; } = EnabledTools ?? ["filesystem", "filesystem_write", "filesystem_mkdir", "file_read", "file_write", "project_analyzer", "project_docs_search", "project_test", "process", "command", "terminal", "toolchain", "build", "git_status", "git_diff", "git_log", "git_branch", "git_show", "git_add", "git_commit", "git_push", "git_reset", "git_checkout", "git", "github", "web_search"];
     public string? WorkingDirectory { get; init; }
+
+    /// <summary>
+    /// Compares the list properties by content. The generated record equality uses reference equality for
+    /// lists, so settings reloaded from disk never compared equal and every save rebuilt the runtime.
+    /// </summary>
+    public bool Equals(ToolPolicy? other)
+    {
+        if (other is null) return false;
+        if (ReferenceEquals(this, other)) return true;
+        return AllowedDirectories.SequenceEqual(other.AllowedDirectories, StringComparer.Ordinal)
+            && AllowedCommandPrefixes.SequenceEqual(other.AllowedCommandPrefixes, StringComparer.Ordinal)
+            && ConfirmationRequiredTools.SequenceEqual(other.ConfirmationRequiredTools, StringComparer.Ordinal)
+            && EnabledTools.SequenceEqual(other.EnabledTools, StringComparer.Ordinal)
+            && MaxOutputLength == other.MaxOutputLength
+            && AllowNetwork == other.AllowNetwork
+            && UnrestrictedTools == other.UnrestrictedTools
+            && string.Equals(WebSearchUrl, other.WebSearchUrl, StringComparison.Ordinal)
+            && RequireApprovalForMcp == other.RequireApprovalForMcp
+            && AllowRemoteMcp == other.AllowRemoteMcp
+            && McpToolTimeoutSeconds == other.McpToolTimeoutSeconds
+            && string.Equals(WorkingDirectory, other.WorkingDirectory, StringComparison.Ordinal);
+    }
+
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        foreach (var value in AllowedDirectories) hash.Add(value, StringComparer.Ordinal);
+        foreach (var value in AllowedCommandPrefixes) hash.Add(value, StringComparer.Ordinal);
+        foreach (var value in ConfirmationRequiredTools) hash.Add(value, StringComparer.Ordinal);
+        foreach (var value in EnabledTools) hash.Add(value, StringComparer.Ordinal);
+        hash.Add(MaxOutputLength);
+        hash.Add(AllowNetwork);
+        hash.Add(UnrestrictedTools);
+        hash.Add(WebSearchUrl, StringComparer.Ordinal);
+        hash.Add(RequireApprovalForMcp);
+        hash.Add(AllowRemoteMcp);
+        hash.Add(McpToolTimeoutSeconds);
+        hash.Add(WorkingDirectory, StringComparer.Ordinal);
+        return hash.ToHashCode();
+    }
 }
 
 public interface IToolApproval

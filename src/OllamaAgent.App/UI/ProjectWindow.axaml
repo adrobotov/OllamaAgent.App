@@ -4,23 +4,23 @@
         x:Class="OllamaAgent.App.ProjectWindow"
         x:DataType="vm:ProjectViewModel"
         x:CompileBindings="True"
-        Title="Новый проект"
+        Title="{DynamicResource Strings.ProjectWindowTitle}"
         Width="520" Height="220"
         VerticalAlignment="Stretch"
         WindowStartupLocation="CenterOwner">
   <StackPanel Spacing="10" Margin="20">
-    <TextBlock Text="Название"/>
-    <TextBox x:Name="NameBox" Text="{Binding Name}" PlaceholderText="Название проекта"/>
+    <TextBlock Text="{DynamicResource Strings.ProjectNameLabel}"/>
+    <TextBox x:Name="NameBox" Text="{Binding Name}" PlaceholderText="{DynamicResource Strings.ProjectNamePlaceholder}"/>
 
-    <TextBlock Text="Рабочая папка"/>
+    <TextBlock Text="{DynamicResource Strings.ProjectPathLabel}"/>
     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
-      <TextBox x:Name="PathBox" Text="{Binding Path}" PlaceholderText="Рабочая папка"/>
+      <TextBox x:Name="PathBox" Text="{Binding Path}" PlaceholderText="{DynamicResource Strings.ProjectPathPlaceholder}"/>
       <Button x:Name="BrowseButton" Content="…" Width="36" Grid.Column="1"
               HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
               VerticalAlignment="Stretch"/>
     </Grid>
 
     <TextBlock x:Name="StatusText" Text="{Binding Status}" TextWrapping="Wrap"/>
-    <Button x:Name="CreateButton" Content="Создать" HorizontalAlignment="Right"/>
+    <Button x:Name="CreateButton" Content="{DynamicResource Strings.ProjectCreate}" HorizontalAlignment="Right"/>
   </StackPanel>
 </Window>

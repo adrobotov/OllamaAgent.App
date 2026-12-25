@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Threading;
+using OllamaAgent.App.UI;
 using OllamaAgent.App.UI.ViewModels;
 
 namespace OllamaAgent.App;
@@ -19,10 +20,21 @@ public sealed partial class WorkflowWindow : Window
     /// <summary>Sets the title and the entry details. Call before showing the window.</summary>
     public void Initialize(WorkflowEntry entry)
     {
-        Title = $"Workflow · {entry.Name}";
+        Title = UiText.Format("Strings.WorkflowWindowTitle", "Workflow · {0}", entry.Name);
         var details = entry.Details ?? entry.Summary ?? entry.Status.ToString();
-        var duration = entry.FinishedAt is { } finished ? $"{(finished - entry.StartedAt).TotalSeconds:F1} с" : "выполняется";
-        StatusText.Text = $"Статус: {entry.Status} · Длительность: {duration}";
+        var duration = entry.FinishedAt is { } finished
+            ? UiText.Format("Strings.WorkflowDurationFormat", "{0:F1} с", (finished - entry.StartedAt).TotalSeconds)
+            : UiText.Get("Strings.WorkflowRunning", "выполняется");
+        var status = entry.Status switch
+        {
+            ToolExecutionStatus.Started => UiText.Get("Strings.WorkflowStatusStarted", "started"),
+            ToolExecutionStatus.AwaitingApproval => UiText.Get("Strings.WorkflowStatusAwaitingApproval", "awaiting approval"),
+            ToolExecutionStatus.Completed => UiText.Get("Strings.WorkflowStatusCompleted", "completed"),
+            ToolExecutionStatus.Failed => UiText.Get("Strings.WorkflowStatusFailed", "failed"),
+            ToolExecutionStatus.Cancelled => UiText.Get("Strings.WorkflowStatusCancelled", "cancelled"),
+            _ => entry.Status.ToString()
+        };
+        StatusText.Text = UiText.Format("Strings.WorkflowStatusFormat", "Статус: {0} · Длительность: {1}", status, duration);
         DetailsText.Text = details;
         CloseButton.Click += (_, _) => Close();
     }

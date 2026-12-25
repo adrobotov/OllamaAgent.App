@@ -10,7 +10,7 @@ namespace OllamaAgent.App;
 
 /// <param name="readIdleTimeout">Maximum gap between bytes of a response body; defaults to <see cref="Constants.HttpReadDataTimeout"/>.</param>
 /// <param name="headersReadTimeout">Maximum time to wait for response headers; defaults to <see cref="Constants.HttpResponseHeadersReadTimeout"/>.</param>
-public sealed class OllamaClient(HttpClient httpClient, IAppLogger? logger = null, TimeSpan? readIdleTimeout = null, TimeSpan? headersReadTimeout = null) : IOllamaClient
+public sealed partial class OllamaClient(HttpClient httpClient, IAppLogger? logger = null, TimeSpan? readIdleTimeout = null, TimeSpan? headersReadTimeout = null) : IOllamaClient
 {
     private static readonly JsonSerializerOptions RequestJsonOptions = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     private static readonly JsonSerializerOptions ResponseJsonOptions = new(JsonSerializerDefaults.Web);
@@ -42,10 +42,90 @@ public sealed class OllamaClient(HttpClient httpClient, IAppLogger? logger = nul
         }
     }
 
+    public async Task<ModelDetails> GetModelInfoAsync(string model, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var info = await SendWithRetryAsync(async () =>
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Post, "api/show")
+                {
+                    Content = JsonContent.Create(new ShowRequest(model), options: RequestJsonOptions)
+                };
+                using var response = await SendAsync(request, HttpCompletionOption.ResponseContentRead, cancellationToken);
+                await EnsureSuccessAsync(response, cancellationToken);
+                await using var stream = await ReadBodyStreamAsync(response.Content, cancellationToken);
+                var result = await JsonSerializer.DeserializeAsync<ModelShowResponse>(stream, ResponseJsonOptions, cancellationToken);
+                return ToModelDetails(model, result);
+            }, cancellationToken);
+            logger?.Info($"Loaded model info for {model}", "ollama");
+            return info;
+        }
+        catch (Exception ex)
+        {
+            logger?.Error($"Failed to load model info for {model}", ex, "ollama");
+            throw;
+        }
+    }
+
+    public async Task<IReadOnlyList<RunningModel>> GetRunningModelsAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var models = await SendWithRetryAsync(async () =>
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, "api/ps");
+                using var response = await SendAsync(request, HttpCompletionOption.ResponseContentRead, cancellationToken);
+                await EnsureSuccessAsync(response, cancellationToken);
+                await using var stream = await ReadBodyStreamAsync(response.Content, cancellationToken);
+                var result = await JsonSerializer.DeserializeAsync<RunningModelsResponse>(stream, ResponseJsonOptions, cancellationToken);
+                return (IReadOnlyList<RunningModel>)(result?.Models?
+                    .Where(model => !string.IsNullOrWhiteSpace(model.Name ?? model.Model))
+                    .Select(model => new RunningModel(
+                        model.Name ?? model.Model!,
+                        model.Size,
+                        model.SizeVram,
+                        ParseTimestamp(model.ExpiresAt)))
+                    .ToArray() ?? []);
+            }, cancellationToken);
+            logger?.Info($"Loaded {models.Count} running Ollama models", "ollama");
+            return models;
+        }
+        catch (Exception ex)
+        {
+            logger?.Error("Failed to load running Ollama models", ex, "ollama");
+            throw;
+        }
+    }
+
+    /// <summary>Asks Ollama to release the model from memory immediately (<c>keep_alive: 0</c>).</summary>
+    public async Task UnloadModelAsync(string model, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await SendWithRetryAsync(async () =>
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Post, "api/generate")
+                {
+                    Content = JsonContent.Create(new UnloadRequest(model), options: RequestJsonOptions)
+                };
+                using var response = await SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+                await EnsureSuccessAsync(response, cancellationToken);
+                return true;
+            }, cancellationToken);
+            logger?.Info($"Unloaded Ollama model {model}", "ollama");
+        }
+        catch (Exception ex)
+        {
+            logger?.Error($"Failed to unload model {model}", ex, "ollama");
+            throw;
+        }
+    }
+
     public async Task<string> ChatAsync(string model, IReadOnlyList<ChatMessage> messages, CancellationToken cancellationToken = default)
         => (await ChatTurnAsync(model, messages, [], cancellationToken)).Content;
 
-    public async Task<ChatTurn> ChatTurnAsync(string model, IReadOnlyList<ChatMessage> messages, IReadOnlyList<ToolDefinition> tools, CancellationToken cancellationToken = default, Action<string>? onContent = null)
+    public async Task<ChatTurn> ChatTurnAsync(string model, IReadOnlyList<ChatMessage> messages, IReadOnlyList<ToolDefinition> tools, CancellationToken cancellationToken = default, Action<string>? onContent = null, GenerationOptions? options = null)
     {
         logger?.Info($"Chat request model={model} messages={messages.Count} tools={tools.Count}", "ollama");
         // A streaming answer cannot be replayed: once a token has reached the caller, retrying the request
@@ -58,7 +138,13 @@ public sealed class OllamaClient(HttpClient httpClient, IAppLogger? logger = nul
             return await SendWithRetryAsync(async () =>
             {
                 emittedContent = false;
-                var request = new ChatRequest(model, messages.Select(ToOllamaMessage).ToArray(), true, tools.Count == 0 ? null : tools.ToArray());
+                var request = new ChatRequest(
+                    model,
+                    messages.Select(ToOllamaMessage).ToArray(),
+                    true,
+                    tools.Count == 0 ? null : tools.ToArray(),
+                    BuildOptions(options),
+                    BuildKeepAlive(options?.KeepAlive));
                 using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "api/chat") { Content = JsonContent.Create(request, options: RequestJsonOptions) };
                 using var response = await SendAsync(httpRequest, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
                 await EnsureSuccessAsync(response, cancellationToken);
@@ -147,35 +233,4 @@ public sealed class OllamaClient(HttpClient httpClient, IAppLogger? logger = nul
     private static bool IsTransient(HttpRequestException exception)
         => exception.StatusCode is null or HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests
             || (exception.StatusCode >= HttpStatusCode.InternalServerError && exception.StatusCode <= HttpStatusCode.HttpVersionNotSupported);
-
-    private static OllamaMessage ToOllamaMessage(ChatMessage message) => new(
-        message.Role switch { MessageRole.User => "user", MessageRole.Tool => "tool", MessageRole.System => "system", _ => "assistant" },
-        message.Content,
-        message.ToolName,
-        message.ToolCalls?.Select(call => new OllamaToolCall(call.Id, new OllamaFunction(call.Name, ParseArguments(call.Arguments)))).ToArray());
-
-    private static JsonElement ParseArguments(string arguments)
-    {
-        try
-        {
-            using var document = JsonDocument.Parse(arguments);
-            return document.RootElement.Clone();
-        }
-        catch (JsonException)
-        {
-            using var fallback = JsonDocument.Parse("{}");
-            return fallback.RootElement.Clone();
-        }
-    }
-
-    private sealed record ChatRequest(
-        [property: JsonPropertyName("model")] string Model,
-        [property: JsonPropertyName("messages")] OllamaMessage[] Messages,
-        [property: JsonPropertyName("stream")] bool Stream,
-        [property: JsonPropertyName("tools")] ToolDefinition[]? Tools);
-    private sealed record OllamaMessage([property: JsonPropertyName("role")] string Role, [property: JsonPropertyName("content")] string Content, [property: JsonPropertyName("tool_name")] string? ToolName = null, [property: JsonPropertyName("tool_calls")] OllamaToolCall[]? ToolCalls = null);
-    private sealed record OllamaToolCall([property: JsonPropertyName("id")] string? Id, [property: JsonPropertyName("function")] OllamaFunction? Function);
-    private sealed record OllamaFunction([property: JsonPropertyName("name")] string? Name, [property: JsonPropertyName("arguments")] JsonElement Arguments);
-    private sealed record ModelTagsResponse([property: JsonPropertyName("models")] ModelInfo[]? Models);
-    private sealed record ModelInfo([property: JsonPropertyName("name")] string Name);
 }

@@ -23,6 +23,35 @@
     <x:String x:Key="Strings.SectionModel">МОДЕЛЬ</x:String>
     <x:String x:Key="Strings.NoModelsPlaceholder">Нет моделей</x:String>
     <x:String x:Key="Strings.RefreshModels">Обновить список моделей</x:String>
+    <x:String x:Key="Strings.RunningModelsSection">ЗАГРУЖЕННЫЕ МОДЕЛИ</x:String>
+    <x:String x:Key="Strings.RunningModelsRefresh">Обновить список загруженных моделей</x:String>
+    <x:String x:Key="Strings.RunningModelsEmpty">Загруженных моделей нет</x:String>
+    <x:String x:Key="Strings.RunningModelsCount">Загружено моделей: {0}</x:String>
+    <x:String x:Key="Strings.RunningModelsFailed">Не удалось получить список загруженных моделей</x:String>
+    <x:String x:Key="Strings.UnloadModel">Выгрузить</x:String>
+    <x:String x:Key="Strings.UnloadModelFailed">Не удалось выгрузить модель {0}: {1}</x:String>
+    <x:String x:Key="Strings.ModelInfoContext">контекст {0}</x:String>
+    <x:String x:Key="Strings.ModelInfoQuantization">квантование {0}</x:String>
+    <x:String x:Key="Strings.ModelInfoParameters">параметры {0}</x:String>
+    <x:String x:Key="Strings.ModelInfoCapabilities">возможности: {0}</x:String>
+    <x:String x:Key="Strings.ModelInfoUnknown">Нет информации о модели</x:String>
+    <x:String x:Key="Strings.ModelInfoFailed">Информация о модели недоступна: {0}</x:String>
+    <x:String x:Key="Strings.RunningModelVram">VRAM {0}</x:String>
+    <x:String x:Key="Strings.RunningModelUntil">до {0:HH:mm}</x:String>
+    <x:String x:Key="Strings.AttachImage">Изображение</x:String>
+    <x:String x:Key="Strings.AttachImageTip">Прикрепить изображение (vision-модель)</x:String>
+    <x:String x:Key="Strings.AttachFile">Файл</x:String>
+    <x:String x:Key="Strings.AttachFileTip">Прикрепить текстовый файл</x:String>
+    <x:String x:Key="Strings.AttachmentTooLarge">Файл «{0}» слишком большой: {1} байт (лимит {2}).</x:String>
+    <x:String x:Key="Strings.TooManyImages">Слишком много изображений (лимит {0}).</x:String>
+    <x:String x:Key="Strings.TooManyAttachments">Слишком много вложений (лимит {0}).</x:String>
+    <x:String x:Key="Strings.ImagesTotalTooLarge">Суммарный размер изображений превышает {0} байт.</x:String>
+    <x:String x:Key="Strings.AttachmentsTotalTooLarge">Суммарный размер вложений превышает {0} байт.</x:String>
+    <x:String x:Key="Strings.AttachmentReadFailed">Не удалось прочитать файл «{0}»: {1}</x:String>
+    <x:String x:Key="Strings.AttachmentsLabelFormat">Вложения: {0}</x:String>
+    <x:String x:Key="Strings.ImagesAttachedFormat">Изображений: {0}</x:String>
+    <x:String x:Key="Strings.ContextTokensFormat">контекст {0}/{1} ток.</x:String>
+    <x:String x:Key="Strings.ContextNearLimitWarning">Внимание: контекст почти заполнен ({0}/{1} ток.).</x:String>
 
     <x:String x:Key="Strings.SectionTools">ИНСТРУМЕНТЫ</x:String>
     <x:String x:Key="Strings.SectionSkills">НАВЫКИ</x:String>
@@ -60,4 +89,166 @@
     <x:String x:Key="Strings.Retry">Повторить</x:String>
     <x:String x:Key="Strings.CancelTool">Отменить</x:String>
     <x:String x:Key="Strings.StreamingLabel">OLLAMA · поток</x:String>
+
+    <!-- Product / connection / run states -->
+    <x:String x:Key="Strings.ProductVersion">Версия {0}</x:String>
+    <x:String x:Key="Strings.ConnectionChecking">● проверка...</x:String>
+    <x:String x:Key="Strings.StatusReady">Готово</x:String>
+    <x:String x:Key="Strings.ConversationRestoreFailed">Не удалось восстановить разговор: {0}</x:String>
+    <x:String x:Key="Strings.WelcomeMessage">Здравствуйте! Я локальный агент Ollama. Подключён к вашим инструментам: файлы, команды, поиск, репозиторий, календарь. Спросите что-нибудь или выберите навык.</x:String>
+    <x:String x:Key="Strings.EndpointRejected">Сохранённый адрес Ollama не принят ({0}). Используется адрес по умолчанию: {1}.</x:String>
+    <x:String x:Key="Strings.ConversationSaveFailed">Не удалось сохранить разговор: {0}</x:String>
+
+    <!-- Agent run states -->
+    <x:String x:Key="Strings.GenerationStopped">Генерация остановлена.</x:String>
+    <x:String x:Key="Strings.AgentError">Ошибка агента: {0}</x:String>
+    <x:String x:Key="Strings.RunningFormat">Выполняется · {0:F1} с</x:String>
+    <x:String x:Key="Strings.RunCompletedFormat">Завершено · {0:F1} с · {1} ток. · {2:F1} ток/с</x:String>
+    <x:String x:Key="Strings.RunCompletedShort">Завершено · {0:F1} с</x:String>
+    <x:String x:Key="Strings.RunRunningFormat">Выполняется · {0:F1} с · {1} ток. · {2:F1} ток/с</x:String>
+    <x:String x:Key="Strings.RunCompletedTokensFormat">Завершено · {0} ток. · {1:F1} ток/с</x:String>
+    <x:String x:Key="Strings.StateConnecting">● Подключение</x:String>
+    <x:String x:Key="Strings.StateGenerating">● Генерация</x:String>
+    <x:String x:Key="Strings.StateExecutingTool">● Выполнение инструмента</x:String>
+    <x:String x:Key="Strings.StateCompleted">● Завершено</x:String>
+    <x:String x:Key="Strings.StateFailed">● Ошибка</x:String>
+    <x:String x:Key="Strings.StateDurationFormat">{0} · {1:F1} с</x:String>
+
+    <!-- Connection / model list -->
+    <x:String x:Key="Strings.ModelsLoaded">● подключено · {0} моделей</x:String>
+    <x:String x:Key="Strings.ModelsEmpty">● подключено · модели не найдены</x:String>
+    <x:String x:Key="Strings.OllamaUnavailable">● Ollama недоступен · {0}</x:String>
+
+    <!-- Update -->
+    <x:String x:Key="Strings.UpdateAvailable">Доступна версия {0} — установлена {1}</x:String>
+
+    <!-- Settings flow (MainViewModel) -->
+    <x:String x:Key="Strings.SettingsSavedReconnected">Настройки сохранены, соединение пересоздано ({0}).</x:String>
+    <x:String x:Key="Strings.SettingsSaved">Настройки сохранены.</x:String>
+    <x:String x:Key="Strings.SettingsError">Ошибка настроек: {0}</x:String>
+
+    <!-- Projects -->
+    <x:String x:Key="Strings.ProjectsLoadFailed">Не удалось загрузить проекты: {0}</x:String>
+    <x:String x:Key="Strings.ProjectCreateFailed">Не удалось создать проект: {0}</x:String>
+    <x:String x:Key="Strings.ProjectDeleteSingle">Нельзя удалить единственный проект.</x:String>
+    <x:String x:Key="Strings.ProjectDeleted">Проект «{0}» удалён.</x:String>
+    <x:String x:Key="Strings.ProjectDeleteFailed">Не удалось удалить проект: {0}</x:String>
+    <x:String x:Key="Strings.ProjectReady">Проект «{0}» готов.</x:String>
+
+    <!-- Conversations -->
+    <x:String x:Key="Strings.ConversationsLoadFailed">Не удалось загрузить список разговоров: {0}</x:String>
+    <x:String x:Key="Strings.ConversationOpenFailed">Не удалось открыть разговор: {0}</x:String>
+    <x:String x:Key="Strings.NewConversationReady">Новый диалог готов.</x:String>
+    <x:String x:Key="Strings.ConversationCreateFailed">Не удалось создать диалог: {0}</x:String>
+    <x:String x:Key="Strings.ConversationRenameFailed">Не удалось переименовать: {0}</x:String>
+    <x:String x:Key="Strings.ConversationDeleted">Разговор удалён. Новый диалог готов.</x:String>
+    <x:String x:Key="Strings.ConversationDeleteFailed">Не удалось удалить: {0}</x:String>
+    <x:String x:Key="Strings.ConversationExported">Разговор экспортирован</x:String>
+    <x:String x:Key="Strings.ConversationExportFailed">Не удалось экспортировать: {0}</x:String>
+    <x:String x:Key="Strings.ConversationImported">Разговор импортирован</x:String>
+    <x:String x:Key="Strings.ConversationImportFailed">Не удалось импортировать: {0}</x:String>
+
+    <!-- Settings view model -->
+    <x:String x:Key="Strings.SettingsLoadingModels">Загружаю модели с {0}…</x:String>
+    <x:String x:Key="Strings.SettingsNoModels">Сервер {0} не вернул доступных моделей.</x:String>
+    <x:String x:Key="Strings.SettingsModelsCount">Моделей на {0}: {1}.</x:String>
+    <x:String x:Key="Strings.SettingsModelsError">Не удалось получить список моделей с {0}: {1}. Модель можно указать вручную.</x:String>
+    <x:String x:Key="Strings.SettingsEndpointError">Не удалось определить адрес Ollama.</x:String>
+    <x:String x:Key="Strings.SettingsValidation">Укажите модель, тайм-аут от 1 до 3600, историю от 2 до 1000 и проект по умолчанию.</x:String>
+    <x:String x:Key="Strings.SettingsMcpError">MCP-сервер «{0}»: {1}</x:String>
+    <x:String x:Key="Strings.SettingsSaveFailed">Не удалось сохранить настройки: {0}</x:String>
+
+    <!-- Message roles / tool card -->
+    <x:String x:Key="Strings.RoleUser">ВЫ</x:String>
+    <x:String x:Key="Strings.RoleTool">ИНСТРУМЕНТ</x:String>
+    <x:String x:Key="Strings.RoleSystem">СИСТЕМА</x:String>
+    <x:String x:Key="Strings.RoleAssistant">OLLAMA</x:String>
+    <x:String x:Key="Strings.ToolLabelFormat">РЕЗУЛЬТАТ: {0}</x:String>
+    <x:String x:Key="Strings.ToolDurationFormat"> · {0:F1} с</x:String>
+    <x:String x:Key="Strings.ToolStarted">Ожидание результата...</x:String>
+    <x:String x:Key="Strings.ToolAwaitingApproval">Ожидание подтверждения пользователя...</x:String>
+    <x:String x:Key="Strings.ToolCompleted">Завершено{0}</x:String>
+    <x:String x:Key="Strings.ToolFailed">Ошибка{0}</x:String>
+    <x:String x:Key="Strings.ToolCancelled">Отменено{0}</x:String>
+
+    <!-- Skills -->
+    <x:String x:Key="Strings.SkillSourceProject">проект</x:String>
+    <x:String x:Key="Strings.SkillSourceGlobal">глобально</x:String>
+
+    <!-- Workflow -->
+    <x:String x:Key="Strings.WorkflowStatusStarted">запущен</x:String>
+    <x:String x:Key="Strings.WorkflowStatusAwaitingApproval">ожидает подтверждения</x:String>
+    <x:String x:Key="Strings.WorkflowStatusCompleted">завершён</x:String>
+    <x:String x:Key="Strings.WorkflowStatusFailed">ошибка</x:String>
+    <x:String x:Key="Strings.WorkflowStatusCancelled">отменён</x:String>
+    <x:String x:Key="Strings.WorkflowItemFormat">{0} · {1}
+{2}</x:String>
+    <x:String x:Key="Strings.WorkflowWindowTitle">Workflow · {0}</x:String>
+    <x:String x:Key="Strings.WorkflowClose">Закрыть</x:String>
+    <x:String x:Key="Strings.WorkflowDurationFormat">{0:F1} с</x:String>
+    <x:String x:Key="Strings.WorkflowRunning">выполняется</x:String>
+    <x:String x:Key="Strings.WorkflowStatusFormat">Статус: {0} · Длительность: {1}</x:String>
+
+    <!-- Project window -->
+    <x:String x:Key="Strings.ProjectWindowTitle">Новый проект</x:String>
+    <x:String x:Key="Strings.ProjectNameLabel">Название</x:String>
+    <x:String x:Key="Strings.ProjectNamePlaceholder">Название проекта</x:String>
+    <x:String x:Key="Strings.ProjectPathLabel">Рабочая папка</x:String>
+    <x:String x:Key="Strings.ProjectPathPlaceholder">Рабочая папка</x:String>
+    <x:String x:Key="Strings.ProjectCreate">Создать</x:String>
+    <x:String x:Key="Strings.ProjectBrowseFolder">Выберите рабочую папку</x:String>
+
+    <!-- Prompt window -->
+    <x:String x:Key="Strings.PromptWindowTitle">Ввод</x:String>
+
+    <!-- Tool approval window -->
+    <x:String x:Key="Strings.ToolApprovalTitle">Подтверждение операции</x:String>
+    <x:String x:Key="Strings.ToolApprovalReject">Отклонить</x:String>
+    <x:String x:Key="Strings.ToolApprovalAllowOnce">Разрешить один раз</x:String>
+    <x:String x:Key="Strings.ToolApprovalAlwaysAllow">Всегда разрешать</x:String>
+    <x:String x:Key="Strings.ToolApprovalToolName">Инструмент запрашивает выполнение: {0}</x:String>
+    <x:String x:Key="Strings.ToolApprovalHintGit">Проверьте репозиторий и изменяемые данные перед подтверждением.</x:String>
+    <x:String x:Key="Strings.ToolApprovalHintDefault">Проверьте аргументы перед подтверждением.</x:String>
+
+    <!-- Plan approval window -->
+    <x:String x:Key="Strings.PlanApprovalTitle">Подтверждение плана</x:String>
+    <x:String x:Key="Strings.PlanApprovalIntro">Модель подготовила последовательность действий:</x:String>
+    <x:String x:Key="Strings.PlanApprovalReject">Отклонить</x:String>
+    <x:String x:Key="Strings.PlanApprovalAllow">Выполнить план</x:String>
+
+    <!-- Settings window -->
+    <x:String x:Key="Strings.SettingsWindowTitle">Настройки</x:String>
+    <x:String x:Key="Strings.SettingsCancel">Отменить</x:String>
+    <x:String x:Key="Strings.SettingsSave">Сохранить</x:String>
+    <x:String x:Key="Strings.SettingsEndpoint">Адрес Ollama</x:String>
+    <x:String x:Key="Strings.SettingsModel">Модель</x:String>
+    <x:String x:Key="Strings.SettingsRefreshModelsTip">Модели подтягиваются с адреса Ollama при фокусе. Если список не обновился, обновите его вручную.</x:String>
+    <x:String x:Key="Strings.SettingsTimeout">Тайм-аут команд (секунды)</x:String>
+    <x:String x:Key="Strings.SettingsDefaultProject">Проект по умолчанию</x:String>
+    <x:String x:Key="Strings.SettingsHistory">Максимальное количество сообщений в истории</x:String>
+    <x:String x:Key="Strings.SettingsUnrestricted">Разрешить все инструменты без подтверждений</x:String>
+    <x:String x:Key="Strings.SettingsUnrestrictedWarning">Внимание: модель сможет выполнять команды и изменять файлы без запроса подтверждения.</x:String>
+    <x:String x:Key="Strings.SettingsAllowNetwork">Разрешить сетевые инструменты</x:String>
+    <x:String x:Key="Strings.SettingsCommandPrefixes">Разрешённые команды (через запятую)</x:String>
+    <x:String x:Key="Strings.SettingsCommandPrefixesHint">Пусто = разрешены только git, dotnet, ollama, ls, dir, type, get-date, get-location, select-string, find, where, sort, measure, gh, glab</x:String>
+    <x:String x:Key="Strings.SettingsGenerationSection">ПАРАМЕТРЫ ГЕНЕРАЦИИ</x:String>
+    <x:String x:Key="Strings.SettingsTemperature">Temperature (0–2)</x:String>
+    <x:String x:Key="Strings.SettingsTopP">Top P (0–1)</x:String>
+    <x:String x:Key="Strings.SettingsNumContext">Размер контекста (num_ctx)</x:String>
+    <x:String x:Key="Strings.SettingsNumPredict">Максимум токенов ответа (num_predict)</x:String>
+    <x:String x:Key="Strings.SettingsSeed">Seed</x:String>
+    <x:String x:Key="Strings.SettingsSystemPrompt">Системный промпт</x:String>
+    <x:String x:Key="Strings.SettingsKeepAlive">Время удержания модели (keep_alive)</x:String>
+    <x:String x:Key="Strings.SettingsKeepAliveHint">0 — выгрузить модель сразу после ответа, -1 — держать в памяти бесконечно, пусто — значение Ollama по умолчанию (5m). Примеры: 5m, 1h, 30s, 300.</x:String>
+    <x:String x:Key="Strings.SettingsResetGeneration">Сбросить параметры генерации</x:String>
+    <x:String x:Key="Strings.SettingsTemperatureError">Temperature должна быть числом от 0 до 2 или пустой.</x:String>
+    <x:String x:Key="Strings.SettingsTopPError">Top P должна быть числом от 0 до 1 или пустой.</x:String>
+    <x:String x:Key="Strings.SettingsNumContextError">Размер контекста должен быть целым от 128 до 131072 или пустым.</x:String>
+    <x:String x:Key="Strings.SettingsNumPredictError">num_predict должен быть целым от 1 до 131072, -1 (без ограничения) или пустым.</x:String>
+    <x:String x:Key="Strings.SettingsSeedError">Seed должен быть целым числом не меньше 0 или пустым.</x:String>
+    <x:String x:Key="Strings.SettingsKeepAliveError">keep_alive: укажите целое число секунд, длительность (5m, 1h, 30s) или оставьте пустым.</x:String>
+    <x:String x:Key="Strings.SettingsAvailableTools">Доступные инструменты</x:String>
+
+    <!-- Initialization -->
+    <x:String x:Key="Strings.InitializationError">Ошибка инициализации: {0}</x:String>
 </ResourceDictionary>

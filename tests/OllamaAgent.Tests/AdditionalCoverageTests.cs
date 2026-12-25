@@ -146,8 +146,10 @@ public sealed class AdditionalCoverageTests
         Assert.Equal("", arg);
         Assert.Null(err);
 
+        // The legacy {"argument": "..."} wrapper is no longer unwrapped: the payload is passed through
+        // unchanged so the tool can read typed properties from it.
         Assert.True(ToolArgumentParser.TryGetArgument("{\"argument\":\"value\"}", out arg, out err));
-        Assert.Equal("value", arg);
+        Assert.Equal("{\"argument\":\"value\"}", arg);
 
         Assert.True(ToolArgumentParser.TryGetArgument("\"string\"", out arg, out err));
         Assert.Equal("string", arg);
@@ -159,7 +161,7 @@ public sealed class AdditionalCoverageTests
     [Fact]
     public void ToolArgumentParser_GetDisplayArgument()
     {
-        Assert.Equal("value", ToolArgumentParser.GetDisplayArgument("{\"argument\":\"value\"}"));
+        Assert.Equal("{\"argument\":\"value\"}", ToolArgumentParser.GetDisplayArgument("{\"argument\":\"value\"}"));
         Assert.Equal("{invalid", ToolArgumentParser.GetDisplayArgument("{invalid"));
     }
 

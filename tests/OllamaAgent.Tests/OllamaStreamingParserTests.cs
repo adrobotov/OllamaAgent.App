@@ -10,7 +10,7 @@ public sealed class OllamaStreamingParserTests
     {
         await using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(
             "{\"message\":{\"content\":\"hello\"}}\n" +
-            "{\"message\":{\"tool_calls\":[{\"id\":\"call-1\",\"function\":{\"name\":\"filesystem\",\"arguments\":{\"argument\":\".\"}}}]}}\n" +
+            "{\"message\":{\"tool_calls\":[{\"id\":\"call-1\",\"function\":{\"name\":\"filesystem\",\"arguments\":{\"path\":\".\"}}}]}}\n" +
             "{\"done\":true}\n"));
 
         var turn = await OllamaStreamingParser.ParseAsync(stream);

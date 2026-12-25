@@ -105,6 +105,97 @@ public sealed class ViewModelTests
     }
 
     [Fact]
+    public void SettingsViewModel_InitialisesGenerationFieldsFromSettings()
+    {
+        var settings = new AgentSettings
+        {
+            Model = "model",
+            Temperature = 0.7,
+            TopP = 0.9,
+            NumContext = 8192,
+            NumPredict = 256,
+            Seed = 42,
+            SystemPrompt = "Be brief.",
+            KeepAlive = "5m"
+        };
+        var vm = new SettingsViewModel(settings, "path", [], [], _ => Task.FromResult<IReadOnlyList<string>>([]));
+
+        Assert.Equal("0.7", vm.Temperature);
+        Assert.Equal("0.9", vm.TopP);
+        Assert.Equal("8192", vm.NumContext);
+        Assert.Equal("256", vm.NumPredict);
+        Assert.Equal("42", vm.Seed);
+        Assert.Equal("Be brief.", vm.SystemPrompt);
+        Assert.Equal("5m", vm.KeepAlive);
+    }
+
+    [Fact]
+    public async Task SettingsViewModel_SaveCommand_InvalidTemperature()
+    {
+        var settings = new AgentSettings { Model = "model", DefaultProjectId = "project-1" };
+        var projects = new[] { new Project("project-1", "Test", Path.GetTempPath(), DateTimeOffset.UtcNow, DateTimeOffset.UtcNow) };
+        var vm = new SettingsViewModel(settings, "save-path", projects, [], _ => Task.FromResult<IReadOnlyList<string>>([]));
+        vm.Temperature = "5";
+
+        Assert.False(await vm.SaveAsync());
+        Assert.Contains("Temperature", vm.Status);
+    }
+
+    [Fact]
+    public async Task SettingsViewModel_SaveCommand_InvalidKeepAlive()
+    {
+        var settings = new AgentSettings { Model = "model", DefaultProjectId = "project-1" };
+        var projects = new[] { new Project("project-1", "Test", Path.GetTempPath(), DateTimeOffset.UtcNow, DateTimeOffset.UtcNow) };
+        var vm = new SettingsViewModel(settings, "save-path", projects, [], _ => Task.FromResult<IReadOnlyList<string>>([]));
+        vm.KeepAlive = "soon";
+
+        Assert.False(await vm.SaveAsync());
+        Assert.Contains("keep_alive", vm.Status);
+    }
+
+    [Fact]
+    public async Task SettingsViewModel_SaveCommand_WritesGenerationSettings()
+    {
+        var root = Directory.CreateTempSubdirectory("ollama-agent-settings-generation-");
+        try
+        {
+            var savePath = Path.Combine(root.FullName, "settings.json");
+            var settings = new AgentSettings { Model = "model", DefaultProjectId = "project-1" };
+            var projects = new[] { new Project("project-1", "Test", root.FullName, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow) };
+            var vm = new SettingsViewModel(settings, savePath, projects, [], _ => Task.FromResult<IReadOnlyList<string>>([]));
+            vm.ModelBoxSelection = "model";
+            vm.Temperature = "0.4";
+            vm.NumContext = "4096";
+            vm.KeepAlive = "0";
+
+            Assert.True(await vm.SaveAsync());
+
+            var saved = await AgentSettings.LoadAsync(savePath);
+            Assert.Equal(0.4, saved.Temperature);
+            Assert.Equal(4096, saved.NumContext);
+            Assert.Equal("0", saved.KeepAlive);
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
+    public void SettingsViewModel_ResetGenerationCommand_ClearsEveryGenerationField()
+    {
+        var settings = new AgentSettings { Model = "model", Temperature = 0.7, NumContext = 4096, SystemPrompt = "Be brief.", KeepAlive = "5m" };
+        var vm = new SettingsViewModel(settings, "path", [], [], _ => Task.FromResult<IReadOnlyList<string>>([]));
+
+        vm.ResetGenerationCommand.Execute(null);
+
+        Assert.Equal("", vm.Temperature);
+        Assert.Equal("", vm.TopP);
+        Assert.Equal("", vm.NumContext);
+        Assert.Equal("", vm.NumPredict);
+        Assert.Equal("", vm.Seed);
+        Assert.Equal("", vm.SystemPrompt);
+        Assert.Equal("", vm.KeepAlive);
+    }
+
+    [Fact]
     public async Task SettingsViewModel_SaveCommand_InvalidEndpoint()
     {
         var settings = new AgentSettings { Model = "model", CommandTimeoutSeconds = 60, MaxHistoryMessages = 10, DefaultProjectId = "project-1" };

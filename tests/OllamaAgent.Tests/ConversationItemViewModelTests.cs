@@ -59,6 +59,33 @@ public sealed class ConversationItemViewModelTests
     }
 
     [Fact]
+    public void MessageViewModel_ExposesAttachmentsAndImages()
+    {
+        var message = new ChatMessage(
+            MessageRole.User, "with media", DateTimeOffset.Now,
+            Images: ["aGVsbG8=", "d29ybGQ="],
+            Attachments: [new ChatAttachment("notes.txt", "text/plain", "text")]);
+
+        var viewModel = Message(message);
+
+        Assert.True(viewModel.HasAttachments);
+        Assert.Equal("Вложения: notes.txt", viewModel.AttachmentsLabel);
+        Assert.True(viewModel.HasImages);
+        Assert.Equal("Изображений: 2", viewModel.ImagesLabel);
+    }
+
+    [Fact]
+    public void MessageViewModel_WithoutAttachments_HidesTheLabels()
+    {
+        var viewModel = Message(new ChatMessage(MessageRole.User, "plain", DateTimeOffset.Now));
+
+        Assert.False(viewModel.HasAttachments);
+        Assert.Equal("", viewModel.AttachmentsLabel);
+        Assert.False(viewModel.HasImages);
+        Assert.Equal("", viewModel.ImagesLabel);
+    }
+
+    [Fact]
     public void ToolCardViewModel_MapsLifecycleStates()
     {
         var viewModel = new ToolCardViewModel(new ToolExecutionEvent("1", "t", "arg", ToolExecutionStatus.Started, DateTimeOffset.Now), new StubCommand(), new StubCommand());

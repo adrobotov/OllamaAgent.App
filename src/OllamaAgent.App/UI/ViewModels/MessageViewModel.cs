@@ -3,6 +3,8 @@ using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace OllamaAgent.App.UI.ViewModels;
 
+using OllamaAgent.App.UI;
+
 /// <summary>
 /// One rendered chat message.
 /// </summary>
@@ -22,6 +24,8 @@ public sealed class MessageViewModel : ObservableObject
         Role = message.Role;
         ToolName = message.ToolName;
         _content = message.Content;
+        Attachments = message.Attachments ?? [];
+        Images = message.Images ?? [];
         CopyCommand = copyCommand;
         EditCommand = editCommand;
         RegenerateCommand = regenerateCommand;
@@ -30,6 +34,22 @@ public sealed class MessageViewModel : ObservableObject
     public MessageRole Role { get; }
 
     public string? ToolName { get; }
+
+    public IReadOnlyList<ChatAttachment> Attachments { get; }
+
+    public IReadOnlyList<string> Images { get; }
+
+    public bool HasAttachments => Attachments.Count > 0;
+
+    public bool HasImages => Images.Count > 0;
+
+    public string AttachmentsLabel => HasAttachments
+        ? UiText.Format("Strings.AttachmentsLabelFormat", "Вложения: {0}", string.Join(", ", Attachments.Select(x => x.Name)))
+        : "";
+
+    public string ImagesLabel => HasImages
+        ? UiText.Format("Strings.ImagesAttachedFormat", "Изображений: {0}", Images.Count)
+        : "";
 
     public ICommand CopyCommand { get; }
 
@@ -47,15 +67,15 @@ public sealed class MessageViewModel : ObservableObject
 
     public string Header => Role switch
     {
-        MessageRole.User => "ВЫ",
-        MessageRole.Tool => "ИНСТРУМЕНТ",
-        MessageRole.System => "СИСТЕМА",
-        _ => "OLLAMA"
+        MessageRole.User => UiText.Get("Strings.RoleUser", "ВЫ"),
+        MessageRole.Tool => UiText.Get("Strings.RoleTool", "ИНСТРУМЕНТ"),
+        MessageRole.System => UiText.Get("Strings.RoleSystem", "СИСТЕМА"),
+        _ => UiText.Get("Strings.RoleAssistant", "OLLAMA")
     };
 
     public bool HasToolName => Role == MessageRole.Tool && !string.IsNullOrWhiteSpace(ToolName);
 
-    public string ToolLabel => HasToolName ? $"РЕЗУЛЬТАТ: {ToolName}" : "";
+    public string ToolLabel => HasToolName ? UiText.Format("Strings.ToolLabelFormat", "РЕЗУЛЬТАТ: {0}", ToolName) : "";
 
     public string Content
     {

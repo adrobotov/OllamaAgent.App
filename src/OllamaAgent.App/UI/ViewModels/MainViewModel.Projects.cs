@@ -16,7 +16,7 @@ public sealed partial class MainViewModel
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
             _logger.Error("Load projects failed", ex, "ui");
-            ConnectionStatus = $"Не удалось загрузить проекты: {ex.Message}";
+            ConnectionStatus = UiText.Format("Strings.ProjectsLoadFailed", "Не удалось загрузить проекты: {0}", ex.Message);
         }
     }
 
@@ -42,7 +42,7 @@ public sealed partial class MainViewModel
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or System.Text.Json.JsonException or DirectoryNotFoundException)
         {
             _logger.Error("Create project failed", ex, "ui");
-            ConnectionStatus = $"Не удалось создать проект: {ex.Message}";
+            ConnectionStatus = UiText.Format("Strings.ProjectCreateFailed", "Не удалось создать проект: {0}", ex.Message);
         }
     }
 
@@ -52,7 +52,7 @@ public sealed partial class MainViewModel
         if (SelectedProject is not { } project) return;
         if (Projects.Count <= 1)
         {
-            ConnectionStatus = "Нельзя удалить единственный проект.";
+            ConnectionStatus = UiText.Get("Strings.ProjectDeleteSingle", "Нельзя удалить единственный проект.");
             return;
         }
 
@@ -69,12 +69,12 @@ public sealed partial class MainViewModel
             }
 
             await LoadProjectsAsync();
-            ConnectionStatus = $"Проект «{project.Name}» удалён.";
+            ConnectionStatus = UiText.Format("Strings.ProjectDeleted", "Проект «{0}» удалён.", project.Name);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or System.Text.Json.JsonException)
         {
             _logger.Error("Delete project failed", ex, "ui");
-            ConnectionStatus = $"Не удалось удалить проект: {ex.Message}";
+            ConnectionStatus = UiText.Format("Strings.ProjectDeleteFailed", "Не удалось удалить проект: {0}", ex.Message);
         }
     }
 
@@ -105,6 +105,7 @@ public sealed partial class MainViewModel
         CreateRuntime(project);
         _conversation.History.Clear();
         ConversationItems.Clear();
+        Attachments.Clear();
         _toolCards.Clear();
         ConversationDocument? document = null;
         try
@@ -114,7 +115,7 @@ public sealed partial class MainViewModel
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException)
         {
             _logger.Error("Restore conversation failed", ex, "ui");
-            ConnectionStatus = $"Не удалось восстановить разговор: {ex.Message}";
+            ConnectionStatus = UiText.Format("Strings.ConversationRestoreFailed", "Не удалось восстановить разговор: {0}", ex.Message);
             _conversation.ConversationFilePath = ConversationStore.NewConversationPath(_conversation.ConversationDirectory);
             _conversation.CreatedAt = DateTimeOffset.Now;
             _conversation.Title = null;
@@ -127,7 +128,7 @@ public sealed partial class MainViewModel
         }
 
         var messages = document?.Messages ?? [];
-        if (messages.Count == 0) await AddMessageAsync(new(MessageRole.Assistant, $"Проект «{project.Name}» готов.", DateTimeOffset.Now));
+        if (messages.Count == 0) await AddMessageAsync(new(MessageRole.Assistant, UiText.Format("Strings.ProjectReady", "Проект «{0}» готов.", project.Name), DateTimeOffset.Now));
         else foreach (var message in messages) await AddMessageAsync(message, persist: false);
         await LoadConversationListAsync();
         await SaveSessionAsync();

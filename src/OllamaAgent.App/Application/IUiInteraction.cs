@@ -22,6 +22,12 @@ public interface IUiInteraction
     /// <summary>Asks for a file to open; returns the chosen path or <c>null</c> when cancelled.</summary>
     Task<string?> PickOpenFileAsync();
 
+    /// <summary>Asks for image files to attach; returns their paths or an empty list when cancelled.</summary>
+    Task<IReadOnlyList<string>> PickImagesAsync();
+
+    /// <summary>Asks for text files to attach; returns their paths or an empty list when cancelled.</summary>
+    Task<IReadOnlyList<string>> PickTextFilesAsync();
+
     /// <summary>Copies <paramref name="text"/> to the clipboard.</summary>
     Task CopyToClipboardAsync(string text);
 

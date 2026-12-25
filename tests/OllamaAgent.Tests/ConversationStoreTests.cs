@@ -23,6 +23,51 @@ public sealed class ConversationStoreTests
     }
 
     [Fact]
+    public async Task ConversationStore_SaveAndLoadRoundTripsImagesAndAttachments()
+    {
+        var root = Directory.CreateTempSubdirectory("ollama-agent-attachments-");
+        var path = Path.Combine(root.FullName, "conversation.json");
+        try
+        {
+            var message = new ChatMessage(
+                MessageRole.User, "with media", DateTimeOffset.UtcNow,
+                Images: ["aGVsbG8=", "d29ybGQ="],
+                Attachments: [new ChatAttachment("notes.txt", "text/plain", "attached text")]);
+
+            await ConversationStore.SaveAsync(path, [message]);
+            var restored = Assert.Single(await ConversationStore.LoadAsync(path));
+
+            Assert.Equal(["aGVsbG8=", "d29ybGQ="], restored.Images);
+            var attachment = Assert.Single(restored.Attachments!);
+            Assert.Equal("notes.txt", attachment.Name);
+            Assert.Equal("text/plain", attachment.MimeType);
+            Assert.Equal("attached text", attachment.Content);
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
+    public async Task ConversationStore_SavesImagesAtTheTotalLimitAndReloadsThem()
+    {
+        var root = Directory.CreateTempSubdirectory("ollama-agent-images-limit-");
+        var path = Path.Combine(root.FullName, "conversation.json");
+        try
+        {
+            // The largest allowed image set must still fit into MaxConversationFileBytes, otherwise the
+            // conversation would be saved and then rejected on the next load.
+            var image = Convert.ToBase64String(new byte[Constants.MaxImageBytes]);
+            var message = new ChatMessage(MessageRole.User, "at the limit", DateTimeOffset.UtcNow, Images: [image, image]);
+
+            await ConversationStore.SaveAsync(path, [message]);
+            var restored = Assert.Single(await ConversationStore.LoadAsync(path));
+
+            Assert.Equal(2, restored.Images!.Count);
+            Assert.True(new FileInfo(path).Length < Constants.MaxConversationFileBytes);
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
     public async Task ConversationStore_SaveAndLoadRoundTripsToolMetadata()
     {
         var root = Path.Combine(Path.GetTempPath(), "ollama-agent-tests", Guid.NewGuid().ToString("N"));

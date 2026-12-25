@@ -13,6 +13,40 @@ public sealed class AgentSettingsTests
     }
 
     [Fact]
+    public void AgentSettings_Equals_ComparesToolPolicyListsByContent()
+    {
+        var settings = new AgentSettings(ToolPolicy: new ToolPolicy(EnabledTools: ["filesystem", "file_read"]));
+        var reloaded = new AgentSettings(ToolPolicy: new ToolPolicy(EnabledTools: ["filesystem", "file_read"]));
+        var different = new AgentSettings(ToolPolicy: new ToolPolicy(EnabledTools: ["filesystem"]));
+
+        Assert.Equal(settings, reloaded);
+        Assert.NotEqual(settings, different);
+    }
+
+    [Fact]
+    public void ToolPolicy_Equals_ComparesEveryField()
+    {
+        var policy = new ToolPolicy();
+
+        Assert.True(policy.Equals(policy));
+        Assert.True(policy.Equals(policy with { }));
+        Assert.False(policy.Equals(null));
+        Assert.False(policy.Equals(new ToolPolicy(AllowedDirectories: ["/tmp"])));
+        Assert.False(policy.Equals(new ToolPolicy(AllowedCommandPrefixes: ["git"])));
+        Assert.False(policy.Equals(new ToolPolicy(ConfirmationRequiredTools: ["command"])));
+        Assert.False(policy.Equals(new ToolPolicy(MaxOutputLength: 1)));
+        Assert.False(policy.Equals(new ToolPolicy(AllowNetwork: true)));
+        Assert.False(policy.Equals(new ToolPolicy(UnrestrictedTools: true)));
+        Assert.False(policy.Equals(new ToolPolicy(WebSearchUrl: "https://example.com")));
+        Assert.False(policy.Equals(new ToolPolicy(RequireApprovalForMcp: false)));
+        Assert.False(policy.Equals(new ToolPolicy(AllowRemoteMcp: true)));
+        Assert.False(policy.Equals(new ToolPolicy(McpToolTimeoutSeconds: 1)));
+        Assert.False(policy.Equals(new ToolPolicy { WorkingDirectory = "C:\\work" }));
+        Assert.Equal(policy.GetHashCode(), policy.GetHashCode());
+        Assert.NotEqual(policy.GetHashCode(), new ToolPolicy(AllowNetwork: true).GetHashCode());
+    }
+
+    [Fact]
     public async Task AgentSettings_RoundTripsThroughJson()
     {
         var path = Path.Combine(Path.GetTempPath(), $"ollama-agent-{Guid.NewGuid():N}.json");
@@ -197,5 +231,112 @@ public sealed class AgentSettingsTests
             Assert.Equal(AgentSettings.CurrentSchemaVersion, (await AgentSettings.LoadAsync(path)).SchemaVersion);
         }
         finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public async Task AgentSettings_Version2FileIsMigratedToVersion3WithGenerationDefaults()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"ollama-agent-{Guid.NewGuid():N}.json");
+        try
+        {
+            await File.WriteAllTextAsync(path, "{\"SchemaVersion\":2,\"Model\":\"qwen2.5\",\"MaxHistoryMessages\":50}");
+
+            var loaded = await AgentSettings.LoadAsync(path);
+
+            Assert.Equal(3, loaded.SchemaVersion);
+            Assert.Equal("qwen2.5", loaded.Model);
+            Assert.Equal(50, loaded.MaxHistoryMessages);
+            Assert.Null(loaded.Temperature);
+            Assert.Null(loaded.TopP);
+            Assert.Null(loaded.NumContext);
+            Assert.Null(loaded.NumPredict);
+            Assert.Null(loaded.Seed);
+            Assert.Equal("", loaded.SystemPrompt);
+            Assert.Equal("", loaded.KeepAlive);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public async Task AgentSettings_GenerationOptionsRoundTripThroughJson()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"ollama-agent-{Guid.NewGuid():N}.json");
+        try
+        {
+            var settings = new AgentSettings(
+                Temperature: 0.7,
+                TopP: 0.9,
+                NumContext: 8192,
+                NumPredict: 256,
+                Seed: 42,
+                SystemPrompt: "Answer briefly.",
+                KeepAlive: "5m");
+            await settings.SaveAsync(path);
+            var loaded = await AgentSettings.LoadAsync(path);
+
+            Assert.Equal(0.7, loaded.Temperature);
+            Assert.Equal(0.9, loaded.TopP);
+            Assert.Equal(8192, loaded.NumContext);
+            Assert.Equal(256, loaded.NumPredict);
+            Assert.Equal(42, loaded.Seed);
+            Assert.Equal("Answer briefly.", loaded.SystemPrompt);
+            Assert.Equal("5m", loaded.KeepAlive);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void AgentSettings_ValidateClampsGenerationOptions()
+    {
+        var settings = new AgentSettings(
+            Temperature: 5,
+            TopP: -1,
+            NumContext: 1,
+            NumPredict: 0,
+            Seed: -3,
+            SystemPrompt: "  prompt  ",
+            KeepAlive: " 5m ").Validate();
+
+        Assert.Equal(Constants.MaxTemperature, settings.Temperature);
+        Assert.Equal(Constants.MinTopP, settings.TopP);
+        Assert.Equal(Constants.MinNumContext, settings.NumContext);
+        Assert.Equal(Constants.MinNumPredict, settings.NumPredict);
+        Assert.Equal(Constants.MinSeed, settings.Seed);
+        Assert.Equal("prompt", settings.SystemPrompt);
+        Assert.Equal("5m", settings.KeepAlive);
+    }
+
+    [Fact]
+    public void AgentSettings_ValidateKeepsSpecialAndNumericKeepAliveValues()
+    {
+        Assert.Equal("0", new AgentSettings(KeepAlive: "0").Validate().KeepAlive);
+        Assert.Equal("-1", new AgentSettings(KeepAlive: "-1").Validate().KeepAlive);
+        Assert.Equal("300", new AgentSettings(KeepAlive: "300").Validate().KeepAlive);
+        Assert.Equal("1h", new AgentSettings(KeepAlive: "1h").Validate().KeepAlive);
+    }
+
+    [Fact]
+    public void AgentSettings_ValidateRejectsMalformedKeepAliveAndClampsNegativeNumPredict()
+    {
+        Assert.Equal("", new AgentSettings(KeepAlive: "soon").Validate().KeepAlive);
+        Assert.Equal("", new AgentSettings(KeepAlive: "5x").Validate().KeepAlive);
+        Assert.Equal(-1, new AgentSettings(NumPredict: -5).Validate().NumPredict);
+        Assert.Equal(Constants.MaxNumPredict, new AgentSettings(NumPredict: 999_999).Validate().NumPredict);
+    }
+
+    [Fact]
+    public void AgentSettings_CreateGenerationOptionsOmitsUnsetFields()
+    {
+        var empty = new AgentSettings().Validate().CreateGenerationOptions();
+
+        Assert.True(empty.IsEmpty);
+        Assert.Null(empty.KeepAlive);
+
+        var configured = new AgentSettings(Temperature: 0.5, NumContext: 4096, KeepAlive: "0").Validate().CreateGenerationOptions();
+
+        Assert.False(configured.IsEmpty);
+        Assert.Equal(0.5, configured.Temperature);
+        Assert.Equal(4096, configured.NumContext);
+        Assert.Equal("0", configured.KeepAlive);
     }
 }

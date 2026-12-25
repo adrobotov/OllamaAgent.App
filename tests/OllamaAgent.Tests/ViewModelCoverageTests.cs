@@ -284,6 +284,129 @@ public sealed class ViewModelCoverageTests
     }
 
     [Fact]
+    public void RunningModelViewModel_FormatsSizeVramAndExpiry()
+    {
+        var expires = DateTimeOffset.UtcNow.AddMinutes(15);
+        var model = new RunningModel("llama3.2:latest", 4L * 1024 * 1024 * 1024, 2L * 1024 * 1024 * 1024, expires);
+
+        var viewModel = new RunningModelViewModel(model);
+
+        Assert.Equal("llama3.2:latest", viewModel.Name);
+        Assert.Contains("4 GB", viewModel.Summary);
+        Assert.Contains("VRAM 2 GB", viewModel.Summary);
+        Assert.Contains(expires.ToLocalTime().ToString("HH:mm"), viewModel.Summary);
+    }
+
+    [Fact]
+    public async Task MainViewModel_LoadsModelInfoAndRunningModelsAndUnloadsOne()
+    {
+        var fake = new FakeOllamaClient("answer")
+        {
+            Models = ["llama3.2"],
+            Details = new ModelDetails("llama3.2", 8192, "Q4_K_M", "8.0B", "llama", ["vision", "tools"]),
+            RunningModels = [new RunningModel("llama3.2", 1024, 512, DateTimeOffset.UtcNow.AddMinutes(5))]
+        };
+        var viewModel = new MainViewModel(new NullAppLogger(), new StubRuntimeFactory(fake), new StubUiInteraction());
+
+        await viewModel.InitializeAsync();
+        for (var attempt = 0; attempt < 200 && (viewModel.ModelInfoText.Length == 0 || viewModel.RunningModels.Count == 0); attempt++)
+            await Task.Delay(10);
+
+        Assert.Contains("8192", viewModel.ModelInfoText);
+        Assert.Contains("Q4_K_M", viewModel.ModelInfoText);
+        Assert.Contains("vision", viewModel.ModelInfoText);
+        Assert.True(viewModel.HasRunningModels);
+        var running = Assert.Single(viewModel.RunningModels);
+
+        await viewModel.UnloadModelCommand.ExecuteAsync(running);
+
+        Assert.Equal(["llama3.2"], fake.UnloadedModels);
+    }
+
+    [Fact]
+    public async Task MainViewModel_AttachesFilesAndSendsThemWithTheMessage()
+    {
+        var root = Directory.CreateTempSubdirectory("ollama-agent-attach-");
+        try
+        {
+            var imagePath = Path.Combine(root.FullName, "photo.png");
+            await File.WriteAllBytesAsync(imagePath, [1, 2, 3, 4]);
+            var filePath = Path.Combine(root.FullName, "notes.txt");
+            await File.WriteAllTextAsync(filePath, "hello file");
+            var fake = new FakeOllamaClient("answer") { Models = ["llama3.2"] };
+            var ui = new StubUiInteraction { ImagePaths = [imagePath], TextFilePaths = [filePath] };
+            var viewModel = new MainViewModel(new NullAppLogger(), new StubRuntimeFactory(fake), ui);
+            await viewModel.InitializeAsync();
+
+            await viewModel.AttachImagesCommand.ExecuteAsync(null);
+            await viewModel.AttachFilesCommand.ExecuteAsync(null);
+
+            Assert.True(viewModel.HasAttachments);
+            Assert.Equal(2, viewModel.Attachments.Count);
+            Assert.True(viewModel.Attachments[0].IsImage);
+            Assert.Equal("AQIDBA==", viewModel.Attachments[0].ImageBase64);
+            Assert.Equal("text/plain", viewModel.Attachments[1].Attachment!.MimeType);
+            Assert.Equal("hello file", viewModel.Attachments[1].Attachment!.Content);
+            Assert.True(viewModel.SendCommand.CanExecute(null));
+
+            viewModel.RemoveAttachmentCommand.Execute(viewModel.Attachments[1]);
+            Assert.Single(viewModel.Attachments);
+            await viewModel.AttachFilesCommand.ExecuteAsync(null);
+
+            viewModel.Prompt = "see attachments";
+            await viewModel.SendCommand.ExecuteAsync(null);
+
+            var sent = Assert.Single(fake.LastMessages!, x => x.Role == MessageRole.User);
+            Assert.Equal(["AQIDBA=="], sent.Images);
+            Assert.Equal("notes.txt", Assert.Single(sent.Attachments!).Name);
+            Assert.Empty(viewModel.Attachments);
+            Assert.False(viewModel.HasAttachments);
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
+    public async Task MainViewModel_RejectsOversizedAttachment()
+    {
+        var root = Directory.CreateTempSubdirectory("ollama-agent-attach-limit-");
+        try
+        {
+            var big = Path.Combine(root.FullName, "big.txt");
+            await File.WriteAllTextAsync(big, new string('x', Constants.MaxAttachmentBytes + 1));
+            var ui = new StubUiInteraction { TextFilePaths = [big] };
+            var viewModel = new MainViewModel(new NullAppLogger(), new StubRuntimeFactory(), ui);
+
+            await viewModel.AttachFilesCommand.ExecuteAsync(null);
+
+            Assert.Empty(viewModel.Attachments);
+            var item = Assert.Single(viewModel.ConversationItems);
+            Assert.True(Assert.IsType<MessageViewModel>(item).IsTool);
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Theory]
+    [InlineData(3000, "3000/8192")]
+    [InlineData(8000, "8000/8192")]
+    public async Task MainViewModel_ShowsContextUsageAfterAnswer(int promptTokens, string expected)
+    {
+        var fake = new FakeOllamaClient("answer", new ChatTurn("answer", [], promptTokens, 12, TimeSpan.FromSeconds(1)))
+        {
+            Models = ["llama3.2"],
+            Details = new ModelDetails("llama3.2", 8192, null, null, null, [])
+        };
+        var viewModel = new MainViewModel(new NullAppLogger(), new StubRuntimeFactory(fake), new StubUiInteraction());
+        await viewModel.InitializeAsync();
+        for (var attempt = 0; attempt < 200 && viewModel.ModelInfoText.Length == 0; attempt++)
+            await Task.Delay(10);
+
+        viewModel.Prompt = "hi";
+        await viewModel.SendCommand.ExecuteAsync(null);
+
+        Assert.Contains(expected, viewModel.RunDurationStatus);
+    }
+
+    [Fact]
     public async Task SettingsViewModel_RefreshModelsCommand_Executes()
     {
         var settings = new AgentSettings();
@@ -300,14 +423,15 @@ public sealed class ViewModelCoverageTests
 }
 
 /// <summary>Stub runtime factory for testing.</summary>
-internal sealed class StubRuntimeFactory : IAgentRuntimeFactory
+internal sealed class StubRuntimeFactory(IOllamaClient? ollama = null) : IAgentRuntimeFactory
 {
     public AgentRuntime Create(AgentSettings settings, Project project, IToolApproval approval, IPlanApproval planApproval)
     {
         var http = new HttpClient();
         var tools = new AgentTools(http: http, policy: new ToolPolicy { EnabledTools = [] });
-        var agent = new AgentOrchestrator(new FakeOllamaClient("test"), tools, 100, planApproval, new NullAppLogger());
-        return new AgentRuntime(new FakeOllamaClient("test response"), tools, agent, http);
+        var client = ollama ?? new FakeOllamaClient("test response");
+        var agent = new AgentOrchestrator(ollama ?? new FakeOllamaClient("test"), tools, 100, planApproval, new NullAppLogger());
+        return new AgentRuntime(client, tools, agent, http);
     }
 }
 
@@ -336,6 +460,14 @@ internal sealed class StubUiInteraction : IUiInteraction
     public Task<string?> PickSaveFileAsync(string suggestedName) => Task.FromResult<string?>(null);
 
     public Task<string?> PickOpenFileAsync() => Task.FromResult<string?>(null);
+
+    public Task<IReadOnlyList<string>> PickImagesAsync() => Task.FromResult<IReadOnlyList<string>>(ImagePaths);
+
+    public Task<IReadOnlyList<string>> PickTextFilesAsync() => Task.FromResult<IReadOnlyList<string>>(TextFilePaths);
+
+    public IReadOnlyList<string> ImagePaths { get; set; } = [];
+
+    public IReadOnlyList<string> TextFilePaths { get; set; } = [];
 
     public Task ShowWorkflowAsync(WorkflowEntry entry) => Task.CompletedTask;
 

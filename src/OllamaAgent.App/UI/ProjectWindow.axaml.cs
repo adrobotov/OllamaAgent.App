@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using OllamaAgent.App.UI;
 using OllamaAgent.App.UI.ViewModels;
 
 namespace OllamaAgent.App;
@@ -17,7 +18,8 @@ public sealed partial class ProjectWindow : Window
         DataContext = _viewModel;
         BrowseButton.Click += async (_, _) =>
         {
-            var folders = await StorageProvider.OpenFolderPickerAsync(new() { Title = "Выберите рабочую папку", AllowMultiple = false });
+            var title = UiText.Get("Strings.ProjectBrowseFolder", "Выберите рабочую папку");
+            var folders = await StorageProvider.OpenFolderPickerAsync(new() { Title = title, AllowMultiple = false });
             if (folders.Count > 0) _viewModel.Path = folders[0].Path.LocalPath;
         };
         CreateButton.Click += (_, _) =>

@@ -7,6 +7,7 @@ using Avalonia.Layout;
 using Avalonia.Threading;
 using Avalonia.Platform.Storage;
 using Microsoft.Extensions.DependencyInjection;
+using OllamaAgent.App.UI;
 using OllamaAgent.App.UI.ViewModels;
 
 namespace OllamaAgent.App;
@@ -58,7 +59,7 @@ public partial class MainWindow : Window, IUiInteraction
             // An async void handler has no caller to rethrow into: anything escaping here takes the
             // process down, so the filter stays wide and every startup failure ends up in the log.
             _logger.Error("Application initialization failed", ex, "app");
-            _viewModel.ConnectionStatus = $"Ошибка инициализации: {ex.Message}";
+            _viewModel.ConnectionStatus = UiText.Format("Strings.InitializationError", "Ошибка инициализации: {0}", ex.Message);
         }
 
         // Wait for the first layout pass so the restored scroll offset is applied to measured content.
@@ -132,6 +133,26 @@ public partial class MainWindow : Window, IUiInteraction
             FileTypeFilter = [new FilePickerFileType("JSON") { Patterns = ["*.json"] }]
         });
         return files.SingleOrDefault()?.TryGetLocalPath();
+    }
+
+    public async Task<IReadOnlyList<string>> PickImagesAsync()
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            AllowMultiple = true,
+            FileTypeFilter = [new FilePickerFileType("Images") { Patterns = ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.gif"] }]
+        });
+        return files.Select(x => x.TryGetLocalPath()).Where(x => x is not null).Select(x => x!).ToArray();
+    }
+
+    public async Task<IReadOnlyList<string>> PickTextFilesAsync()
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            AllowMultiple = true,
+            FileTypeFilter = [new FilePickerFileType("Text files") { Patterns = ["*.txt", "*.md", "*.json", "*.cs", "*.xml", "*.yml", "*.yaml", "*.csv", "*.log"] }]
+        });
+        return files.Select(x => x.TryGetLocalPath()).Where(x => x is not null).Select(x => x!).ToArray();
     }
 
     public async Task CopyToClipboardAsync(string text)

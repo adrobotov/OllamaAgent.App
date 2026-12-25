@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Threading;
+using OllamaAgent.App.UI;
 using OllamaAgent.App.UI.ViewModels;
 
 namespace OllamaAgent.App;
@@ -26,11 +27,11 @@ public sealed partial class ToolApprovalWindow : Window
         _viewModel.ShowAlwaysAllow = AgentTools.AllowsAlwaysApproval(toolName, argument);
         _viewModel.IsGitOperation = toolName.StartsWith("git", StringComparison.OrdinalIgnoreCase) || toolName.Equals("github", StringComparison.OrdinalIgnoreCase);
         DataContext = _viewModel;
-        ToolNameText.Text = $"Инструмент запрашивает выполнение: {toolName}";
+        ToolNameText.Text = UiText.Format("Strings.ToolApprovalToolName", "Инструмент запрашивает выполнение: {0}", toolName);
         PreviewText.Text = AgentTools.BuildToolPreview(toolName, argument);
         HintText.Text = _viewModel.IsGitOperation
-            ? "Проверьте репозиторий и изменяемые данные перед подтверждением."
-            : "Проверьте аргументы перед подтверждением.";
+            ? UiText.Get("Strings.ToolApprovalHintGit", "Проверьте репозиторий и изменяемые данные перед подтверждением.")
+            : UiText.Get("Strings.ToolApprovalHintDefault", "Проверьте аргументы перед подтверждением.");
         AlwaysAllowButton.IsVisible = _viewModel.ShowAlwaysAllow;
         RejectButton.Click += (_, _) => { _viewModel.Reject(); Close(); };
         AllowOnceButton.Click += (_, _) => { _viewModel.AllowOnce(); Close(); };

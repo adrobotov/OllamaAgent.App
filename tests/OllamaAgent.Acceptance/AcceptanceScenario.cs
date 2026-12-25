@@ -211,6 +211,8 @@ public sealed class AcceptanceScenario
         public Task<string?> PromptAsync(string title, string initial) => Task.FromResult<string?>(initial);
         public Task<string?> PickSaveFileAsync(string suggestedName) => Task.FromResult<string?>(null);
         public Task<string?> PickOpenFileAsync() => Task.FromResult<string?>(null);
+        public Task<IReadOnlyList<string>> PickImagesAsync() => Task.FromResult<IReadOnlyList<string>>([]);
+        public Task<IReadOnlyList<string>> PickTextFilesAsync() => Task.FromResult<IReadOnlyList<string>>([]);
         public Task CopyToClipboardAsync(string text) => Task.CompletedTask;
         public Task ShowWorkflowAsync(WorkflowEntry entry) => Task.CompletedTask;
         public Task OpenUriAsync(Uri uri) => Task.CompletedTask;

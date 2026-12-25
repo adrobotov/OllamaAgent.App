@@ -4,11 +4,38 @@ namespace OllamaAgent.App;
 
 public enum MessageRole { User, Assistant, Tool, System }
 
-public sealed record ChatMessage(MessageRole Role, string Content, DateTimeOffset CreatedAt, string? ToolName = null, IReadOnlyList<ChatToolCall>? ToolCalls = null, string? ToolCallId = null);
+public sealed record ChatMessage(
+    MessageRole Role,
+    string Content,
+    DateTimeOffset CreatedAt,
+    string? ToolName = null,
+    IReadOnlyList<ChatToolCall>? ToolCalls = null,
+    string? ToolCallId = null,
+    IReadOnlyList<string>? Images = null,
+    IReadOnlyList<ChatAttachment>? Attachments = null);
 public sealed record ToolResult(bool Success, string Output);
 public sealed record ChatToolCall(string Id, string Name, string Arguments);
+
+/// <summary>A text file attached to a message; inlined into the request with a marker.</summary>
+public sealed record ChatAttachment(string Name, string MimeType, string Content);
 public sealed record ChatTurn(string Content, IReadOnlyList<ChatToolCall> ToolCalls, int? PromptEvalCount = null, int? EvalCount = null, TimeSpan? EvalDuration = null);
 public sealed record AgentMetrics(int PromptTokens, int CompletionTokens, TimeSpan? Duration);
+
+/// <summary>Summary of an installed model returned by <c>/api/show</c>.</summary>
+public sealed record ModelDetails(
+    string Name,
+    int? ContextLength,
+    string? Quantization,
+    string? ParameterSize,
+    string? Family,
+    IReadOnlyList<string> Capabilities)
+{
+    public bool SupportsVision => Capabilities.Contains("vision", StringComparer.OrdinalIgnoreCase);
+    public bool SupportsTools => Capabilities.Contains("tools", StringComparer.OrdinalIgnoreCase);
+}
+
+/// <summary>A model currently loaded in Ollama memory, as reported by <c>/api/ps</c>.</summary>
+public sealed record RunningModel(string Name, long SizeBytes, long SizeVramBytes, DateTimeOffset? ExpiresAt);
 public enum ToolExecutionStatus { Started, AwaitingApproval, Completed, Failed, Cancelled }
 public sealed record ToolExecutionEvent(string CallId, string Name, string Arguments, ToolExecutionStatus Status, DateTimeOffset StartedAt, DateTimeOffset? FinishedAt = null, string? Output = null, string? Error = null)
 {
@@ -21,10 +48,8 @@ public static class ToolArgumentParser
     /// Extracts the effective argument string from a model-supplied tool arguments payload.
     /// </summary>
     /// <remarks>
-    /// Legacy <c>{"argument": "..."}</c> wrappers are unwrapped for compatibility with models trained on an
-    /// older tool schema. This compatibility path is deprecated; new schemas should use typed properties
-    /// (e.g., <c>{path, content}</c>) instead. Removal is tracked as roadmap item 3.4 and will happen
-    /// in a future major version after sufficient migration time.
+    /// A JSON string payload is unwrapped to its string value; any other payload is passed through
+    /// unchanged so the tool can read typed properties (e.g., <c>{path, content}</c>) from it.
     /// </remarks>
     public static bool TryGetArgument(string arguments, out string argument, out string? error)
     {
@@ -39,17 +64,8 @@ public static class ToolArgumentParser
         try
         {
             using var document = JsonDocument.Parse(arguments);
-            if (document.RootElement.ValueKind == JsonValueKind.Object
-                && document.RootElement.TryGetProperty("argument", out var value))
-            {
-                // Legacy compatibility path: log a warning to track usage.
-                // TODO: Remove in v1.0 after migration period (roadmap 3.4).
-                argument = value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : value.GetRawText();
-            }
-            else if (document.RootElement.ValueKind == JsonValueKind.String)
-            {
+            if (document.RootElement.ValueKind == JsonValueKind.String)
                 argument = document.RootElement.GetString() ?? "";
-            }
 
             return true;
         }

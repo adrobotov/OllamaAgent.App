@@ -2,6 +2,8 @@ using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace OllamaAgent.App.UI.ViewModels;
 
+using OllamaAgent.App.UI;
+
 /// <summary>
 /// One skill in the skills list: what it is, where it came from and whether the model may read it.
 /// </summary>
@@ -18,7 +20,9 @@ public sealed class SkillOptionViewModel : ObservableObject
         Name = skill.Name;
         Description = skill.Description;
         FilePath = skill.FilePath;
-        Source = skill.Source == SkillSource.Project ? "проект" : "глобально";
+        Source = skill.Source == SkillSource.Project
+            ? UiText.Get("Strings.SkillSourceProject", "проект")
+            : UiText.Get("Strings.SkillSourceGlobal", "глобально");
     }
 
     /// <summary>Identifier used by the skill tool and by the prompt index.</summary>

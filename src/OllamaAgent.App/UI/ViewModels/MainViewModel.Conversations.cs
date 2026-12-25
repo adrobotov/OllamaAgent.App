@@ -17,7 +17,7 @@ public sealed partial class MainViewModel
         {
             _logger.Error("Load conversation list failed", ex, "ui");
             Conversations.Clear();
-            ConnectionStatus = $"Не удалось загрузить список разговоров: {ex.Message}";
+            ConnectionStatus = UiText.Format("Strings.ConversationsLoadFailed", "Не удалось загрузить список разговоров: {0}", ex.Message);
         }
     }
 
@@ -44,6 +44,7 @@ public sealed partial class MainViewModel
             _conversation.CreatedAt = document?.CreatedAt ?? DateTimeOffset.Now;
             _conversation.Title = document?.Title;
             ConversationItems.Clear();
+            Attachments.Clear();
             _conversation.History.Clear();
             _toolCards.Clear();
             foreach (var message in document?.Messages ?? [])
@@ -57,7 +58,7 @@ public sealed partial class MainViewModel
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException)
         {
             _logger.Error("Open conversation failed", ex, "ui");
-            ConnectionStatus = $"Не удалось открыть разговор: {ex.Message}";
+            ConnectionStatus = UiText.Format("Strings.ConversationOpenFailed", "Не удалось открыть разговор: {0}", ex.Message);
         }
     }
 
@@ -69,15 +70,16 @@ public sealed partial class MainViewModel
         {
             _conversation.Reset(ConversationStore.NewConversationPath(_conversation.ConversationDirectory));
             ConversationItems.Clear();
+            Attachments.Clear();
             _toolCards.Clear();
-            await AddMessageAsync(new(MessageRole.Assistant, "Новый диалог готов.", DateTimeOffset.Now));
+            await AddMessageAsync(new(MessageRole.Assistant, UiText.Get("Strings.NewConversationReady", "Новый диалог готов."), DateTimeOffset.Now));
             await LoadConversationListAsync();
             await SaveSessionAsync();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             _logger.Error("New chat failed", ex, "ui");
-            ConnectionStatus = $"Не удалось создать диалог: {ex.Message}";
+            ConnectionStatus = UiText.Format("Strings.ConversationCreateFailed", "Не удалось создать диалог: {0}", ex.Message);
         }
     }
 
@@ -87,7 +89,7 @@ public sealed partial class MainViewModel
         if (_activeRun is not null) return;
         var path = SelectedConversationPath();
         if (path is null) return;
-        var name = await _ui.PromptAsync("Переименовать диалог", Path.GetFileNameWithoutExtension(path));
+        var name = await _ui.PromptAsync(UiText.Get("Strings.RenameConversation", "Переименовать диалог"), Path.GetFileNameWithoutExtension(path));
         if (string.IsNullOrWhiteSpace(name)) return;
         var safeName = ConversationNaming.Sanitize(name);
         if (safeName.Length == 0) return;
@@ -107,7 +109,7 @@ public sealed partial class MainViewModel
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException)
         {
             _logger.Error("Rename conversation failed", ex, "ui");
-            ConnectionStatus = $"Не удалось переименовать: {ex.Message}";
+            ConnectionStatus = UiText.Format("Strings.ConversationRenameFailed", "Не удалось переименовать: {0}", ex.Message);
         }
     }
 
@@ -135,14 +137,15 @@ public sealed partial class MainViewModel
 
             _conversation.Reset(ConversationStore.NewConversationPath(_conversation.ConversationDirectory));
             ConversationItems.Clear();
+            Attachments.Clear();
             _toolCards.Clear();
-            await AddMessageAsync(new(MessageRole.Assistant, "Разговор удалён. Новый диалог готов.", DateTimeOffset.Now));
+            await AddMessageAsync(new(MessageRole.Assistant, UiText.Get("Strings.ConversationDeleted", "Разговор удалён. Новый диалог готов."), DateTimeOffset.Now));
             await LoadConversationListAsync();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             _logger.Error("Delete conversation failed", ex, "ui");
-            ConnectionStatus = $"Не удалось удалить: {ex.Message}";
+            ConnectionStatus = UiText.Format("Strings.ConversationDeleteFailed", "Не удалось удалить: {0}", ex.Message);
         }
     }
 
@@ -156,12 +159,12 @@ public sealed partial class MainViewModel
         try
         {
             await ConversationStore.ExportAsync(path, destination);
-            ConnectionStatus = "Разговор экспортирован";
+            ConnectionStatus = UiText.Get("Strings.ConversationExported", "Разговор экспортирован");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             _logger.Error("Export conversation failed", ex, "ui");
-            ConnectionStatus = $"Не удалось экспортировать: {ex.Message}";
+            ConnectionStatus = UiText.Format("Strings.ConversationExportFailed", "Не удалось экспортировать: {0}", ex.Message);
         }
     }
 
@@ -184,12 +187,12 @@ public sealed partial class MainViewModel
             foreach (var message in document?.Messages ?? []) await AddMessageAsync(message, persist: false);
             await LoadConversationListAsync();
             await SaveSessionAsync();
-            ConnectionStatus = "Разговор импортирован";
+            ConnectionStatus = UiText.Get("Strings.ConversationImported", "Разговор импортирован");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException)
         {
             _logger.Error("Import conversation failed", ex, "ui");
-            ConnectionStatus = $"Не удалось импортировать: {ex.Message}";
+            ConnectionStatus = UiText.Format("Strings.ConversationImportFailed", "Не удалось импортировать: {0}", ex.Message);
         }
     }
 

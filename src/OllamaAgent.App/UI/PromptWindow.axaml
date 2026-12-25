@@ -4,7 +4,7 @@
         x:Class="OllamaAgent.App.PromptWindow"
         x:DataType="vm:PromptViewModel"
         x:CompileBindings="True"
-        Title="Ввод"
+        Title="{DynamicResource Strings.PromptWindowTitle}"
         Width="420" Height="150"
         WindowStartupLocation="CenterOwner">
   <StackPanel Spacing="12" Margin="18">
